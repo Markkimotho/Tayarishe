@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Celebration } from '@/components/celebration';
@@ -11,6 +11,8 @@ import { Fonts } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
+import { cached } from '@/utils/cache';
+import type { Deck } from './cards';
 import { haptics } from '@/utils/haptics';
 import { scoped } from '@/utils/scope';
 import { recordStudy } from '@/utils/streak';
@@ -22,7 +24,8 @@ interface Answer { citation?: { source: string; page: string | number; quote: st
 interface Session {
   topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
-  summary: { unanswered?: number; score: number; next_actions: string[] } | null;
+  notice?: string;
+  summary: { skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
 }
 
 const LEARNER = 'me';   // each signed-in account is its own private workspace
@@ -46,6 +49,7 @@ export function Coach() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const [savedSession, setSavedSession] = useState('');
   const [recent, setRecent] = useState<Recent[]>([]);
   const [evidence, setEvidence] = useState<'notes' | 'general'>('notes');
   const [budget, setBudget] = useState('');
@@ -118,6 +122,25 @@ export function Coach() {
     return next;
   });
 
+  const saveCards = async () => {
+    if (busy || !session?.done) return;
+    setBusy(true); setError('');
+    try {
+      const deck = await postJson<Deck>(`/api/coach/sessions/${session.id}/corrections`, { learner: LEARNER });
+      await cached(`deck:${deck.id}`, async () => deck);
+      setSavedSession(session.id);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const finish = () => {
+    if (!session || busy || session.done) return;
+    Alert.alert('Submit exam now?', `${session.total - session.index} unanswered questions will score zero. You cannot reopen the exam.`, [
+      { text: 'Keep working', style: 'cancel' },
+      { text: 'Submit exam', style: 'destructive', onPress: () => void run(() =>
+        postJson<Session>(`/api/coach/sessions/${session.id}/finish`, { learner: LEARNER, index: session.index })) },
+    ]);
+  };
+
   const last = session?.done ? undefined : session?.answers[session.answers.length - 1]?.result;
   const about = MODES.find(m => m.value === mode)!;
   const good = (session?.summary?.score ?? 0) >= 70;
@@ -157,6 +180,7 @@ export function Coach() {
       {!!deadline && !session.done && <Body>{remaining} seconds left · Marks shown at the end</Body>}
       <Button label="Practice history" variant="secondary" disabled={busy} onPress={() => { setError(''); setSession(null); }} />
     </Card>}
+    {!!session?.notice && <Notice text={session.notice} />}
     <Notice text={error} kind="error" />
 
     {session && !session.done && <View style={styles.progress}>
@@ -190,6 +214,7 @@ export function Coach() {
           }} multiline style={styles.answer} />
           <Button label="Submit answer" accent="coral" icon={{ ios: 'paperplane.fill', android: 'send' }} busy={busy} disabled={!answer.trim()} onPress={() => void submit(answer.trim())} />
         </>}
+        {session.mode === 'exam' && <Button variant="secondary" label="Finish exam early" disabled={busy} onPress={finish} />}
       </Card>
     </Animated.View>}
 
@@ -206,15 +231,24 @@ export function Coach() {
         {a.explanation && <Body>{a.explanation}</Body>}
         {a.result.hint && <Body muted>{a.result.hint}</Body>}
       </View>)}
+      {session.summary.skipped?.map((q, i) => <View key={i} style={styles.actions}>
+        <Body>Unanswered · {q.question}</Body>
+        <Body>Reference · {q.reference}</Body>
+        {!!q.explanation && <Body>{q.explanation}</Body>}
+        {q.citation && <Body muted>{q.citation.source} · {q.citation.page} · “{q.citation.quote}”</Body>}
+      </View>)}
       <View style={styles.actions}>
         <Text style={[styles.actionsTitle, { color: colors.textSecondary }]}>What to do next</Text>
         {session.summary.next_actions.map((a, i) => <Body key={i}>{`• ${a}`}</Body>)}
       </View>
-      <Button label="Review weak areas" accent="coral" onPress={() => {
+      {(session.answers.some(a => a.result.score < 70) || !!session.summary.unanswered) &&
+        (savedSession === session.id ? <Body>Corrections saved in Flashcards.</Body> :
+          <Button label="Save correction cards" busy={busy} onPress={() => void saveCards()} />)}
+      <Button disabled={busy} label="Review weak areas" accent="coral" onPress={() => {
         setTopic(session.subject || session.topic || topic); setMode('review'); setCount('2');
         setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setSession(null);
       }} />
-      <Button label="Practise again" variant="secondary" accent="coral" icon={{ ios: 'arrow.clockwise', android: 'refresh' }} onPress={() => setSession(null)} />
+      <Button disabled={busy} label="Practise again" variant="secondary" accent="coral" icon={{ ios: 'arrow.clockwise', android: 'refresh' }} onPress={() => setSession(null)} />
     </Card>}
   </Screen>;
 }

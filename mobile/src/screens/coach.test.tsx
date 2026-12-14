@@ -27,6 +27,10 @@ test('practise: start, answer, read feedback, finish with a summary', async () =
   expect(await screen.findByText('Overall 80/100')).toBeTruthy();
   expect(screen.getByText('• Review hashing, then practise again.')).toBeTruthy();
   expect(screen.getByText('Compare open addressing.')).toBeTruthy();
+  mock.mockResolvedValueOnce({ id: 'd', cards: [{ front: 'Hashing?', back: 'Chaining' }] });
+  await fireEvent.press(screen.getByRole('button', { name: 'Save correction cards' }));
+  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions/s1/corrections', { learner: 'me' });
+  expect(await screen.findByText('Corrections saved in Flashcards.')).toBeTruthy();
 });
 
 test('interview answers with empty options are writable and a failed grade preserves the draft', async () => {

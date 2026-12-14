@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TopicChips } from '@/components/topic-chips';
@@ -31,12 +31,12 @@ export function Cards() {
   const load = useCallback(async () => {
     try {
       const result = await cached('decks', () => getJson<{ decks: DeckSummary[] }>('/api/flashcards'));
-      setDecks(result.value?.decks ?? []); setOffline(result.offline);
+      setError(''); setDecks(result.value?.decks ?? []); setOffline(result.offline);
     } catch (e) {
       setError((e as Error).message);
     }
   }, []);
-  useEffect(() => { void Promise.resolve().then(load); }, [load]);
+  useFocusEffect(useCallback(() => { void Promise.resolve().then(load); }, [load]));
 
   const generate = async () => {
     setBusy(true); setError('');
