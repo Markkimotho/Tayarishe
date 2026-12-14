@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
+import { answerBuffer, followReader } from '@/utils/answer-flow';
 import { Avatar } from '@/components/avatar';
 import { MasteryDial } from '@/components/illustrations';
 import Markdown from '@/components/markdown';
@@ -28,6 +29,10 @@ const MODES: Record<Mode, { label: string; icon: IconName; path: string; body: (
   code: { label: 'Code', icon: { ios: 'chevron.left.forwardslash.chevron.right', android: 'code' }, path: '/api/code-chat/stream',
     body: (m, t) => ({ message: m, thread_id: t }), hint: 'Debugging, design and trade-offs.' },
 };
+const AnswerMarkdown = memo(function AnswerMarkdown({ text, dark }: { text: string; dark: boolean }) {
+  return <Markdown text={text} dark={dark} dom={{ matchContents: true, scrollEnabled: false }} />;
+});
+
 const newThread = () => Math.random().toString(36).slice(2, 12);
 const greeting = (hour: number) => hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 const ENTER_BUBBLE = FadeInDown.duration(150).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] });
@@ -54,6 +59,17 @@ export function Study() {
   const abort = useRef<AbortController | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
+  const reduced = useReducedMotion();
+  const [reader] = useState(() => followReader(animated => scroll.current?.scrollToEnd({ animated })));
+  const buffer = useRef<ReturnType<typeof answerBuffer> | null>(null);
+  const scrollEvents = useMemo(() => {
+    const position = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>, end = false) =>
+      reader.position(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y - (e.contentInset?.bottom ?? 0), end);
+    return { onScrollBeginDrag: reader.begin, onScroll: position, scrollEventThrottle: 32,
+      onScrollEndDrag: (e: NativeSyntheticEvent<NativeScrollEvent>) => position(e, true),
+      onMomentumScrollEnd: (e: NativeSyntheticEvent<NativeScrollEvent>) => position(e, true) };
+  }, [reader]);
+
   const refreshProgress = useCallback(() => {
     currentStreak().then(s => setStreak(s.days)).catch(() => undefined);
     todayCount().then(setToday).catch(() => undefined);
@@ -66,8 +82,10 @@ export function Study() {
     getJson<{ jobs: Job[] }>('/api/kb/jobs').then(data => {
       if (live) setJob(current => current ?? data.jobs.find(j => j.state !== 'completed') ?? null);
     }).catch(() => undefined);
-    return () => { live = false; abort.current?.abort(); };
-  }, []);
+    return () => {
+      live = false; reader.cancel(); buffer.current?.cancel(); abort.current?.abort(); abort.current = null;
+    };
+  }, [reader]);
   useEffect(() => {
     if (!job || !indexing) return;
     let live = true;
@@ -91,27 +109,37 @@ export function Study() {
 
   const send = async (override?: string) => {
     const text = (override ?? input).trim();
-    if (!text || busy) return;
+    if (!text || busy || abort.current) return;
     if (mode === 'notes' && (uploading || indexing)) { setNotice('Wait for indexing to finish before asking about this file.'); return; }
+    reader.reset(!reduced);
     setInput(''); setError(''); setBusy(true);
     setMessages(m => [...m, { role: 'you', text }, { role: 'pal', text: '' }]);
     let failed = false, received = false;
     const appendToLast = (change: (m: Message) => Message) => setMessages(all => [...all.slice(0, -1), change(all[all.length - 1])]);
-    abort.current = new AbortController();
+    const controller = new AbortController();
+    abort.current = controller;
+    const chunks = answerBuffer(chunk => appendToLast(m => ({ ...m, text: m.text + chunk })));
+    buffer.current = chunks;
     try {
       await stream(MODES[mode].path, MODES[mode].body(text, threads[mode]), event => {
+        if (controller.signal.aborted) return;
         if (event.type === 'token' && event.text.trim()) received = true;
-        if (event.type === 'token') appendToLast(m => ({ ...m, text: m.text + event.text }));
+        if (event.type === 'token') chunks.push(event.text);
         if (event.type === 'sources') appendToLast(m => ({ ...m, sources: event.sources.map(s => s.source) }));
         if (event.type === 'error') { failed = true; setError(event.message); }
-      }, abort.current.signal);
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       if (received && !failed) recordStudy().then(refreshProgress).catch(() => undefined);
       else if (!failed) setError('No answer was returned. Try again.');
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+      if (!controller.signal.aborted && (e as Error).name !== 'AbortError') setError((e as Error).message);
     } finally {
-      setBusy(false);
-      abort.current = null;
+      if (abort.current === controller) {
+        chunks.finish();
+        buffer.current = null;
+        setBusy(false);
+        abort.current = null;
+      }
     }
   };
 
@@ -125,12 +153,11 @@ export function Study() {
     } finally { setUploading(false); }
   };
 
-  const followAnswer = useCallback(() => { if (messages.length) scroll.current?.scrollToEnd({ animated: true }); }, [messages.length]);
   const current = MODES[mode];
   const ideas = studyIdeas(mode, profile);
   const goalDone = today >= profile.daily_goal;
 
-  return <Screen title="Study" accent={accent} scrollRef={scroll} onContentSizeChange={followAnswer}
+  return <Screen title="Study" accent={accent} scrollRef={scroll} scrollEvents={scrollEvents} onContentSizeChange={messages.length ? reader.changed : undefined}
     eyebrow={<Text style={[styles.eyebrow, { color: colors.textSecondary }]}>{name ? `${hello}, ${name}` : hello}</Text>}
     right={<Avatar seed={`${workspace}:${profile.avatar_seed}`} name={name} size={46} label={name ? `${name}'s avatar` : 'Your avatar'} />}>
     {messages.length === 0 && <Card style={styles.today}>
@@ -145,7 +172,7 @@ export function Study() {
       </View>
     </Card>}
     <Segmented accent={accent} options={(Object.keys(MODES) as Mode[]).map(m => ({ value: m, label: MODES[m].label, icon: MODES[m].icon }))} value={mode}
-      onChange={m => { if (busy) return; histories.current[mode] = messages; setMode(m); setMessages(histories.current[m] ?? []); setError(''); }} />
+      onChange={m => { if (busy) return; reader.reset(false); histories.current[mode] = messages; setMode(m); setMessages(histories.current[m] ?? []); setError(''); }} />
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
       <View style={[styles.emptyIcon, { backgroundColor: colors[accent] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
@@ -158,13 +185,13 @@ export function Study() {
         </PressableScale>)}
       </View>
       {mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="secondary" accent={accent} icon={{ ios: 'plus.circle.fill', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
-    </Card> : messages.map((m, i) => <Animated.View key={i} entering={ENTER_BUBBLE}>
+    </Card> : messages.map((m, i) => <Animated.View key={`${mode}-${i}`} entering={reduced || i < messages.length - 2 ? undefined : ENTER_BUBBLE}>
       {m.role === 'you'
         ? <View style={[styles.mine, { backgroundColor: colors[accent] }]}><Text style={styles.mineText}>{m.text}</Text></View>
         : <View style={styles.palRow}>
           <View style={[styles.avatar, { backgroundColor: colors.brand }]}><View style={[styles.avatarInner, { backgroundColor: colors.mint }]} /></View>
           <View style={[styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {m.text ? <Markdown text={m.text} dark={dark} dom={{ matchContents: true, scrollEnabled: false }} />
+            {m.text ? <AnswerMarkdown text={m.text} dark={dark} />
               : busy && i === messages.length - 1 ? <Typing color={colors[accent]} /> : <Body muted>…</Body>}
             {!!m.sources?.length && <View style={styles.sources}>
               <Icon name={{ ios: 'doc.text', android: 'description' }} size={13} color={colors.textSecondary} />

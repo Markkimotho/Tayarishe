@@ -8,7 +8,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  type LayoutChangeEvent, type StyleProp, type TextInputProps, type ViewStyle,
+  type ScrollViewProps, type LayoutChangeEvent, type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,8 +40,9 @@ export function PressableScale({ children, onPress, disabled, style, accessibili
   </Pressable>;
 }
 
-export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange }: {
+export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange, scrollEvents }: {
   children: ReactNode; title?: string; subtitle?: string; eyebrow?: ReactNode; accent?: Accent; right?: ReactNode; scroll?: boolean;
+  scrollEvents?: Pick<ScrollViewProps, 'onScroll' | 'onScrollBeginDrag' | 'onScrollEndDrag' | 'onMomentumScrollEnd' | 'scrollEventThrottle'>;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>; onContentSizeChange?: () => void;
 }) {
   const colors = useTheme();
@@ -58,7 +59,7 @@ export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', ri
   const body = <View style={[styles.content, { paddingTop: insets.top + Spacing.three }]}>{header}{children}</View>;
   return <View style={[styles.flex, { backgroundColor: colors.background }]}>
     <LinearGradient pointerEvents="none" colors={[soft, colors.background]} style={[styles.wash, { height: insets.top + 280 }]} />
-    {scroll ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" onContentSizeChange={onContentSizeChange}
+    {scroll ? <ScrollView {...scrollEvents} ref={scrollRef} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" onContentSizeChange={onContentSizeChange}
       contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>{body}</ScrollView> : body}
   </View>;
 }
