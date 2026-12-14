@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
-from app.generation import validated_batches
+from app.generation import GenerationFailed, validated_batches
 
 from langchain_core.messages import HumanMessage
 from app.llm import chat_model
@@ -219,7 +219,7 @@ class CardBatch(BaseModel):
 
 def generate_cards(
     topic: str, n: int = 10, model: str | None = None, top_k: int = 8,
-    profile: 'PromptProfile | None' = None,
+    profile: 'PromptProfile | None' = None, strict: bool = False,
 ) -> list[dict]:
     """Generate flashcards from KB context. Returns [] if nothing usable."""
     settings = get_settings()
@@ -243,6 +243,8 @@ def generate_cards(
     except Exception as exc:
         if isinstance(exc, SafetyError):
             raise
+        if strict:
+            raise GenerationFailed() from exc
         logger.warning('Flashcard generation failed', extra={'error_type': type(exc).__name__})
         return []
 
@@ -252,6 +254,9 @@ def generate_deck(
     profile: 'PromptProfile | None' = None,
 ) -> dict:
     """Generate cards from the KB and persist them as a new deck."""
-    cards = generate_cards(topic, n=n, model=model, profile=profile)
+    from app.generation import NoEvidence
+    cards = generate_cards(topic, n=n, model=model, profile=profile, strict=True)
+    if not cards:
+        raise NoEvidence()
     name = (deck_name or topic).strip() or topic
     return create_deck(name=name, cards=cards)

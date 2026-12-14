@@ -30,6 +30,8 @@ def test_catalogue_merges_installed_and_configured():
 ])
 def test_exact_model_reaches_each_engine(model, route, body, target):
     value = dict(id='d', name='Physics', cards=[]) if 'flashcards' in route else []
+    if route == '/api/quiz/generate':
+        value = [dict(question='Energy?', type='true_false', correct=True)]
     with patch('app.model_catalog.get_installed_models', return_value={model}), \
          patch(target, return_value=value) as engine:
         r = client.post(route, json={**body, 'model': model})

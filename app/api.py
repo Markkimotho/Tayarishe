@@ -76,6 +76,7 @@ from app.llm import ModelServiceUnavailable
 from app.metering import ActionLimitExceeded
 from app.metered import BillingMiddleware
 from app.workspace import workspace_id
+from app.generation import NoEvidence, GenerationFailed
 from app.safety import SafetyError
 from fastapi.responses import JSONResponse
 from app.extraction import extract as load_and_chunk_image, extract as load_and_chunk_pdf
@@ -570,8 +571,8 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
     start = time.perf_counter()
     status = "success"
     try:
-        return generate_questions(
-            topic=req.topic.strip(),
+        questions = generate_questions(
+            strict=True, topic=req.topic.strip(),
             question_type=req.question_type,
             n=req.n,
             difficulty=req.difficulty,
@@ -580,6 +581,15 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
             top_k=get_settings().quiz_top_k,
             profile=profile_store.tailor(req.profile),
         )
+        if not questions:
+            raise NoEvidence()
+        return questions
+    except NoEvidence as exc:
+        status = 'no_evidence'
+        raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc
+    except GenerationFailed as exc:
+        status = 'error'
+        raise HTTPException(502, 'No usable items were generated. Retry with a narrower topic.') from exc
     except Exception:
         status = "error"
         raise
@@ -643,6 +653,12 @@ def flashcards_generate(req: GenerateDeckRequest) -> Deck:
     status = "success"
     try:
         return Deck(**fc.generate_deck(req.topic, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+    except NoEvidence as exc:
+        status = 'no_evidence'
+        raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc
+    except GenerationFailed as exc:
+        status = 'error'
+        raise HTTPException(502, 'No usable items were generated. Retry with a narrower topic.') from exc
     except Exception:
         status = "error"
         raise

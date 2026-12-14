@@ -17,7 +17,9 @@ def relevant_documents(query, docs):
     reject synonyms; prefer an honest missing-source result to unrelated study.
     """
     def words(text):
-        return {w.rstrip('s') for w in re.findall(r'[^\W\d_]{3,}', text.casefold()) if w not in _STOP}
+        tokens = re.findall(r'(?<!\w)(?:c\+\+|c#|o\(n\)|[a-z]+\d+|[^\W\d_]+)(?!\w)', text.casefold())
+        return {w.rstrip('s') for w in tokens if w not in _STOP and
+                (len(w) >= 3 or w in {'ai', 'ml', 'go', 'c#', 'ui', 'ux', 'os', 'db', 'js', 'ip'})}
     terms = words(query)
     return [doc for doc in docs if terms and terms & words(doc.page_content)]
 

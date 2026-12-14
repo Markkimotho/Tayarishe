@@ -9,6 +9,14 @@ from pydantic import BaseModel, ValidationError
 logger = logging.getLogger(__name__)
 
 
+class GenerationFailed(Exception):
+    """No usable model response after validation attempts."""
+
+
+class NoEvidence(Exception):
+    """No material to generate from."""
+
+
 def validation_feedback(exc: Exception):
     if isinstance(exc, ValidationError):
         return [{'path': error['loc'], 'message': error['msg']} for error in exc.errors(include_input=False)]

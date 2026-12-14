@@ -36,6 +36,7 @@ export function Coach() {
   const { selected } = useModelContext();
   const [learner] = useState(learnerId);
   const [topic, setTopic] = useState('');
+  const [evidence, setEvidence] = useState('notes');
   const [mode, setMode] = useState('recap');
   const [difficulty, setDifficulty] = useState('medium');
   const [questionType, setQuestionType] = useState('mixed');
@@ -79,7 +80,7 @@ export function Coach() {
     <p className="sr-only" role="status">{busy ? 'Working with your local model. This may take a moment.' : 'Ready'}</p>
     {!session ? <>
       <form className={styles.card} onSubmit={e => { e.preventDefault(); run(async () => {
-        setSession(await request<Session>('/sessions', { learner, topic, mode, difficulty, n, minutes, question_type: questionType, model: selected || undefined }));
+        setSession(await request<Session>('/sessions', { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined }));
         setFeedback(false); await refresh();
       }); }}>
         <h3>Study session</h3>
@@ -104,7 +105,10 @@ export function Coach() {
             options={[0, 10, 20, 30, 60].map(value => ({ value: String(value), label: value ? `${value} minutes` : 'Untimed' }))} />}
         </div>
         {mode === 'review' && <p>Priority topics: {history.weak_topics.join(', ') || 'Complete a session to discover weak areas. Your chosen topic will be used for now.'}</p>}
-        <p>Uses uploaded material when available. Otherwise, questions are labelled as general model knowledge.</p>
+        <label>Question source <select value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)}>
+          <option value="notes">My indexed notes only</option>
+          <option value="general">General model knowledge</option>
+        </select></label>
         <button className={styles.primary} disabled={busy || !topic.trim()}>{busy ? 'Preparing your session…' : 'Start preparation'}</button>
       </form>
       {history.sessions.length > 0 && <section className={styles.card}><h3>Your recent sessions</h3>
@@ -131,12 +135,16 @@ export function Coach() {
         <h3>Session results · {session.summary.score}%</h3>
         <p>{session.answers.length} of {session.total} questions answered. Unanswered questions count as zero.</p>
         {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
+        {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {a.result.score}%</summary>
+          <Markdown>{a.result.feedback}</Markdown><Markdown>{a.explanation || a.reference}</Markdown></details>)}
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
         <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
       </> : session.question && <form onSubmit={e => { e.preventDefault(); run(async () => {
         setSession(await request<Session>(`/sessions/${session.id}/answers`, { learner, index: session.index, answer, confidence }));
         setFeedback(true);
+        setAnswer('');
+        setConfidence(3);
       }); }}>
         <p>Question {session.index + 1} / {session.total} · {session.question.topic}</p>
         {session.question.adaptive && <p>A targeted question to reinforce the concept you just missed.</p>}

@@ -6,7 +6,7 @@ import re
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
-from app.generation import validated_batches
+from app.generation import GenerationFailed, validated_batches
 from app.safety import SafetyError, check_language
 from app.drawing_requirements import normalize_requirement
 
@@ -57,8 +57,9 @@ class QuizItem(BaseModel):
             raise ValueError('Drawing tasks require a written-answer question')
         if self.type == 'mcq' and (set(self.options) != set('ABCD') or self.correct not in self.options):
             raise ValueError('MCQ needs four options and one matching answer')
-        if self.type == 'mcq' and any(not text for text in self.options.values()):
-            raise ValueError('Empty option')
+        if self.type == 'mcq' and (any(not text.strip() for text in self.options.values())
+                                   or len({' '.join(v.casefold().split()) for v in self.options.values()}) != 4):
+            raise ValueError('Options must be nonempty and distinct')
         if self.type in ('mcq', 'true_false') and not self.explanation:
             raise ValueError('An explanation is required')
         if self.type == 'true_false' and not isinstance(self.correct, bool):
@@ -126,6 +127,7 @@ def generate_questions(
     model: str | None = None,
     top_k: int = 8,
     profile: PromptProfile | None = None,
+    strict: bool = False,
 ) -> list[dict]:
     """Generate quiz questions from the knowledge base on a given topic.
 
@@ -178,6 +180,8 @@ def generate_questions(
     except SafetyError:
         raise
     except Exception as exc:
+        if strict:
+            raise GenerationFailed() from exc
         logger.warning('Quiz generation failed', extra={'error_type': type(exc).__name__})
         return []
 

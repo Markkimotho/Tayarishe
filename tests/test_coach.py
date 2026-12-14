@@ -194,3 +194,26 @@ def test_saved_profile_and_evidence_follow_the_learner_into_grading(local_runtim
     assert grade.call_args.kwargs['profile'].discipline == 'physics'
     assert grade.call_args.kwargs['profile'].notation == 'SI units'
     assert 'F=ma' in grade.call_args.kwargs['evidence_context']
+
+
+def test_notes_request_does_not_fall_back(local_runtime):
+    llm, retrieval = local_runtime
+    params = dict(learner='alice', topic='Physics', model='test:7b', n=2, evidence='notes')
+    assert client.post('/api/coach/sessions', json=params).status_code == 422
+    retrieval.return_value.invoke.side_effect = RuntimeError('unavailable')
+    assert client.post('/api/coach/sessions', json=params).status_code == 503
+    llm.return_value.invoke.assert_not_called()
+    assert start(evidence='general')['grounding'] == 'model-general knowledge'
+    assert retrieval.return_value.invoke.call_count == 2
+
+
+def test_timed_exam_withholds_marks_and_gives_pacing_advice():
+    exam = start(mode='exam', minutes=2)
+    after = submit(exam).json()
+    assert after['answers'] == [] and after['index'] == 1 and not after['summary']
+    with patch('app.coach.time.time', return_value=after['deadline'] + 1):
+        final = client.get(f"/api/coach/sessions/{exam['id']}?learner=alice").json()
+    assert final['done'] and len(final['answers']) == 1
+    assert final['summary']['score'] == 50
+    assert final['summary']['unanswered'] == 1
+    assert 'higher difficulty' not in repr(final['summary']['next_actions'])

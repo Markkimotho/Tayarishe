@@ -96,13 +96,20 @@ def open_sqlite(opener, path: Path, wrapper):
 
 # ---- Postgres (shared tables, every query filtered by workspace) --------------------------------
 
+def _personal_workspace() -> bool:
+    # OIDC assigns each account a private workspace. Older web clients used
+    # custom learner names while the mobile client always sends "me".
+    from app.config import get_base_settings
+    return get_base_settings().auth_mode == 'oidc'
+
+
 class PgSessions:
     def __init__(self, conn):
         self.conn = conn
 
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
-        row = self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND id=%s AND learner=%s' + (' FOR UPDATE' if for_update else ''),
-                                (workspace_id.get(), session_id, learner)).fetchone()
+        row = self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND id=%s AND (%s OR learner=%s)' + (' FOR UPDATE' if for_update else ''),
+                                (workspace_id.get(), session_id, _personal_workspace(), learner)).fetchone()
         return row['body'] if row else None
 
     def put(self, session: dict) -> None:
@@ -113,11 +120,11 @@ class PgSessions:
             (workspace_id.get(), session['id'], session['learner'], json.dumps(session)))
 
     def recent(self, learner: str, limit: int = 30) -> list[dict]:
-        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND learner=%s ORDER BY seq DESC LIMIT %s',
-                                                     (workspace_id.get(), learner, limit))]
+        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND (%s OR learner=%s) ORDER BY seq DESC LIMIT %s',
+                                                     (workspace_id.get(), _personal_workspace(), learner, limit))]
 
     def all_for(self, learner: str) -> list[dict]:
-        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND learner=%s', (workspace_id.get(), learner))]
+        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND (%s OR learner=%s)', (workspace_id.get(), _personal_workspace(), learner))]
 
 
 class PgDrawings:

@@ -60,7 +60,7 @@ def test_rag_template_handles_json_and_formula_braces_without_retemplating():
 
 
 def test_api_accepts_a_profile_and_rejects_invalid_preferences_before_inference():
-    with patch('app.api.require_model', return_value='test:7b'), patch('app.api.generate_questions', return_value=[]) as generate:
+    with patch('app.api.require_model', return_value='test:7b'), patch('app.api.generate_questions', return_value=[dict(type='true_false', question='Balanced?', correct=True)]) as generate:
         client = TestClient(app)
         response = client.post('/api/quiz/generate', json=dict(topic='equilibrium', profile={
             'discipline': 'chemistry', 'level': 'advanced', 'objectives': ['Distinguish equilibrium and rate']}))

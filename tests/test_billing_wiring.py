@@ -203,7 +203,8 @@ def test_worker_meters_embedding_work_for_the_jobs_workspace(billing):
     from langchain_core.documents import Document
     from app.jobs import enqueue, get_job, run_once
 
-    def fake_ingest(docs):
+    def fake_ingest(docs, *, job):
+        assert job['workspace'] == 'class-a'
         record(UsageRecord('embed-default', 'embed', 900, 0, False))
         return len(docs)
 

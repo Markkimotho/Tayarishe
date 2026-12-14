@@ -30,6 +30,8 @@ class Start(BaseModel):
     profile: PromptProfile = Field(default_factory=PromptProfile)
     learner: str = Field(min_length=1, max_length=100)
     topic: str = Field(min_length=1, max_length=500)
+    evidence: Literal['auto', 'notes', 'general'] = 'auto'
+    supports_drawing: bool = True
     mode: Literal['recap', 'exam', 'interview', 'review'] = 'recap'
     difficulty: Literal['easy', 'medium', 'hard', 'mixed'] = 'medium'
     n: int = Field(default=5, ge=2, le=20)
@@ -55,6 +57,12 @@ class Question(BaseModel):
             raise ValueError('Drawing tasks require a written-answer question')
         if self.type == 'mcq' and (set(self.options) != set('ABCD') or self.answer not in self.options):
             raise ValueError('MCQ requires four options and a matching answer')
+        if not all(x.strip() for x in (self.question, self.topic, self.answer)):
+            raise ValueError('Question, topic and answer cannot be blank')
+        if self.type == 'mcq':
+            choices = {' '.join(v.casefold().split()) for v in self.options.values()}
+            if len(choices) != 4 or '' in choices:
+                raise ValueError('Use four distinct nonempty options')
         if self.type == 'true_false' and self.answer.lower() not in ('true', 'false'):
             raise ValueError('True/false reference must be True or False')
         return self
@@ -93,6 +101,7 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
         for attempt in range(2):
             try:
                 prompt = render_prompt('coach_questions', profile=req.profile, topic=focus,
+                    response_capabilities='text and diagrams' if req.supports_drawing else 'text only, no drawing tasks',
                     mode=req.mode, difficulty=req.difficulty, question_type=required_type,
                     count=count, context=context, schema=batch_schema, repair=bool(attempt),
                     validation_feedback=feedback,
@@ -109,6 +118,8 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
                     raise ValueError('Wrong question count')
                 existing = {q['question'].strip().casefold() for q in questions}
                 for q in batch.questions:
+                    if q.drawing_required and not req.supports_drawing:
+                        raise ValueError('Use a text-only task. This learner cannot submit a drawing.')
                     if q.question.strip().casefold() in existing:
                         raise ValueError('Repeated question')
                     existing.add(q.question.strip().casefold())
@@ -158,10 +169,15 @@ def summary(session: dict) -> dict:
                       score=round(e['score'] / e['attempts']),
                       missed=list(dict.fromkeys(e['missed']))) for topic, e in topics.items()]
     weak = sorted([e for e in breakdown if e['score'] < 70], key=lambda e: e['score'])
-    return dict(score=round(sum(a['result']['score'] for a in session['answers']) /
+    unanswered = len(session['questions']) - len(session['answers'])
+    actions = [f"Review {e['topic']}, explain the missed concepts, then practise again." for e in weak]
+    if unanswered:
+        actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
+    elif not actions:
+        actions.append('Revisit this topic at a higher difficulty.')
+    return dict(attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
-                next_actions=[f"Review {e['topic']}, explain the missed concepts, then practise again."
-                              for e in weak] or ['Revisit this topic at a higher difficulty.'])
+                next_actions=actions)
 
 
 def public(session: dict) -> dict:
@@ -176,12 +192,14 @@ def public(session: dict) -> dict:
                 model=session['model'], index=index, total=len(session['questions']),
                 deadline=session['deadline'], question=question, done=done,
                 grounding=session['grounding'], sources=session['sources'],
-                answers=session['answers'], summary=summary(session) if done else None)
+                answers=session['answers'] if done or session['mode'] != 'exam' else [], summary=summary(session) if done else None)
 
 
-def weak_topics(db, learner: str) -> list[str]:
+def weak_topics(db, learner: str, topic: str = "") -> list[str]:
     totals = {}
     for session in db.all_for(learner):
+        if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
+            continue
         for a in session['answers']:
             scores = totals.setdefault(a['topic'], [])
             scores.append(a['result']['score'])
@@ -204,13 +222,21 @@ def start(req: Start):
     req = req.model_copy(update={'profile': profile_store.tailor(req.profile)})   # pitched to the learner's profile
     model = require_model(req.model)
     with connect() as db:
-        weak = weak_topics(db, req.learner) if req.mode == 'review' else []
+        weak = weak_topics(db, req.learner, req.topic) if req.mode == 'review' else []
     focus = ', '.join(weak) if weak else req.topic.strip()
     try:
-        docs = get_retriever(top_k=8).invoke(focus)
-    except Exception:
-        docs = []
-    context = _build_context(docs)[:12000]
+        candidates = [] if req.evidence == 'general' else get_retriever(top_k=8).invoke(focus)
+    except SafetyError:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, 'Notes are unavailable. Retry or explicitly choose general practice.') from exc
+    docs = []
+    for doc in candidates:
+        if doc.page_content.strip() and len(_build_context(docs + [doc])) <= 12000:
+            docs.append(doc)
+    if req.evidence == 'notes' and not docs:
+        raise HTTPException(422, 'No matching indexed notes. Check upload status or choose a more specific topic.')
+    context = _build_context(docs)
     grounding = 'documents' if docs else 'model-general knowledge'
     try:
         questions = generate_questions(req, model, context, focus)
@@ -233,7 +259,8 @@ def start(req: Start):
             raise
         raise HTTPException(502, 'The model could not finish a valid question set. Try fewer questions or choose another installed model. Your topic and settings have been kept.') from exc
     now = time.time()
-    session = dict(id=uuid.uuid4().hex, learner=req.learner, topic=focus, mode=req.mode,
+    session = dict(id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
+                   supports_drawing=req.supports_drawing,
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
                    deadline=now + req.minutes * 60 if req.mode == 'exam' and req.minutes else 0,
@@ -258,14 +285,20 @@ def answer(session_id: str, req: Answer):
     if public(session)['done']:
         raise HTTPException(409, 'Session has finished. Open the results.')
     index = len(session['answers'])
+    if not req.answer.strip():
+        raise HTTPException(422, 'Enter an answer before submitting.')
     if req.index != index:
         raise HTTPException(409, 'Question already submitted; refresh the session.')
     q = session['questions'][index]
     submitted_at = time.time()
+    if session['deadline'] and submitted_at >= session['deadline']:
+        raise HTTPException(409, 'Session has finished. Open the results.')
     require_model(session['model'])
     profile = PromptProfile.model_validate(session.get('profile', {}))
     result = validate_answer(q['question'], q['answer'], req.answer, q['type'], session['model'],
                              profile=profile, evidence_context=session.get('context', ''))
+    if q['type'] in ('mcq', 'true_false') and result.get('score', 0) < 70:
+        result['key_missed'] = [q['topic']]
     if result['feedback'].startswith('Could not grade answer:'):
         raise HTTPException(502, 'Grading failed; your answer has not been recorded. Retry.')
     result['score'] = max(0, min(100, int(result['score'])))
@@ -274,17 +307,21 @@ def answer(session_id: str, req: Answer):
         answer=req.answer, confidence=req.confidence, seconds=round(submitted_at - session['last_answer']),
         question_type=q['type'], grounding=session['grounding'],
         result=result, reference=q['answer'], explanation=q['explanation']))
-    if session['mode'] == 'interview' and not session['followed_up']:
+    # Probe separate answers, not a recursive chain of follow-ups.
+    probes = session.get('probes', int(session.get('followed_up', False)))
+    if session['mode'] == 'interview' and not q.get('probe') and probes < 2:
         prompt = render_prompt('interview_followup', profile=profile, question=q['question'],
             student_answer=req.answer, feedback=result['feedback'], context=session.get('context', ''),
             evidence_mode='documents' if session.get('context') else 'general', schema=Question.model_json_schema())
         try:
             follow = Question.model_validate(_extract_json(
                 _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
+            if follow.drawing_required and not session.get('supports_drawing', True):
+                raise ValueError('Text answers only')
             if follow.type != 'free_response':
                 raise ValueError('Interview follow-up must be written')
-            session['questions'].insert(index + 1, follow.model_dump())
-            session['followed_up'] = True
+            session['questions'].insert(index + 1, dict(follow.model_dump(), probe=True))
+            session['probes'] = probes + 1
         except Exception:
             pass
     if session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions']):
@@ -296,11 +333,13 @@ def answer(session_id: str, req: Answer):
         try:
             adapted = Question.model_validate(_extract_json(
                 _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
-            if adapted.type == expected_type:
+            if adapted.type == expected_type and (not adapted.drawing_required or session.get('supports_drawing', True)):
                 session['questions'][index + 1] = {**adapted.model_dump(), 'adaptive': True}
         except Exception:
             pass
     session['last_answer'] = time.time()
+    if session['deadline']:
+        session['deadline'] += max(0, session['last_answer'] - submitted_at)
     with connect() as db:
         latest = load(db, session_id, req.learner, for_update=True)
         if len(latest['answers']) != index:
