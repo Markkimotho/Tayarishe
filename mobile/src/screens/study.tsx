@@ -33,6 +33,7 @@ const AnswerMarkdown = memo(function AnswerMarkdown({ text, dark }: { text: stri
   return <Markdown text={text} dark={dark} dom={{ matchContents: true, scrollEnabled: false }} />;
 });
 
+const isActive = (j: Job) => j.state === 'running' || j.state === 'pending';
 const newThread = () => Math.random().toString(36).slice(2, 12);
 const greeting = (hour: number) => hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 const ENTER_BUBBLE = FadeInDown.duration(150).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] });
@@ -53,9 +54,13 @@ export function Study() {
   const appendToLast = (change: (m: Message) => Message) =>
     setMessages(rows => rows.length ? [...rows.slice(0, -1), change(rows[rows.length - 1])] : rows);
   const drafts = useRef<Partial<Record<Mode, string>>>({});
-  const [job, setJob] = useState<Job | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobError, setJobError] = useState('');
+  const [reload, setReload] = useState(0);
+  const remember = (job: Job) => setJobs(old => [job, ...old.filter(j => j.id !== job.id)]);
   const [uploading, setUploading] = useState(false);
-  const indexing = job?.state === 'running' || job?.state === 'pending';
+  const activeIds = jobs.filter(isActive).map(j => j.id).sort().join(',');
+  const indexing = !!activeIds;
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -85,35 +90,34 @@ export function Study() {
   useEffect(() => { refreshProgress(); }, [refreshProgress]);
   const hello = useMemo(() => greeting(new Date().getHours()), []);
 
-  useEffect(() => {
-    let live = true;
-    getJson<{ jobs: Job[] }>('/api/kb/jobs').then(data => {
-      if (live) setJob(current => current ?? data.jobs.find(j => j.state !== 'completed') ?? null);
-    }).catch(() => undefined);
-    return () => {
-      live = false; reader.cancel(); buffer.current?.cancel(); abort.current?.abort(); abort.current = null;
-    };
+  useEffect(() => () => {
+    reader.cancel(); buffer.current?.cancel(); abort.current?.abort(); abort.current = null;
   }, [reader]);
+
+  // The workspace queue survives a process restart. Never let an earlier list overwrite
+  // an upload or retry that was accepted in the meantime.
   useEffect(() => {
-    if (!job || !indexing) return;
+    if (uploading || mode !== 'notes') return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
       try {
-        const next = await getJson<Job>(`/api/kb/jobs/${job.id}`);
+        const { jobs: next } = await getJson<{ jobs: Job[] }>('/api/kb/jobs');
         if (!live) return;
-        setJob(next); setNotice('');
-        if (next.state === 'completed') haptics.success();
-      } catch (e) {
+        setJobs(next);
+        setJobError('');
+        if (next.some(isActive)) timer = setTimeout(check, 3000);
+        if (indexing && next.some(j => activeIds.split(',').includes(j.id) && j.state === 'completed' && (j.result?.chunks_added ?? 0) > 0)) haptics.success();
+      } catch {
         if (!live) return;
-        if ((e as { status?: number }).status === 404) { setJob(null); setNotice('This upload was removed.'); return; }
-        setNotice('Indexing status unavailable. Checking again shortly.');
-        timer = setTimeout(check, 10000);
+        setJobError('Indexing status unavailable. Check your connection before uploading again.');
+        if (indexing) timer = setTimeout(check, 10000);
       }
     };
-    timer = setTimeout(check, 3000);
+    if (indexing) timer = setTimeout(check, 3000);
+    else void check();
     return () => { live = false; clearTimeout(timer); };
-  }, [job, indexing]);
+  }, [activeIds, indexing, uploading, mode, reload]);
 
   const stop = () => {
     if (!abort.current) return;
@@ -171,7 +175,7 @@ export function Study() {
     setError(''); setNotice(''); setUploading(true);
     try {
       const queued = await pickAndUpload();
-      if (queued) setJob(queued);
+      if (queued) remember(queued);
     } catch (e) {
       setError((e as Error).message);
     } finally { setUploading(false); }
@@ -249,19 +253,29 @@ export function Study() {
         </View>}
     </Animated.View>)}
 
-    <Notice text={notice} />
-    {mode === 'notes' && job && <Card>
-      {indexing && <Body>{job.state === 'pending' ? 'Queued for indexing.' : 'Your file is being read.'}</Body>}
-      {job.state === 'completed' && <Body>Indexed · {job.result?.chunks_added ?? 0} new chunks. You can ask questions now.</Body>}
-      {job.state === 'failed' && <>
-        <Notice kind="error" text={job.error || 'Indexing failed.'} />
-        <Button label="Retry indexing" busy={uploading} onPress={() => {
-          setUploading(true);
-          postJson<Job>(`/api/kb/jobs/${job.id}/retry`, {}).then(setJob)
-            .catch(e => setError(e.message)).finally(() => setUploading(false));
-        }} />
+    {mode === 'notes' && <>
+      <Notice text={notice} />
+      {jobError && <>
+        <Notice text={jobError} kind="error" />
+        <Button label="Check indexing" variant="secondary" onPress={() => setReload(n => n + 1)} />
       </>}
-    </Card>}
+      {jobs.filter((job, i) => i < 3 || job.state !== 'completed').map(job => <Card key={job.id}>
+        <Body>{job.source || `Job ${job.id.slice(0, 8)}`}</Body>
+        {isActive(job) && <Body>{job.state === 'pending' ? 'Queued for indexing.' : 'Your file is being read.'}</Body>}
+        {job.state === 'completed' && <Body>{(job.result?.chunks_added ?? 0) > 0
+          ? `Indexed · ${job.result?.chunks_added} new chunks.`
+          : 'No new text indexed. Check existing sources or try a clearer copy.'}</Body>}
+        {job.state === 'failed' && <>
+          <Notice kind="error" text={job.error || 'Indexing failed.'} />
+          <Button label={`Retry indexing ${job.source || job.id.slice(0, 8)}`} disabled={uploading} onPress={() => {
+            setUploading(true);
+            setError('');
+            postJson<Job>(`/api/kb/jobs/${job.id}/retry`, {}).then(remember)
+              .catch(e => setError(e.message)).finally(() => setUploading(false));
+          }} />
+        </>}
+      </Card>)}
+    </>}
     <Notice text={error} kind="error" />
     {messages.length > 0 && mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="ghost" accent={accent} compact icon={{ ios: 'plus.circle', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
 

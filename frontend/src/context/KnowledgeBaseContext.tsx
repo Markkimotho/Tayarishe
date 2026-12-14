@@ -55,32 +55,45 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  // Keep accepted jobs visible even if the next status request fails. The shared
+  // poller follows the whole batch without a blocking loop per file.
+  const acknowledge = useCallback((result: IngestResponse | { jobs: IngestionJob[] }) => {
+    if (!('jobs' in result)) {
+      if (!result.chunks_added) throw new Error('No new text indexed. Check existing files or try a clearer copy.');
+      return result.detail || `Added ${result.chunks_added} chunks.`;
+    }
+    if (!result.jobs.length) throw new Error('No jobs accepted. Check your files and retry.');
+    const ids = new Set(result.jobs.map(job => job.id));
+    setJobs(previous => [...result.jobs, ...previous.filter(job => !ids.has(job.id))]);
+    return 'Queued for indexing. Check each result before starting practice.';
+  }, []);
+
   const upload = useCallback(
     async (files: File[]) => {
       setBusy(true);
       try {
-        const res = await finishIngestion(await api.kbUpload(files));
+        const detail = acknowledge(await api.kbUpload(files));
         await afterWrite();
-        return res.detail || `Added ${res.chunks_added} chunks.`;
+        return detail;
       } finally {
         setBusy(false);
       }
     },
-    [afterWrite],
+    [acknowledge, afterWrite],
   );
 
   const scrape = useCallback(
     async (topic: string, numResults = 3) => {
       setBusy(true);
       try {
-        const res = await finishIngestion(await api.kbScrape(topic, numResults));
+        const detail = acknowledge(await api.kbScrape(topic, numResults));
         await afterWrite();
-        return res.detail || `Added ${res.chunks_added} chunks.`;
+        return detail;
       } finally {
         setBusy(false);
       }
     },
-    [afterWrite],
+    [acknowledge, afterWrite],
   );
 
   const clear = useCallback(async () => {
@@ -94,7 +107,7 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
   }, [afterWrite]);
 
   useEffect(() => {
-    const visible = () => { if (!document.hidden) void refresh(); };
+    const visible = () => { if (!document.hidden && navigator.onLine !== false) void refresh(); };
     visible();
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', visible);
@@ -107,7 +120,7 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
   const pending = jobs.some(j => j.state === 'pending' || j.state === 'running');
   useEffect(() => {
     if (!pending || busy) return;
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 5000);
+    const timer = window.setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refresh(); }, 5000);
     return () => clearInterval(timer);
   }, [refresh, pending, busy]);
 
@@ -117,22 +130,6 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
   );
 
   return <KBContext.Provider value={value}>{children}</KBContext.Provider>;
-}
-
-async function finishIngestion(result: IngestResponse | { jobs: IngestionJob[] }): Promise<IngestResponse> {
-  if (!('jobs' in result)) return result;
-  let chunks = 0;
-  for (const queued of result.jobs) {
-    let complete = false;
-    for (let attempt = 0; attempt < 600; attempt++) {
-      const job = await api.kbJob(queued.id);
-      if (job.state === 'failed') throw new Error(job.error || 'Ingestion failed. Retry from the jobs list.');
-      if (job.state === 'completed') { chunks += job.result?.chunks_added ?? 0; complete = true; break; }
-      await new Promise(resolve => window.setTimeout(resolve, 2000));
-    }
-    if (!complete) return { chunks_added: chunks, detail: 'Still processing. You can return later; your job is saved.' };
-  }
-  return { chunks_added: chunks, detail: `Added ${chunks} chunks.` };
 }
 
 export function useKnowledgeBase(): KBState {

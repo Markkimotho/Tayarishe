@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { stream } from '@/utils/api';
+import { getJson, postJson, stream } from '@/utils/api';
 import { Study } from './study';
 
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text>{text}</Text>; }; });
 jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => ({ id: 'one', state: 'running' })) }));
-jest.mock('@/utils/api', () => ({ getJson: jest.fn(async () => ({ jobs: [] })), stream: jest.fn() }));
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(async () => ({ jobs: [] })), stream: jest.fn(), postJson: jest.fn() }));
 
 const mockStream = stream as jest.Mock;
 beforeEach(() => jest.clearAllMocks());
@@ -105,4 +105,20 @@ test('an error followed by done retains the failure and never replaces a new dra
   expect(screen.getByText('Fragment')).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('Your question'), 'New draft');
   expect(screen.queryByRole('button', { name: 'Edit and retry' })).toBeNull();
+});
+
+test('reopens a mixed queue and retries only the failed scan, without reporting empty work as ready', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce({ jobs: [
+    { id: 'a', source: 'blank.pdf', state: 'completed', result: { chunks_added: 0 } },
+    { id: 'b', source: 'scan.jpg', state: 'failed', error: 'No readable text.' },
+    { id: 'c', source: 'notes.pdf', state: 'completed', result: { chunks_added: 5 } },
+  ] });
+  (postJson as jest.Mock).mockResolvedValueOnce({ id: 'b', source: 'scan.jpg', state: 'pending' });
+  await render(<Study />);
+  expect(await screen.findByText(/No new text indexed/)).toBeTruthy();
+  expect(screen.getByText('Indexed · 5 new chunks.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry indexing scan.jpg' }));
+  expect(postJson).toHaveBeenCalledWith('/api/kb/jobs/b/retry', {});
+  expect(await screen.findByText('Queued for indexing.')).toBeTruthy();
+  expect(screen.getByText('blank.pdf')).toBeTruthy();
 });

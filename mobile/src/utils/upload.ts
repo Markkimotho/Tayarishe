@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import { request } from './api';
 
-export interface Job { id: string; state: 'pending' | 'running' | 'completed' | 'failed'; error?: string; result?: { chunks_added?: number } }
+export interface Job { id: string; source?: string | null; state: 'pending' | 'running' | 'completed' | 'failed'; error?: string; result?: { chunks_added?: number } }
 
 export async function pickAndUpload(): Promise<Job | null> {
   const picked = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff'], copyToCacheDirectory: true, multiple: false });

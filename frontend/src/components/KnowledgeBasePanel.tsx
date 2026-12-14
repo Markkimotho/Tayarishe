@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useKnowledgeBase } from "../context/KnowledgeBaseContext";
 import { Spinner } from "./Spinner";
 import styles from "./KnowledgeBasePanel.module.css";
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 
-type Status = { kind: "ok" | "err"; text: string } | null;
+type Status = { kind: "ok" | "err" | "pending"; text: string } | null;
 
 export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
   const { jobs, sources, count, busy, upload, scrape, clear, refresh } =
@@ -43,9 +43,10 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
     setStatus(null);
     try {
       const detail = await upload(Array.from(files));
-      setStatus({ kind: "ok", text: detail });
-    } catch {
-      setStatus({ kind: "err", text: "Upload failed." });
+      setStatus({ kind: detail.startsWith("Queued") ? "pending" : "ok", text: detail });
+    } catch (error) {
+      setStatus({ kind: "err", text: error instanceof ApiError ? error.message : "Upload status unknown. Check recent jobs before trying again." });
+      await refresh();
     }
     if (fileRef.current) fileRef.current.value = "";
   };
@@ -55,7 +56,7 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
     setStatus(null);
     try {
       const detail = await scrape(topic.trim());
-      setStatus({ kind: "ok", text: detail });
+      setStatus({ kind: detail.startsWith("Queued") ? "pending" : "ok", text: detail });
       setTopic("");
     } catch {
       setStatus({ kind: "err", text: "Scrape failed." });
@@ -75,12 +76,15 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
           {sources.length} file{sources.length !== 1 ? "s" : ""} · {count} chunks
         </span>
       </div>
-      {jobs?.length > 0 && <details><summary>Recent ingestion jobs</summary>
-        {jobs.map(job => <div key={job.id}><p>{job.id.slice(0, 8)} · {job.state}</p>
+      {jobs?.length > 0 && <details open><summary>Recent ingestion jobs</summary>
+        {jobs.map(job => <div key={job.id}><p>{job.source || job.id.slice(0, 8)} · {job.state === 'completed'
+          ? (job.result?.chunks_added ?? 0) > 0 ? `${job.result?.chunks_added} new chunks indexed` : 'No new text indexed. Check existing files or try a clearer copy.'
+          : job.state}</p>
+          {job.state === 'failed' && <p role="alert">{job.error || 'Indexing failed.'}</p>}
           {job.state === 'failed' && <button onClick={async () => {
             try { await api.kbRetryJob(job.id); await refresh(); }
             catch { setStatus({ kind: 'err', text: 'Could not retry this job. Check your permissions and connection.' }); }
-          }}>Retry ingestion</button>}
+          }}>Retry ingestion {job.source}</button>}
         </div>)}
       </details>}
 
@@ -129,10 +133,10 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
 
       {status && (
         <div
-          className={status.kind === "ok" ? styles.ok : styles.err}
+          className={status.kind === "ok" ? styles.ok : status.kind === "err" ? styles.err : undefined}
           role="status"
         >
-          {status.kind === "ok" ? "✓ " : "✗ "}
+          {status.kind === "ok" ? "✓ " : status.kind === "err" ? "✗ " : ""}
           {status.text}
         </div>
       )}

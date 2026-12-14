@@ -33,6 +33,7 @@ export interface IngestResponse {
 }
 
 export interface IngestionJob {
+  source?: string | null;
   id: string; state: 'pending' | 'running' | 'completed' | 'failed';
   attempts?: number; result?: { chunks_added?: number }; error?: string;
 }
