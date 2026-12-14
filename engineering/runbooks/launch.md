@@ -2,6 +2,19 @@
 
 **Hold the public rollout.** This checklist covers the implementation branch for #58 and #81. A green local run is evidence for the code paths below. Keep each issue open until its remaining acceptance criteria have been verified on the release candidate.
 
+The [readiness scorecard](scorecard.md) gives the evidence and the outstanding checks for each target.
+
+## Configuration before a release build
+
+Run these checks in separate environments. The hosted command runs at the repository root on the server or deployment runner with injected Compose settings. The mobile command runs at the repository root with the public EAS variables for the selected environment. Keep server credentials out of mobile builds. Both commands exit nonzero on missing inputs and report only variable names.
+
+```sh
+python -m scripts.launch_config hosted
+python -m scripts.launch_config mobile
+```
+
+The checks validate configuration shape. Also open all three public links signed out, test the support channel, compare the mobile API origin to the intended deployment, and verify that each listed pack resolves to the correct item and currency in both stores. Check provider disclosures, backup expiry and retained billing records with the operator. A sign-in management client is required for hosted deletion. A pending closure blocks ordinary API requests and preserves the retry and status endpoints. The closure table retains only a one-way workspace digest and stage. Never infer a completed purge from the absence of a sign-in alone.
+
 ## Study and AI
 
 | Issues | Implemented on this branch | Still required |
@@ -9,10 +22,10 @@
 | #35 #38 #39 | Written and true/false controls, upload status and retry, recent sessions, per-question drafts and answer reconciliation | Interrupt each stage on both phones. Check multiple outstanding uploads, slow requests and process death before a response. |
 | #36 #47 #49 | The clients start in notes mode. Retrieval failures stop generation. Short technical terms are recognized. Notes-mode Coach, generated quizzes and decks validate exact excerpts against bounded passages. | Test relevance, OCR errors, ambiguous names, competing sources, selection by document and whether the cited passage actually supports the answer. Older clients can still use the compatibility mode. |
 | #37 #45 #46 | Empty results become errors. Validate options and rationale, require rubric dimensions for written exam and interview grading and check all four modes in the gateway smoke test. | Run the configured aliases. Have a subject reviewer compare keys, scores and feedback to reference answers. Measure abstentions and false passes separately. |
-| #41 #42 #43 #44 | Timers, deferred exam feedback, pacing advice, subject-specific review and up to two distinct interview probes | Check device clock skew, full exam navigation, weak-topic remediation and follow-up relevance under varied reasoning. |
-| #48 #52 #80 | Mobile requests text-answerable questions. File picker filters formats and checks size. Metro embeds KaTeX WOFF2 fonts from the installed package into the Study DOM CSS. CI verifies every face in the export. | Check offline glyphs, scaling, code and long equations on real hardware. Coach and Quiz still need rich rendering parity. Verify camera capture, rotated photos, extraction previews and diagram support. Keep the KaTeX license and font attribution with distribution notices. |
+| #41 #42 #43 #44 | Server clock synchronization, deferred exam feedback, skip and revisit, early submission, topic scores, and two interview probes at most | Check device clock skew, full exam navigation, weak-topic remediation and follow-up relevance under varied reasoning. |
+| #48 #52 #80 | Mobile requests text-answerable questions. File picker filters formats and checks size. Metro embeds KaTeX WOFF2 fonts from the installed package into the Study DOM CSS. CI verifies every face in the export. | Check offline glyphs, scaling, code and long equations on real hardware. Try the formatted question view in Coach and Quiz and return to a draft. Verify camera capture, rotated photos, extraction previews and diagram support. Keep the KaTeX license and font attribution with distribution notices. |
 | #50 #53 #54 | Track conversations independently, abort on unmount, detect early EOF, count successful answers and cache new decks immediately | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
-| #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Add adaptive pacing, material selection and a saved correction deck before claiming a personalized revision plan. |
+| #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
 Use a disposable staging account with indexed notes on Newton's second law. Confirm the upload succeeded first. The gateway smoke test writes study sessions and consumes credits. Record deployed versions, selected models, timings, costs and sanitized results. Keep tokens out of logs. Check the release aliases using a configured model environment. An empty release alias list must fail.
 
@@ -29,7 +42,7 @@ The offline quality report checks the dataset and schema. It does not measure li
 | --- | --- | --- |
 | #40 #66 #68 #72 | Per-login cache keys, shared refresh, recoverable startup, confirmed onboarding and OIDC workspace history | Exercise revoked and rotated credentials, repeated sign-in, offline expiry, late responses and cross-device history with Logto. |
 | #51 #59 #67 #69 | Release-origin check, pinned lint dependencies, higher contrast buttons, a route error screen and sanitized diagnostic event | Supply real preview and production origins, sign builds, test assistive technology, test native crash collection and verify symbolication. |
-| #55 #73 #75 #76 | Pending store status, credit history matching, focus refresh, held credits, paging, closure warning and neutral pricing copy | Match receipts by transaction ID across restarts. Verify cancellation, delayed credit, duplicate webhook, refunds and concurrent equal purchases in both store sandboxes. |
+| #55 #73 #75 #76 | Keychain receipt recovery, account and transaction matching, focus refresh, held credits, paging, closure warning and neutral pricing copy | Test termination both before and after the native receipt arrives. A pending transaction with no identifier needs support reconciliation before another purchase. Verify cancellation, delayed credit, duplicate webhook, refunds and concurrent equal purchases in both store sandboxes. |
 | #61 #65 | Missing identity configuration stops account deletion. Public help separates hosted from self-hosted use. | Set SUPPORT_URL, PRIVACY_URL and TERMS_URL to reviewed HTTPS destinations. Verify support contact, retention and provider disclosures. Exercise partial deletion, durable retry and re-registration with a disposable identity. |
 
 Test the same signed version on iOS and Android. Include a small display, large text, low storage and offline transitions. Attach build IDs and device OS versions to #51. A JavaScript export cannot validate store signing, native SDK configuration or entitlements.
@@ -39,11 +52,30 @@ Test the same signed version on iOS and Android. Include a small display, large 
 | Issues | Implemented on this branch | Still required |
 | --- | --- | --- |
 | #60 #62 #63 | All-or-none queue admission, lease checks at vector writes, successful file cleanup and hourly cleanup of expired terminal jobs and orphan files | Test interrupted requests, duplicate settlement, disk pressure and concurrent re-upload during a distributed purge. Monitor staged disk usage and cleanup errors. |
-| #64 #74 #77 | Persistent profile mount, local restore test, container recreation check and pgvector capability checks | Rehearse the coordinated restore below. Test existing volumes on an older extension and a rollback copy. |
+| #64 #74 #77 | Persistent profile mount, synthetic PostgreSQL restore drill, container recreation check and pgvector capability checks | Rehearse the coordinated restore below. Test existing volumes on an older extension and a rollback copy. |
 | #70 #71 | Readiness probe, missing scrape alerts, bounded request labels and concurrent read regression | Verify authenticated scraping, alert routing and recovery. Run staging soak tests with real service dependencies, pool pressure and queue drain measurements. |
 | #78 #79 | Web polling pauses when hidden or idle. The web build precedes API tests. Navigation caches the study shell separately from public pages. | Run the Chromium CI check and exercise installed PWA updates, expired sign-in and network recovery. |
 
 Raw uploads are removed after successful processing. Failed files remain eligible for retry until cleanup. The default retry and terminal metadata window is seven days, controlled by JOB_RETENTION_DAYS. Active jobs are excluded. The sweep runs at worker startup and approximately hourly. Confirm the deployed value and check disk use after worker restarts.
+
+### Hosted monitoring
+
+Apply all three overlays in order. Supply an absolute METRICS_TOKEN_FILE containing a dedicated random printable token of at least 32 characters without whitespace, an INCIDENT_WEBHOOK_FILE containing a private HTTPS URL that accepts Alertmanager webhooks, and GRAFANA_ADMIN_PASSWORD. Keep secret files outside the checkout. Verify read permissions for each service user. Recreate the web and Prometheus containers together after rotating the credential. A Grafana password setting only initializes new volumes. Rotate existing credentials in the running service.
+
+```sh
+docker compose -f docker-compose.hosted.yml -f docker-compose.monitoring.yml -f docker-compose.alerts.yml config --quiet
+```
+
+Before enabling alerts in production, check web, billing and readiness targets in staging. Confirm a missing credential yields 401 and the scrape credential cannot read a profile. Interrupt the staging readiness probe for over two minutes. Check the alert reaches the designated on-call receiver and produces a resolved event after recovery. Record delivery times and the responder. Monitor the notification service independently because a failed route can also hide its own alert.
+
+### Repeatable local database checks
+
+Use **only a disposable loopback instance** with pgvector, database creation privileges and a matching or newer PostgreSQL client. Set APP_TEST_DATABASE_URL in the test shell. The drill creates temporary databases, runs migrations, writes synthetic data, restores custom archives and verifies selected records, balances, open holds, duplicate receipt handling and vector reads. Its cleanup drops only the databases it created. The separate read test truncates the configured test tables. Run the TCP test on a POSIX runner.
+
+```sh
+python -m scripts.restore_drill
+RUN_NETWORK_READS=1 python -m pytest -s tests/test_network_reads.py
+```
 
 ### Restore drill for an isolated environment
 
