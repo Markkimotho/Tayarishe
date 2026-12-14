@@ -136,6 +136,8 @@ def test_one_failing_store_does_not_stop_the_rest_and_is_reported(stores, monkey
 
 @pytest.fixture
 def signed_in(stores, monkeypatch):
+    monkeypatch.setattr('app.logto.configured', lambda: True)
+    monkeypatch.setattr('app.logto.delete_user', lambda subject: None)
     issuer = FakeIssuer()
     s = get_base_settings()
     for name, value in dict(auth_mode='oidc', auth_enabled=True, oidc_issuer=issuer.issuer, oidc_audience=issuer.audience,
@@ -259,3 +261,11 @@ def test_logto_is_optional_and_subjects_are_url_safe(logto_settings, monkeypatch
     assert logto.configured() is True
     with pytest.raises(logto.LogtoError):
         logto.delete_user('../../admin', client=mock_logto([]))
+
+
+def test_no_identity_integration_keeps_all_data(signed_in, monkeypatch):
+    workspace = oidc.workspace_for(signed_in.issuer, 'alice')
+    fill(workspace)
+    monkeypatch.setattr(logto, 'configured', lambda: False)
+    assert client.delete('/api/account', headers=bearer(signed_in, 'alice')).status_code == 503
+    assert snapshot(workspace) == FULL

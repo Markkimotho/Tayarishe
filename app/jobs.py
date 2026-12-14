@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from prometheus_client import Gauge, Counter
 
 from app.config import get_base_settings
-from app.jobs_store import SqliteStore, get_store
+from app.jobs_store import SqliteStore, get_store, QueueFull
 from app.workspace import workspace_id, identity_id, request_id
 from app.upload_safety import validate_upload
 
@@ -30,12 +30,16 @@ def database():
     return SqliteStore().database()
 
 
+def admit(items):
+    try:
+        store().admit(workspace_id.get(), identity_id.get(), items)
+    except QueueFull:
+        raise HTTPException(429, 'Workspace ingestion queue is full. Retry later.') from None
+    return [dict(id=key, state='pending') for key, _, _ in items]
+
+
 def enqueue(kind, payload):
-    job_id = uuid.uuid4().hex
-    if store().count_open(workspace_id.get()) >= 20:
-        raise HTTPException(429, 'Workspace ingestion queue is full; retry later.')
-    store().insert(job_id, workspace_id.get(), identity_id.get(), kind, payload)
-    return dict(id=job_id, state='pending')
+    return admit([(uuid.uuid4().hex, kind, payload)])[0]
 
 
 def snapshot(row):
@@ -68,24 +72,25 @@ async def upload_jobs(files: list[UploadFile] = File(...)):
     settings = get_base_settings()
     if len(files) > settings.upload_max_files:
         raise HTTPException(413, 'Too many files')
-    queued = []
-    for file in files:
-        name = Path((file.filename or 'file').replace('\\', '/')).name
-        data = await file.read(settings.upload_max_bytes + 1)
-        try:
-            validate_upload(data, name, file.content_type or 'application/octet-stream')
-        except ValueError:
-            raise HTTPException(415, 'Upload violates file type, signature or size limits') from None
-        folder = Path(settings.jobs_dir) / 'files' / workspace_id.get()
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / (uuid.uuid4().hex + Path(name).suffix.lower())
-        path.write_bytes(data)
-        try:
-            queued.append(enqueue('file', dict(path=str(path.resolve()), source=name)))
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
-    return {'jobs': queued}
+    staged = []
+    try:
+        for file in files:
+            name = Path((file.filename or 'file').replace(chr(92), '/')).name
+            data = await file.read(settings.upload_max_bytes + 1)
+            try:
+                validate_upload(data, name, file.content_type or 'application/octet-stream')
+            except ValueError:
+                raise HTTPException(415, 'Upload violates file type, signature or size limits') from None
+            folder = Path(settings.jobs_dir) / 'files' / workspace_id.get()
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (uuid.uuid4().hex + Path(name).suffix.lower())
+            staged.append((uuid.uuid4().hex, 'file', dict(path=str(path.resolve()), source=name)))
+            path.write_bytes(data)
+        return {'jobs': admit(staged)}
+    except BaseException:
+        for _, _, payload in staged:
+            Path(payload['path']).unlink(missing_ok=True)
+        raise
 
 
 @router.post('/scrape', status_code=202)
@@ -131,9 +136,16 @@ def run_once(worker_id='embedded'):
             docs = extract(payload['path'], source_name=payload['source']) if job['kind'] == 'file' else search_and_scrape(**payload)
             if not docs:
                 raise ValueError('No readable content')
-            added = ingest_documents(docs)
+            added = ingest_documents(docs, job=job)
         store().complete(job['id'], job['run_token'], dict(chunks_added=added), time.time())
         JOB_RESULTS.labels('success').inc()
+        if job['kind'] == 'file':
+            current = store().get(job['workspace'], job['id'])
+            if current and current['state'] == 'completed' and current['run_token'] == job['run_token']:
+                try:
+                    Path(payload['path']).unlink(missing_ok=True)
+                except OSError:
+                    logging.getLogger('app.jobs').warning('staged_upload_cleanup_failed')
     except Exception as exc:
         # Raw parser/provider exceptions can contain private document fragments.
         message = exc.detail if getattr(exc, 'status_code', None) == 402 else 'Ingestion failed. Check readiness or retry with another file.'

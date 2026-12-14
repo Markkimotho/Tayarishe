@@ -72,6 +72,8 @@ def test_purge_empties_every_postgres_table_for_one_learner_only(pg):
 
 
 def test_deleting_through_the_api_on_postgres(pg, monkeypatch):
+    monkeypatch.setattr('app.logto.configured', lambda: True)
+    monkeypatch.setattr('app.logto.delete_user', lambda subject: None)
     issuer = FakeIssuer()
     s = get_base_settings()
     for name, value in dict(auth_mode='oidc', auth_enabled=True, oidc_issuer=issuer.issuer, oidc_audience=issuer.audience,

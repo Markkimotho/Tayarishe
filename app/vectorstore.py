@@ -1,4 +1,6 @@
 import concurrent.futures
+from contextlib import nullcontext
+from app.jobs_store import publication
 import contextvars
 import logging
 import time
@@ -59,6 +61,7 @@ def ingest_documents(
     documents: list[Document],
     batch_size: int | None = None,
     max_workers: int | None = None,
+    *, job: dict | None = None,
 ) -> int:
     """Embed and upsert chunks into ChromaDB. Returns the number newly added.
 
@@ -100,16 +103,20 @@ def ingest_documents(
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         vectors_per_batch = list(pool.map(lambda pair: pair[0].run(_embed, pair[1]), zip(contexts, batches)))
 
-    for batch, vectors in zip(batches, vectors_per_batch):
-        if postgres:
-            vectorstore.upsert([d.metadata["id"] for d in batch], vectors, [d.metadata for d in batch], [d.page_content for d in batch])
-            continue
-        collection.upsert(
-            ids=[d.metadata["id"] for d in batch],
-            embeddings=vectors,
-            metadatas=[d.metadata for d in batch],
-            documents=[d.page_content for d in batch],
-        )
+    # Do the slow embedding outside the lock. Recheck ownership just before writing.
+    with (publication(job) if job else nullcontext(True)) as current:
+        if not current:
+            raise RuntimeError('Ingestion was cancelled or reassigned')
+        for batch, vectors in zip(batches, vectors_per_batch):
+            if postgres:
+                vectorstore.upsert([d.metadata["id"] for d in batch], vectors, [d.metadata for d in batch], [d.page_content for d in batch], connection=current if job else None)
+                continue
+            collection.upsert(
+                ids=[d.metadata["id"] for d in batch],
+                embeddings=vectors,
+                metadatas=[d.metadata for d in batch],
+                documents=[d.page_content for d in batch],
+            )
 
     elapsed = time.perf_counter() - t0
     logger.info(

@@ -32,7 +32,7 @@ Reach the admin console through an SSH tunnel (it is bound to loopback only):
 4. **Sign-in experience**: email one-time code, plus Google and Apple. Apple sign-in is required on iOS
    whenever another social sign-in is offered.
 5. **Verified email**: keep "require verified email" on. The free allowance is only granted for verified emails.
-6. **Management API** (optional, for deleting the sign-in): create a machine-to-machine application with
+6. **Management API** (required for account deletion): create a machine-to-machine application with
    the Logto Management API role and set `LOGTO_MANAGEMENT_APP_ID` and `LOGTO_MANAGEMENT_APP_SECRET`.
 7. **Access-token claims (required).** Logto access tokens do not carry the email by default, but the app reads
    `email` and `email_verified` from the token to grant the free allowance, and `roles` for permissions. In
@@ -76,7 +76,7 @@ size is refused with a clear error and nothing is stored.
 
 1. closes the billing account (open holds are released, new reservations are refused, the anonymous ledger is kept);
 2. removes every stored item for the workspace from every store;
-3. deletes the Logto user, when management credentials are configured.
+3. deletes the Logto user. Missing management credentials or an unavailable account subject block deletion before any change.
 
 It is safe to repeat. If billing is down nothing is deleted and the learner retries. If a store fails the
 response says some data remains and a retry finishes it. If only the Logto step fails, the data is already

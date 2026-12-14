@@ -54,3 +54,18 @@ def test_upload_returns_job_without_extraction():
     assert result.status_code == 202
     assert result.json()['jobs'][0]['state'] == 'pending'
     extract.assert_not_called()
+
+
+def test_bad_file_rejects_whole_batch_and_cleans_staging():
+    from app.config import get_base_settings
+    from pathlib import Path
+    valid = ('files', ('notes.pdf', b'%PDF-1.4', 'application/pdf'))
+    bad = ('files', ('bad.png', b'bad', 'image/png'))
+    assert client.post('/api/kb/jobs/upload', files=[valid, bad]).status_code == 415
+    assert not client.get('/api/kb/jobs').json()['jobs']
+    assert not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))
+    assert client.post('/api/kb/jobs/upload', files=[valid]).status_code == 202
+    with patch('app.api.clear_vectorstore'):
+        assert client.delete('/api/kb').status_code == 200
+    assert not run_once()
+    assert not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))

@@ -494,6 +494,8 @@ def kb_scrape(req: ScrapeRequest) -> IngestResponse:
 
 @app.delete("/api/kb", response_model=ClearResponse)
 def kb_clear() -> ClearResponse:
+    from app.purge import _jobs
+    _jobs(workspace_id.get())
     clear_vectorstore()
     metrics.KB_CHUNKS.set(0)
     return ClearResponse(cleared=True)

@@ -20,6 +20,10 @@ def apply() -> list[str]:
                 conn.execute(path.read_text())
                 conn.execute('INSERT INTO app.schema_migrations (version) VALUES (%s)', (path.stem,))
                 applied.append(path.stem)
+        # An image upgrade alone does not upgrade an installed database extension.
+        vector = conn.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()
+        if not vector or tuple(map(int, vector['extversion'].split('.')[:2])) < (0, 8):
+            raise RuntimeError('pgvector 0.8 or later required for iterative search. Upgrade the vector extension before startup.')
     return applied
 
 

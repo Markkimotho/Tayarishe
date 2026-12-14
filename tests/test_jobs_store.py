@@ -171,3 +171,25 @@ def test_the_backend_under_test_is_really_the_one_in_use(backend):
         from app import db
         with db.transaction() as conn:
             assert conn.execute('SELECT count(*) AS n FROM app.ingestion_jobs WHERE id = %s', (job['id'],)).fetchone()['n'] == 1
+
+
+def test_purge_invalidates_prior_publication_but_not_new_work(backend):
+    from app.jobs_store import publication
+    jobs.enqueue('scrape', {'topic': 'old'})
+    old = jobs.claim()
+    jobs.store().purge(workspace_id.get())
+    jobs.enqueue('scrape', {'topic': 'fresh'})
+    fresh = jobs.claim()
+    with publication(old) as current:
+        assert not current
+    with publication(fresh) as current:
+        assert current
+
+
+def test_no_partial_batch_at_capacity(backend):
+    for i in range(19):
+        jobs.enqueue('scrape', {'topic': str(i)})
+    with pytest.raises(HTTPException) as error:
+        jobs.admit([('first', 'file', {}), ('last', 'file', {})])
+    assert error.value.status_code == 429
+    assert jobs.store().count_open(workspace_id.get()) == 19

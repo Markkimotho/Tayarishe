@@ -46,8 +46,8 @@ before spanning hosts.
 
 ## Backups
 
-Stop API and worker writes before taking a snapshot. Mount all six data volumes
-(Chroma, flashcards, coach, jobs, usage and optional uploaded PDFs) under their
+Stop API and worker writes before taking a snapshot. Mount all seven data volumes
+(Chroma, profiles, flashcards, coach, jobs, usage and optional uploaded PDFs) under their
 normal `/app/data` paths in a one-shot container, and mount a writable backup
 directory outside `/app/data`. Run:
 

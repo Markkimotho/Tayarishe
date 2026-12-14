@@ -23,6 +23,9 @@ def delete_account():
     settings = get_base_settings()
     if settings.auth_mode != 'oidc':
         raise HTTPException(403, 'Account deletion is only available to signed-in learners.')
+    subject = account_subject.get()
+    if not subject or not logto.configured():
+        raise HTTPException(503, 'Sign-in removal is unavailable. Nothing was deleted. Contact support or try again later.')
     workspace = workspace_id.get()
     if settings.billing_enabled:
         from app import metered
@@ -35,10 +38,8 @@ def delete_account():
     except purge.PurgeIncomplete as exc:
         logger.error('Account purge incomplete', extra={'stores': exc.failed})
         raise HTTPException(500, 'Some of your data could not be removed yet. Please retry.') from None
-    subject = account_subject.get()
-    if subject and logto.configured():
-        try:
-            logto.delete_user(subject)
-        except logto.LogtoError:
-            raise HTTPException(502, 'Your data was removed but your sign-in could not be deleted yet. Please retry.') from None
+    try:
+        logto.delete_user(subject)
+    except logto.LogtoError:
+        raise HTTPException(502, 'Your data was removed but your sign-in could not be deleted yet. Please retry.') from None
     return Response(status_code=204)

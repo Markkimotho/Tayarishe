@@ -36,7 +36,7 @@ COPY --from=frontend /frontend/dist ./frontend/dist
 ENV PYTHONPATH=/app
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN useradd --uid 10001 --create-home appuser && \
-    mkdir -p /app/data/chroma /app/data/flashcards /app/data/coach /app/data/jobs /app/data/usage /app/data/pdfs && \
+    mkdir -p /app/data/profiles /app/data/chroma /app/data/flashcards /app/data/coach /app/data/jobs /app/data/usage /app/data/pdfs && \
     chown -R appuser:appuser /app/data
 USER appuser
 

@@ -5,6 +5,7 @@ delete another's chunks. `hnsw.iterative_scan` keeps filtered searches returning
 when many other learners share the table.
 """
 import hashlib
+from contextlib import nullcontext
 import json
 from collections.abc import Iterable
 
@@ -39,9 +40,9 @@ class PgVectorStore(VectorStore):
         raise NotImplementedError('Use PgVectorStore(workspace, collection, embeddings)')
 
     # -- writes -----------------------------------------------------------------------
-    def upsert(self, ids: list[str], vectors: list[list[float]], metadatas: list[dict], documents: list[str]) -> None:
+    def upsert(self, ids: list[str], vectors: list[list[float]], metadatas: list[dict], documents: list[str], *, connection=None) -> None:
         literals = [_literal(v) for v in vectors]          # validate every vector before writing anything
-        with db.transaction() as conn:
+        with (nullcontext(connection) if connection is not None else db.transaction()) as conn:
             for chunk_id, literal, meta, text in zip(ids, literals, metadatas, documents):
                 conn.execute(
                     'INSERT INTO app.chunks (workspace, collection, id, source, page, content, metadata, embedding) '
