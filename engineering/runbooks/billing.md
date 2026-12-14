@@ -88,3 +88,7 @@ docker compose -f docker-compose.test.yml up -d
 ```
 
 After changing the API, regenerate the contract: `python -m billing.api --dump-openapi > ../../contracts/billing.yaml`.
+
+### Learner statements
+
+The learner API requests `include_holds=false` so the ledger removes reserve and release events before applying the page size. Internal callers see the complete ledger by default. During a rolling upgrade the app still filters holds and can advance through up to three hold-only pages per request. Always use the server cursor, including when a page has no visible items. An absent cursor marks the end. Balances, starter amounts and holds retain three decimal places of credit precision. Ledger arithmetic remains in integer micros.

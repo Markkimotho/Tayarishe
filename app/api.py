@@ -243,8 +243,8 @@ def billing_balance():
         b = client.balance(workspace_id.get())
     except BillingUnavailable:
         raise HTTPException(503, 'Billing is temporarily unavailable. Please retry.') from None
-    return {'available_credits': b['available_micros'] // 1000, 'reserved_credits': b['reserved_micros'] // 1000,
-            'starter_credits': b['starter_micros'] // 1000, 'top_up_url': settings.top_up_url}
+    return {'available_credits': b['available_micros'] / 1000, 'reserved_credits': b['reserved_micros'] / 1000,
+            'starter_credits': b['starter_micros'] / 1000, 'top_up_url': settings.top_up_url}
 
 
 LEDGER_LABELS = {'grant': 'Free starter credits', 'topup': 'Credits purchased', 'settle': 'Study activity',
@@ -317,7 +317,16 @@ def billing_history(before_id: int | None = Query(None, ge=1), limit: int = Quer
     from app.billing_client import BillingUnavailable
     client = _require_billing()
     try:
-        page = client.history(workspace_id.get(), before_id, limit)
+        # A rolling upgrade may still reach a service that ignores include_holds.
+        # Skip hold-only pages with bounded work and preserve any remaining cursor.
+        for _ in range(3):
+            page = client.history(workspace_id.get(), before_id, limit)
+            cursor = page['next_before_id']
+            if cursor is not None and (cursor < 1 or (before_id is not None and cursor >= before_id)):
+                raise BillingUnavailable('Invalid history cursor')
+            if cursor is None or any(row['kind'] not in ('reserve', 'release') for row in page['entries']):
+                break
+            before_id = cursor
     except BillingUnavailable:
         raise HTTPException(503, 'Billing is temporarily unavailable. Please retry.') from None
     entries = []

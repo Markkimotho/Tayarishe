@@ -198,6 +198,13 @@ paths:
             minimum: 1
           - type: 'null'
           title: Before Id
+      - name: include_holds
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: true
+          title: Include Holds
       - name: authorization
         in: header
         required: false

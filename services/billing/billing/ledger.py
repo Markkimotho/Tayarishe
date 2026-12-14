@@ -247,10 +247,12 @@ def adjust(conn, account_id: str, delta_micros: int, ref: str) -> SettleResult:
     return SettleResult(take, -delta_micros - take, available - take)
 
 
-def history(conn, account_id: str, limit: int = 50, before_id: int | None = None) -> list[LedgerRow]:
+def history(conn, account_id: str, limit: int = 50, before_id: int | None = None, *,
+            include_holds: bool = True) -> list[LedgerRow]:
     rows = conn.execute('SELECT id, amount_micros, hold_micros, kind, ref, price_version, created_at FROM billing.ledger '
-                        'WHERE account_id = %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id DESC LIMIT %s',
-                        (account_id, before_id, before_id, limit)).fetchall()
+                        'WHERE account_id = %s AND (%s::bigint IS NULL OR id < %s) '
+                        "AND (%s OR kind NOT IN ('reserve', 'release')) ORDER BY id DESC LIMIT %s",
+                        (account_id, before_id, before_id, include_holds, limit)).fetchall()
     return [LedgerRow(**r) for r in rows]
 
 

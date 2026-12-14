@@ -172,3 +172,21 @@ def test_closing_an_account_through_the_api(client):
     assert client.get('/v1/accounts/a1/balance').json()['reserved_micros'] == 0
     refused = reserve(client, request_id='r2')
     assert refused.status_code == 403 and refused.json() == {'detail': 'This account has been closed.'}
+
+
+def test_public_history_filters_holds_before_pagination_without_changing_internal_history(client):
+    topup(client, ref='original')
+    assert reserve(client).status_code == 201
+    assert client.post('/v1/reservations/r1/release').is_success
+    topup(client, ref='second', micros=500)
+    assert reserve(client, request_id='r2').status_code == 201
+    topup(client, account='a2', ref='other')
+    path = '/v1/accounts/a1/history'
+    full = client.get(path).json()
+    assert [r['kind'] for r in full['entries']] == ['reserve', 'topup', 'release', 'reserve', 'topup']
+    first = client.get(path, params={'limit': 1, 'include_holds': False}).json()
+    assert [r['ref'] for r in first['entries']] == [full['entries'][1]['ref']]
+    cursor = first['next_before_id']
+    assert cursor == full['entries'][1]['id']
+    next_page = client.get(path, params={'limit': 1, 'include_holds': False, 'before_id': cursor}).json()
+    assert next_page == {'entries': [full['entries'][-1]], 'next_before_id': None}

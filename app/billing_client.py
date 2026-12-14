@@ -111,7 +111,7 @@ class BillingClient:
         return status
 
     def history(self, account_id: str, before_id: int | None = None, limit: int = 50) -> dict:
-        params = {'limit': limit} | ({'before_id': before_id} if before_id else {})
+        params = {'limit': limit, 'include_holds': False} | ({'before_id': before_id} if before_id else {})
         r = self._send('GET', f'/v1/accounts/{account_id}/history', params=params)
         if r.status_code != 200:
             raise BillingUnavailable(f'HTTP {r.status_code}')
