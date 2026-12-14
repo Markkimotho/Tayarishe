@@ -97,3 +97,11 @@ def test_every_postgres_table_has_a_purge_path(pg):
     fill('u-check')
     purge.purge_workspace('u-check')
     assert rows(pg, 'u-check') == dict.fromkeys(TABLES, 0)
+
+
+def test_hosted_closure_marker_survives_purge_and_cannot_regress(pg):
+    from app.closures import Stage, status
+    assert status('u-alice', Stage.IDENTITY) == Stage.IDENTITY
+    purge.purge_workspace('u-alice')
+    assert status('u-alice', Stage.BILLING) == Stage.IDENTITY
+    assert status('u-bob') == Stage.ACTIVE

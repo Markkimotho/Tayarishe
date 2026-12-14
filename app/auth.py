@@ -102,6 +102,15 @@ class WorkspaceAuth:
             workspace, identity = principal['workspace'], digest[:16]
             if settings.auth_mode == 'oidc':
                 identity = digest
+                retry = path.rstrip('/') == '/api/account' and scope['method'] == 'DELETE'
+                if not retry and path.rstrip('/') != '/api/account/closure':
+                    from app.closures import Stage, status as closure_status
+                    stage = await anyio.to_thread.run_sync(closure_status, workspace)
+                    if stage == Stage.CLOSED:
+                        return await JSONResponse({'detail': 'This account has been closed.'}, 401)(scope, receive, send)
+                    if stage != Stage.ACTIVE:
+                        return await JSONResponse({'detail': 'Deletion is pending. Retry deletion from Account.',
+                                                   'stage': stage.name.lower()}, 409)(scope, receive, send)
         wtoken = workspace_id.set(workspace)
         itoken = identity_id.set(identity)
         etoken, vtoken, stoken = account_email.set(email), email_verified.set(verified), account_subject.set(subject)
