@@ -110,9 +110,9 @@ def get_deck(deck_id: str) -> dict | None:
     return None
 
 
-def create_deck(name: str, cards: list[dict] | None = None) -> dict:
+def create_deck(name: str, cards: list[dict] | None = None, *, deck_id: str | None = None) -> dict:
     deck = {
-        "id": _new_id(),
+        "id": deck_id or _new_id(),
         "name": name.strip() or "Untitled deck",
         "created_at": time.time(),
         "cards": [
@@ -128,11 +128,16 @@ def create_deck(name: str, cards: list[dict] | None = None) -> dict:
     }
     if db.enabled():
         with db.transaction() as conn:
-            conn.execute('INSERT INTO app.flashcard_decks (workspace, id, body) VALUES (%s, %s, %s::jsonb)',
+            conn.execute('INSERT INTO app.flashcard_decks (workspace, id, body) VALUES (%s, %s, %s::jsonb) '
+                         'ON CONFLICT (workspace, id) DO NOTHING',
                          (workspace_id.get(), deck["id"], json.dumps(deck)))
-        return deck
+            return conn.execute('SELECT body FROM app.flashcard_decks WHERE workspace=%s AND id=%s',
+                                (workspace_id.get(), deck["id"])).fetchone()['body']
     with _lock:
         decks = _load()
+        for existing in decks:
+            if existing['id'] == deck['id']:
+                return existing
         decks.append(deck)
         _save(decks)
     return deck

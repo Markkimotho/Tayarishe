@@ -262,3 +262,30 @@ def test_repeated_interview_question_is_disclosed(local_runtime):
     with patch('app.coach.validate_answer', return_value=dict(score=65, feedback='Add assumptions.')):
         result = submit(s, 'PV=nRT').json()
     assert result['total'] == 2 and result['notice'] and result['index'] == 1
+
+
+def test_early_submission_and_idempotent_correction_cards(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), 'flashcards_dir', str(tmp_path))
+    s = start(mode='exam')
+    base = f"/api/coach/sessions/{s['id']}"
+    def cards(learner='alice'):
+        return client.post(base + '/corrections', json=dict(learner=learner))
+    assert cards().status_code == 409
+    assert submit(s, 'B').status_code == 200
+    assert client.post(base + '/finish', json=dict(learner='alice', index=0)).status_code == 409
+    final = client.post(base + '/finish', json=dict(learner='alice', index=1)).json()
+    assert final['done'] and final['summary']['skipped'][0]['reference'] == 'PV=nRT'
+    assert submit(s, 'anything', 1).status_code == 409
+    assert cards('bob').status_code == 404
+    deck = cards().json()
+    assert deck == cards().json()
+    assert len(deck['cards']) == 2 and deck['cards'][0]['back'].startswith('Joule')
+    assert len(client.get('/api/flashcards').json()['decks']) == 1
+
+
+def test_correct_answers_are_never_turned_into_corrections():
+    s = start()
+    submit(s)
+    with patch('app.coach.validate_answer', return_value=dict(score=100, feedback='Great.')):
+        assert submit(s, 'PV=nRT', 1).json()['done']
+    assert client.post(f"/api/coach/sessions/{s['id']}/corrections", json={'learner':'alice'}).status_code == 422

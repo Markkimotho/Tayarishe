@@ -37,6 +37,7 @@ def me():
 def mutation(path: str, method: str) -> bool:
     return method not in ('GET', 'HEAD', 'OPTIONS') and (
         path.startswith('/api/kb') or path.startswith('/api/flashcards') or
+        (path.startswith('/api/coach/sessions/') and path.rstrip('/').endswith('/corrections')) or
         path.startswith('/api/models/pull'))
 
 

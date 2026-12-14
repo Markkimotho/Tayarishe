@@ -70,6 +70,7 @@ ROUTES: list[tuple[str, re.Pattern, Spec]] = [(m, re.compile(p + r'/?$'), s) for
 # POST routes that never call a model: enqueue-only, local state, or administrative.
 EXEMPT = [(m, re.compile(p + r'/?$')) for m, p in [
     ('POST', r'/api/diagnostics/frontend'),
+    ('POST', r'/api/coach/sessions/[^/]+/(finish|corrections)'),
     ('POST', r'/api/flashcards'),
     ('POST', r'/api/flashcards/[^/]+/cards'),
     ('POST', r'/api/kb/jobs/(upload|scrape)'),          # queued; the worker meters the embedding work

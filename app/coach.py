@@ -199,6 +199,9 @@ def summary(session: dict) -> dict:
         actions.append('Revisit this topic at a higher difficulty.')
     return dict(attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
+                skipped=[dict(question=q['question'], reference=q.get('options', {}).get(q['answer'], q['answer']),
+                              explanation=q.get('explanation'), citation=q.get('citation'))
+                         for q in session['questions'][len(session['answers']):]],
                 next_actions=actions)
 
 
@@ -394,3 +397,46 @@ def answer(session_id: str, req: Answer):
             raise HTTPException(409, 'Answer already recorded; refresh this session.')
         save(db, session)
     return public(session)
+
+
+class SessionOwner(BaseModel):
+    learner: str = Field(min_length=1, max_length=100)
+
+
+class Finish(SessionOwner):
+    index: int = Field(ge=0)
+
+
+@router.post('/sessions/{session_id}/finish')
+def finish_exam(session_id: str, req: Finish):
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        if session['mode'] != 'exam':
+            raise HTTPException(409, 'Only an exam can be submitted early.')
+        if not public(session)['done']:
+            if req.index != len(session['answers']):
+                raise HTTPException(409, 'This exam changed. Refresh before submitting.')
+            session['finished'] = True
+            save(db, session)
+        return public(session)
+
+
+@router.post('/sessions/{session_id}/corrections')
+def correction_cards(session_id: str, req: SessionOwner):
+    from app.flashcards import create_deck
+    with connect() as db:
+        session = load(db, session_id, req.learner)
+    if not public(session)['done']:
+        raise HTTPException(409, 'Finish practice before creating cards.')
+    cards = []
+    for index, q in enumerate(session['questions']):
+        if index < len(session['answers']) and session['answers'][index]['result']['score'] >= 70:
+            continue
+        choices = q.get('options', {}) if q['type'] == 'mcq' else {}
+        front = '\n'.join([q['question'], *[f'{k}. {v}' for k, v in sorted(choices.items())]])
+        reference = choices.get(q['answer'], q['answer'])
+        back = '\n'.join(dict.fromkeys(filter(None, (reference, q.get('explanation')))))
+        cards.append(dict(front=front, back=back, citation=q.get('citation')))
+    if not cards:
+        raise HTTPException(422, 'No missed questions to review.')
+    return create_deck(f"Corrections · {session['topic']}", cards, deck_id='review-' + session['id'])
