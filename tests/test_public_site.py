@@ -72,5 +72,6 @@ def test_help_is_public_and_uses_configured_operator_links(monkeypatch):
     hosted = client.get('/help')
     assert hosted.status_code == 200
     assert 'https://support.example/help' in hosted.text and 'Missing credits' in hosted.text
+    assert 'hashed account marker' in hosted.text and 'remain in the ledger' in hosted.text
     monkeypatch.setattr(settings, 'auth_mode', 'tokens')
     assert 'self-hosted installation' in client.get('/help').text

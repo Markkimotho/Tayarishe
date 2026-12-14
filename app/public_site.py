@@ -152,8 +152,13 @@ Avoid uploading sensitive records. Original uploads are removed after successful
 Failed uploads are kept for retries for {settings.job_retention_days} days before scheduled cleanup.</p>
 <h2>Delete an account</h2>
 <p>Open Account, choose Delete my account and confirm. This removes study data and sign-in access.
-Remaining credits are lost. If you cannot sign in or deletion is interrupted, contact support.
-Never send passwords, sign-in codes or private notes.</p>
+Remaining credits are lost. Wait for pending purchases to settle first.</p>
+<p>If deletion is interrupted, access to study tools may pause. Reopen Account and retry deletion.
+If you cannot sign in, use the support link below to request help.</p>
+<p>The service retains a hashed account marker and deletion stage to block old sessions.
+Billing records, including transactions and refunds, remain in the ledger. Check the privacy policy for retention details.
+Copies downloaded outside the app remain under your control.</p>
+<p>Never send passwords, sign-in codes or private notes.</p>
 <h2>Missing credits</h2>
 <p>Check your receipt and refresh your credit history before buying again. If a purchase is missing,
 give support the store order ID and date. Keep payment details private.</p>"""
