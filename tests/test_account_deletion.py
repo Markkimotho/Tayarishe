@@ -136,6 +136,8 @@ def test_one_failing_store_does_not_stop_the_rest_and_is_reported(stores, monkey
 
 @pytest.fixture
 def signed_in(stores, monkeypatch):
+    monkeypatch.setattr('app.logto.configured', lambda: True)
+    monkeypatch.setattr('app.logto.delete_user', lambda subject: None)
     issuer = FakeIssuer()
     s = get_base_settings()
     for name, value in dict(auth_mode='oidc', auth_enabled=True, oidc_issuer=issuer.issuer, oidc_audience=issuer.audience,
@@ -259,3 +261,30 @@ def test_logto_is_optional_and_subjects_are_url_safe(logto_settings, monkeypatch
     assert logto.configured() is True
     with pytest.raises(logto.LogtoError):
         logto.delete_user('../../admin', client=mock_logto([]))
+
+
+def test_no_identity_integration_keeps_all_data(signed_in, monkeypatch):
+    workspace = oidc.workspace_for(signed_in.issuer, 'alice')
+    fill(workspace)
+    monkeypatch.setattr(logto, 'configured', lambda: False)
+    assert client.delete('/api/account', headers=bearer(signed_in, 'alice')).status_code == 503
+    assert snapshot(workspace) == FULL
+
+
+def test_partial_deletion_fences_stale_writes_and_resumes_without_rebilling(signed_in, billing, monkeypatch):
+    headers = bearer(signed_in, 'alice')
+    monkeypatch.setattr(logto, 'delete_user', lambda subject: (_ for _ in ()).throw(logto.LogtoError('down')))
+    assert client.delete('/api/account', headers=headers).status_code == 502
+    assert client.get('/api/account/closure', headers=headers).json() == {'stage': 'identity', 'retry': True}
+    assert client.put('/api/profile', json={'display_name': 'late'}, headers=headers).status_code == 409
+    assert client.get('/api/profile', headers=bearer(signed_in, 'bob')).status_code == 200
+    monkeypatch.setattr(logto, 'delete_user', lambda subject: None)
+    assert client.delete('/api/account', headers=headers).status_code == 204
+    assert client.get('/api/profile', headers=headers).status_code == 401
+    assert client.delete('/api/account', headers=headers).status_code == 204
+    assert len(billing.paths('/close')) == 1
+
+
+def test_unusable_identity_never_closes_billing(signed_in, billing):
+    assert client.delete('/api/account', headers=bearer(signed_in, '..')).status_code == 503
+    assert not billing.paths('/close')

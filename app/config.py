@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = Field(default=SecretStr(""), repr=False)
 
     # Accounts: "tokens" = static workspace keys (self-hosted); "oidc" = signed-in learners (hosted).
+    metrics_token_file: str = ""
+    metrics_token_digest: str = Field(default="", exclude=True, repr=False)
     auth_mode: Literal["tokens", "oidc"] = "tokens"
     oidc_issuer: str = ""
     oidc_audience: str = ""
@@ -95,6 +97,9 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-r1:7b"
     extra_models: list[str] = []
     public_base_url: str = ""
+    support_url: str = ""
+    privacy_url: str = ""
+    terms_url: str = ""
     social_image: str = "/social-preview.png"
     production: bool = False
     auth_enabled: bool = False
@@ -109,6 +114,7 @@ class Settings(BaseSettings):
     requests_per_day: int = Field(default=1000, ge=1)
     cors_origins: list[str] = ['http://localhost:5173', 'http://127.0.0.1:5173']
     upload_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
+    job_retention_days: int = Field(default=7, ge=1)
     upload_max_files: int = Field(default=3, ge=1, le=10)
     extract_timeout: float = Field(default=120, gt=0, le=600)
     scanner_command: list[str] = []
@@ -119,6 +125,12 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def validate_security(self):
         import re
+        if self.metrics_token_file:
+            credential = Path(self.metrics_token_file).read_bytes().strip()
+            if len(credential) < 32 or any(c < 33 or c > 126 for c in credential):
+                raise ValueError('Use a dedicated metrics credential of at least 32 printable characters')
+            import hashlib
+            self.metrics_token_digest = hashlib.sha256(credential).hexdigest()
         if self.production and not (self.auth_enabled or self.auth_mode == 'oidc'):
             raise ValueError('PRODUCTION requires AUTH_ENABLED=true')
         from urllib.parse import urlsplit
@@ -156,6 +168,11 @@ class Settings(BaseSettings):
             raise ValueError('Set OLLAMA_MODEL and OLLAMA_EMBEDDING_MODEL to non-empty installed tags')
         if self.production and '*' in self.cors_origins:
             raise ValueError('Production CORS_ORIGINS must list explicit origins')
+        for link in (self.support_url, self.privacy_url, self.terms_url):
+            if link:
+                url = urlsplit(link)
+                if url.scheme != 'https' or not url.hostname or url.username or url.password:
+                    raise ValueError('Hosted help links require HTTPS without credentials')
         if self.public_base_url:
             public = urlsplit(self.public_base_url)
             if (public.scheme not in ('http', 'https') or not public.hostname or public.username or

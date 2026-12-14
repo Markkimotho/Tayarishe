@@ -1,18 +1,44 @@
 groups:
   - name: tayarishe
     rules:
+      - alert: WebScrapeUnavailable
+        expr: up{job="tayarishe-web"} == 0 or absent(up{job="tayarishe-web"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Web metrics are unavailable. Check service health and scrape authorization.
+      - alert: StudyReadinessFailed
+        expr: probe_success{job="study-readiness"} == 0 or absent(probe_success{job="study-readiness"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Study readiness is failing. Check the probe, model provider, storage and ingestion worker.
       - alert: ProviderUnavailable
         expr: tayarishe_ollama_up == 0
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: Ollama is unavailable; check readiness and installed models
+          summary: Inference provider unavailable. Inspect gateway or local model readiness.
       - alert: HighApiErrorRate
         expr: sum(rate(tayarishe_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(tayarishe_requests_total[5m])), 0.01) > 0.05
         for: 5m
         annotations:
           summary: API server errors exceed five percent
+      - alert: ClientErrorBurst
+        expr: sum by (kind) (increase(tayarishe_frontend_errors_total[10m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated client errors. Check the affected screen and release.
+      - alert: ScrapeNotificationFailure
+        expr: increase(prometheus_notifications_errors_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot deliver notifications. Check the Alertmanager receiver.
       - alert: SlowInference
         expr: histogram_quantile(0.95, sum by (le) (rate(tayarishe_llm_request_duration_seconds_bucket[10m]))) > 120
         for: 10m
@@ -31,7 +57,7 @@ groups:
   - name: billing
     rules:
       - alert: BillingUnavailable
-        expr: up{job="billing"} == 0
+        expr: up{job="billing"} == 0 or absent(up{job="billing"})
         for: 2m
         labels:
           severity: critical

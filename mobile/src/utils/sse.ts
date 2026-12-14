@@ -9,7 +9,9 @@ export function createSseParser(onFrame: (frame: Record<string, unknown>) => voi
       buffer = buffer.slice(end + 2);
       const data = block.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
       if (data) {
-        try { onFrame(JSON.parse(data)); } catch { /* not JSON: ignore */ }
+        let frame;
+        try { frame = JSON.parse(data); } catch { frame = null; }
+        if (frame) onFrame(frame);
       }
       end = buffer.indexOf('\n\n');
     }

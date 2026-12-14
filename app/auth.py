@@ -37,6 +37,7 @@ def me():
 def mutation(path: str, method: str) -> bool:
     return method not in ('GET', 'HEAD', 'OPTIONS') and (
         path.startswith('/api/kb') or path.startswith('/api/flashcards') or
+        (path.startswith('/api/coach/sessions/') and path.rstrip('/').endswith('/corrections')) or
         path.startswith('/api/models/pull'))
 
 
@@ -73,6 +74,10 @@ class WorkspaceAuth:
         if settings.auth_enabled and protected and scope['method'] != 'OPTIONS':
             header = headers.get(b'authorization', b'').decode('latin-1')
             raw = header[7:] if header.startswith('Bearer ') else ''
+            # A scrape credential never establishes a workspace principal.
+            if (path == '/metrics' and scope['method'] == 'GET' and raw and settings.metrics_token_digest
+                    and hmac.compare_digest(hashlib.sha256(raw.encode()).hexdigest(), settings.metrics_token_digest)):
+                return await self.app(scope, bounded_receive, send)
             if settings.auth_mode == 'oidc':
                 principal, digest = None, ''
                 try:
@@ -102,6 +107,15 @@ class WorkspaceAuth:
             workspace, identity = principal['workspace'], digest[:16]
             if settings.auth_mode == 'oidc':
                 identity = digest
+                retry = path.rstrip('/') == '/api/account' and scope['method'] == 'DELETE'
+                if not retry and path.rstrip('/') != '/api/account/closure':
+                    from app.closures import Stage, status as closure_status
+                    stage = await anyio.to_thread.run_sync(closure_status, workspace)
+                    if stage == Stage.CLOSED:
+                        return await JSONResponse({'detail': 'This account has been closed.'}, 401)(scope, receive, send)
+                    if stage != Stage.ACTIVE:
+                        return await JSONResponse({'detail': 'Deletion is pending. Retry deletion from Account.',
+                                                   'stage': stage.name.lower()}, 409)(scope, receive, send)
         wtoken = workspace_id.set(workspace)
         itoken = identity_id.set(identity)
         etoken, vtoken, stoken = account_email.set(email), email_verified.set(verified), account_subject.set(subject)

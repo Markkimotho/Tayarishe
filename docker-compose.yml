@@ -67,6 +67,7 @@ services:
       - ./data/pdfs:/app/data/pdfs
       - chroma_data:/app/data/chroma
       - flashcards_data:/app/data/flashcards
+      - profiles_data:/app/data/profiles
       - coach_data:/app/data/coach
       - jobs_data:/app/data/jobs
       - usage_data:/app/data/usage
@@ -113,6 +114,7 @@ volumes:
   ollama_models:
   chroma_data:
   flashcards_data:
+  profiles_data:
   coach_data:
   jobs_data:
   usage_data:

@@ -171,3 +171,76 @@ def test_the_backend_under_test_is_really_the_one_in_use(backend):
         from app import db
         with db.transaction() as conn:
             assert conn.execute('SELECT count(*) AS n FROM app.ingestion_jobs WHERE id = %s', (job['id'],)).fetchone()['n'] == 1
+
+
+def test_purge_invalidates_prior_publication_but_not_new_work(backend):
+    from app.jobs_store import publication
+    jobs.enqueue('scrape', {'topic': 'old'})
+    old = jobs.claim()
+    jobs.store().purge(workspace_id.get())
+    jobs.enqueue('scrape', {'topic': 'fresh'})
+    fresh = jobs.claim()
+    with publication(old) as current:
+        assert not current
+    with publication(fresh) as current:
+        assert current
+
+
+def test_no_partial_batch_at_capacity(backend):
+    for i in range(19):
+        jobs.enqueue('scrape', {'topic': str(i)})
+    with pytest.raises(HTTPException) as error:
+        jobs.admit([('first', 'file', {}), ('last', 'file', {})])
+    assert error.value.status_code == 429
+    assert jobs.store().count_open(workspace_id.get()) == 19
+
+
+def test_cleanup_preserves_active_files_and_expires_stale_retries(backend):
+    from pathlib import Path
+    folder = Path(get_base_settings().jobs_dir) / 'files' / 'local'
+    folder.mkdir(parents=True)
+    failed, active, orphan = [folder / name for name in ('old.pdf', 'active.pdf', 'orphan.pdf')]
+    for file in (failed, active, orphan):
+        file.write_bytes(b'%PDF-')
+    jobs.enqueue('file', {'path': str(failed)})
+    old = jobs.claim()
+    jobs.store().fail(old['id'], old['run_token'], 'bad', time.time())
+    jobs.enqueue('file', {'path': str(active)})
+    assert jobs.cleanup_staging(time.time()) == 0
+    later = time.time() + 8 * 86400
+    assert jobs.cleanup_staging(later) == 2
+    assert jobs.cleanup_staging(later) == 0
+    assert active.exists() and not failed.exists() and not orphan.exists()
+    assert not jobs.store().retry(workspace_id.get(), old['id'])
+
+
+def test_concurrent_admission_and_superseded_lease(backend):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.jobs_store import publication, QueueFull
+    store = jobs.store()
+    for index in range(19):
+        jobs.enqueue('scrape', {'topic': str(index)})
+    workspace = workspace_id.get()
+    barrier = threading.Barrier(2)
+
+    def reserve(key):
+        barrier.wait(timeout=5)
+        try:
+            store.admit(workspace, 'learner', [(key, 'scrape', {'topic': key})])
+            return True
+        except QueueFull:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(reserve, ('first', 'second'))) == 1
+    assert store.count_open(workspace) == 20
+    store.purge(workspace)
+    jobs.enqueue('scrape', {'topic': 'retry'})
+    old = jobs.claim()
+    store.expire_lease(old['id'])
+    new = jobs.claim()
+    assert old['id'] == new['id'] and old['run_token'] != new['run_token']
+    with publication(old) as current:
+        assert not current
+    with publication(new) as current:
+        assert current

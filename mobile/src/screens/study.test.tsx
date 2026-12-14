@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-
-jest.mock('@/components/markdown', () => { const { Text } = require('react-native'); return ({ text }: { text: string }) => <Text>{text}</Text>; });
-jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => 1) }));
-jest.mock('@/utils/api', () => ({ stream: jest.fn() }));
-import { stream } from '@/utils/api';
+import { getJson, postJson, stream } from '@/utils/api';
 import { Study } from './study';
+
+jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text>{text}</Text>; }; });
+jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => ({ id: 'one', state: 'running' })) }));
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(async () => ({ jobs: [] })), stream: jest.fn(), postJson: jest.fn() }));
 
 const mockStream = stream as jest.Mock;
 beforeEach(() => jest.clearAllMocks());
@@ -56,4 +56,69 @@ test('adding notes uploads a file and says what happens next', async () => {
   await render(<Study />);
   await fireEvent.press(screen.getByRole('button', { name: 'Add notes (PDF or photo)' }));
   expect(await screen.findByText(/being read/)).toBeTruthy();
+});
+
+test('switching stops the old request, drains its pending tokens and isolates drafts and late frames', async () => {
+  mockStream.mockImplementationOnce(async (_p, _b, emit) => {
+    emit({ type: 'token', text: 'First' });
+    emit({ type: 'token', text: ' part' });
+    return new Promise(() => {});
+  });
+  await render(<Study />);
+  const tab = (name: string) => fireEvent.press(screen.getByRole('tab', { name }));
+  const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Old question');
+  await press('Send');
+  const [, body, late, signal] = mockStream.mock.calls[0];
+  await tab('Tutor');
+  expect(signal.aborted).toBe(true);
+  late({ type: 'token', text: 'Late' });
+  expect(screen.queryByText('First part')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Tutor draft');
+  await tab('My notes');
+  expect(screen.getByText('First part')).toBeTruthy();
+  expect(screen.getByText('Stopped · incomplete reply')).toBeTruthy();
+  expect(screen.getByLabelText('Your question').props.value).toBe('');
+  await press('Edit and retry');
+  expect(screen.getByLabelText('Your question').props.value).toBe('Old question');
+  expect(mockStream).toHaveBeenCalledTimes(1);
+  await tab('Tutor');
+  expect(screen.getByLabelText('Your question').props.value).toBe('Tutor draft');
+  await tab('My notes');
+  await press('New conversation');
+  expect(screen.queryByText('First part')).toBeNull();
+  mockStream.mockResolvedValueOnce(undefined);
+  await press('Send');
+  expect(mockStream.mock.calls[1][1].session_id).not.toBe(body.session_id);
+});
+
+test('an error followed by done retains the failure and never replaces a new draft', async () => {
+  mockStream.mockImplementationOnce(async (_p, _b, emit) => {
+    emit({ type: 'token', text: 'Fragment' });
+    emit({ type: 'error', message: 'Provider unavailable' });
+    emit({ type: 'done' });
+  });
+  await render(<Study />);
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Original');
+  await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText('Failed · incomplete reply')).toBeTruthy();
+  expect(screen.getByText('Fragment')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'New draft');
+  expect(screen.queryByRole('button', { name: 'Edit and retry' })).toBeNull();
+});
+
+test('reopens a mixed queue and retries only the failed scan, without reporting empty work as ready', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce({ jobs: [
+    { id: 'a', source: 'blank.pdf', state: 'completed', result: { chunks_added: 0 } },
+    { id: 'b', source: 'scan.jpg', state: 'failed', error: 'No readable text.' },
+    { id: 'c', source: 'notes.pdf', state: 'completed', result: { chunks_added: 5 } },
+  ] });
+  (postJson as jest.Mock).mockResolvedValueOnce({ id: 'b', source: 'scan.jpg', state: 'pending' });
+  await render(<Study />);
+  expect(await screen.findByText(/No new text indexed/)).toBeTruthy();
+  expect(screen.getByText('Indexed · 5 new chunks.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry indexing scan.jpg' }));
+  expect(postJson).toHaveBeenCalledWith('/api/kb/jobs/b/retry', {});
+  expect(await screen.findByText('Queued for indexing.')).toBeTruthy();
+  expect(screen.getByText('blank.pdf')).toBeTruthy();
 });

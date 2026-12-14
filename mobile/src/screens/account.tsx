@@ -1,20 +1,23 @@
+import * as SecureStore from 'expo-secure-store';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { HelpLink } from '@/components/help-link';
 import { Avatar } from '@/components/avatar';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, Screen } from '@/components/ui';
 import { Fonts, Radius } from '@/constants/theme';
 import { useProfile, type Profile } from '@/hooks/use-profile';
 import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
-import { deleteRequest, getJson } from '@/utils/api';
+import { deleteRequest, getJson, postJson } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
 import { buy, purchasesAvailable, startPurchases, storePrices } from '@/utils/purchases';
 
 interface Balance { available_credits: number; reserved_credits: number; starter_credits: number }
 interface Pack { id: string; price: string; credits: number; available: boolean; product_id?: string | null }
+interface Page { entries: Entry[]; next_before_id?: number | null }
 interface Entry { id: number; when: string; label: string; credits: number }
 
 const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
@@ -27,6 +30,12 @@ export function Account() {
   const [balance, setBalance] = useState<Balance | null>(null);
   const [packs, setPacks] = useState<Pack[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
+  const [receiptKey, setReceiptKey] = useState('');
+  const charging = useRef(false);
+  const live = useRef(true);
+  const latestRead = useRef(0);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -36,18 +45,55 @@ export function Account() {
   const [deleting, setDeleting] = useState(false);
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refresh = useCallback(async () => {
-    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<{ entries: Entry[] }>('/api/billing/history')]);
-    setBalance(b); setHistory(h.entries);
-  }, []);
+  const refresh = useCallback(async (key = receiptKey) => {
+    const read = ++latestRead.current;
+    const receipt = key ? await SecureStore.getItemAsync(key) : null;
+    let confirmed = '';
+    if (receipt && receipt !== 'unknown') {
+      const result = await postJson<{ status: string }>('/api/billing/store-receipt', { transaction_id: receipt });
+      if (['completed', 'refunded', 'refunded_partially'].includes(result.status)) confirmed = result.status;
+    }
+    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<Page>('/api/billing/history')]);
+    if (!live.current || read !== latestRead.current) return false;
+    setBalance(b); setHistory(h.entries); setCursor(h.next_before_id ?? null);
+    if (!receipt) return false;
+    if (!confirmed) {
+      setPending(true);
+      setNotice(receipt === 'unknown' ? 'Payment status is uncertain. Check your store receipt and contact support before buying again.'
+        : 'Store purchase received. Checking for your credits. Please do not buy again.');
+      return false;
+    }
+    await SecureStore.deleteItemAsync(key);
+    setPending(false); setError('');
+    if (confirmed === 'completed') haptics.success();
+    setNotice(confirmed === 'completed' ? 'Purchase confirmed. Your balance has been refreshed.' : 'The store reported a refund. Check your updated balance.');
+    return true;
+  }, [receiptKey]);
+
+  useFocusEffect(useCallback(() => {
+    void refresh().catch(e => setError(e.message));
+  }, [refresh]));
+
+  const more = async () => {
+    if (cursor == null) return;
+    try {
+      const page = await getJson<Page>(`/api/billing/history?before_id=${cursor}`);
+      setHistory(old => [...old, ...page.entries.filter(entry => !old.some(e => e.id === entry.id))]);
+      setCursor(page.next_before_id ?? null);
+    } catch (e) { setError((e as Error).message); }
+  };
 
   useEffect(() => {
+    live.current = true;
     (async () => {
       try {
-        await refresh();
         const p = await getJson<{ packs: Pack[] }>('/api/billing/packs?channel=store');
         setPacks(p.packs);
         const me = await getJson<{ workspace: string }>('/api/auth/me');
+        const key = 'tayarishe.receipt.' + me.workspace;
+        const existing = await SecureStore.getItemAsync(key);
+        if (!live.current) return;
+        setPending(!!existing); setReceiptKey(key);
         if (await startPurchases(me.workspace)) {
           setPrices(await storePrices(p.packs.map(x => x.product_id).filter((x): x is string => !!x)));
         }
@@ -55,22 +101,38 @@ export function Account() {
         setError((e as Error).message);
       }
     })();
-    return () => { if (polling.current) clearTimeout(polling.current); };
-  }, [refresh]);
+    return () => { live.current = false; if (polling.current) clearTimeout(polling.current); };
+  }, []);
 
   const purchase = async (pack: Pack) => {
+    if (charging.current || pending || !receiptKey) return;
+    charging.current = true;
     setError(''); setNotice(''); setBuying(pack.id);
     try {
-      if ((await buy(pack.product_id!)) === 'purchased') {
-        haptics.success();
-        setNotice('Purchase complete. Your credits appear within a few seconds.');
-        let tries = 0;
-        const poll = () => { tries += 1; void refresh().catch(() => undefined); if (tries < 5) polling.current = setTimeout(poll, 2000); };
-        poll();
+      const outcome = await buy(pack.product_id!, receiptKey.slice('tayarishe.receipt.'.length), async () => {
+        await SecureStore.setItemAsync(receiptKey, 'unknown');
+        setPending(true);
+      });
+      if (outcome === 'cancelled') {
+        await SecureStore.deleteItemAsync(receiptKey);
+        setPending(false);
+        return;
       }
+      await SecureStore.setItemAsync(receiptKey, outcome.transactionId);
+      if (!live.current) return;
+      setPending(true);
+      setNotice('Store purchase received. Checking for your credits. Please do not buy again.');
+      let tries = 0;
+      const poll = async () => {
+        if (!live.current || await refresh(receiptKey).catch(() => false) || !live.current) return;
+        if (++tries < 6) polling.current = setTimeout(poll, 3000);
+        else setNotice('Credits are still pending. Keep your receipt and refresh your balance before buying again.');
+      };
+      void poll();
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      charging.current = false;
       setBuying('');
     }
   };
@@ -79,6 +141,7 @@ export function Account() {
     setError(''); setDeleting(true);
     try {
       await deleteRequest('/api/account');
+      if (receiptKey) await SecureStore.deleteItemAsync(receiptKey).catch(() => undefined);
       await signOut();
     } catch (e) {
       setError((e as Error).message);
@@ -102,7 +165,8 @@ export function Account() {
           <Text style={styles.balance}>{number(balance.available_credits)}</Text>
           {balance.starter_credits > 0 && <Text style={styles.heroNote}>{`${number(balance.starter_credits)} of these are free starter credits, usable with open models.`}</Text>}
         </> : <ActivityIndicator color="#ffffff" style={styles.loading} />}
-        <Text style={styles.heroNote}>A typical quiz uses about 14 credits.</Text>
+        {balance && balance.reserved_credits > 0 && <Text style={styles.heroNote}>{number(balance.reserved_credits)} credits held for work in progress.</Text>}
+        <Text style={styles.heroNote}>Cost varies by model and study activity.</Text>
       </LinearGradient>
     </View>
 
@@ -115,7 +179,7 @@ export function Account() {
           const label = buying === p.id ? 'Opening the store…' : `${number(p.credits)} credits for ${price}`;
           const accent = (['blue', 'amber', 'green', 'coral'] as const)[i % 4];
           return <View key={p.id} style={styles.packSlot}>
-            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || buying !== ''} onPress={() => void purchase(p)}
+            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !receiptKey || !balance} onPress={() => void purchase(p)}
               style={[styles.pack, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }, (!p.available || !p.product_id) && styles.dim]}>
               <View style={[styles.packIcon, { backgroundColor: colors[`${accent}Soft`] }]}>
                 {buying === p.id ? <ActivityIndicator color={colors[accent]} /> : <Icon name={{ ios: 'bolt.fill', android: 'bolt' }} size={18} color={colors[accent]} />}
@@ -141,13 +205,16 @@ export function Account() {
       </View>)}
     </Card>
 
+    {cursor != null && <Button label="Older activity" variant="secondary" onPress={() => void more()} />}
+    <Button label="Refresh balance" variant="secondary" onPress={() => void refresh().catch(e => setError(e.message))} />
+    <HelpLink />
     <Button label="Sign out" variant="secondary" icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }} onPress={() => void signOut()} />
 
     <Card style={[styles.danger, { borderColor: colors.dangerSoft }]}>
       <Text accessibilityRole="header" style={[styles.dangerTitle, { color: colors.danger }]}>Delete account</Text>
       {!confirming ? <Button label="Delete my account" variant="danger" icon={{ ios: 'trash', android: 'delete' }} onPress={() => setConfirming(true)} /> : <>
         <Body>{`This permanently deletes your notes, documents, decks and practice history, and closes your sign-in.${
-          balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ''}`}</Body>
+          balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ' Any remaining credits will be lost. Check your balance and pending purchases first.'}`}</Body>
         <Field label="Type DELETE to confirm" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} />
         <Button label="Permanently delete my account" variant="danger" busy={deleting} disabled={typed !== 'DELETE'} onPress={() => void remove()} />
         <Button label="Cancel" variant="ghost" compact onPress={() => { setConfirming(false); setTyped(''); }} />

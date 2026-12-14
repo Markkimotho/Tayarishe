@@ -5,11 +5,12 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const key = (deckId: string) => `cache:mastery:${deckId}`;
+import { scoped } from './scope';
+const key = (deckId: string) => scoped(`mastery:${deckId}`);
 
-async function read(deckId: string): Promise<Set<string>> {
+async function read(storageKey: string): Promise<Set<string>> {
   try {
-    const raw = JSON.parse((await AsyncStorage.getItem(key(deckId))) ?? '[]');
+    const raw = JSON.parse((await AsyncStorage.getItem(storageKey)) ?? '[]');
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
   } catch {
     return new Set();
@@ -17,13 +18,26 @@ async function read(deckId: string): Promise<Set<string>> {
 }
 
 export async function knownCards(deckId: string): Promise<Set<string>> {
-  return read(deckId);
+  return read(key(deckId));
 }
 
-export async function recordAnswer(deckId: string, cardId: string, known: boolean): Promise<void> {
-  const ids = await read(deckId);
-  if (known) ids.add(cardId); else ids.delete(cardId);
-  await AsyncStorage.setItem(key(deckId), JSON.stringify([...ids]));
+// Serialize read-modify-write operations per deck, including after a storage failure.
+const writes = new Map<string, Promise<void>>();
+
+export function recordAnswer(deckId: string, cardId: string, known: boolean): Promise<void> {
+  const storageKey = key(deckId);
+  const previous = writes.get(storageKey) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(async () => {
+    if (storageKey !== key(deckId)) return;
+    const raw = await AsyncStorage.getItem(storageKey);
+    const existing: unknown = JSON.parse(raw ?? '[]');
+    if (!Array.isArray(existing)) throw new Error('Invalid saved progress.');
+    const ids = new Set(existing.filter((id): id is string => typeof id === 'string'));
+    if (known) ids.add(cardId); else ids.delete(cardId);
+    if (storageKey === key(deckId)) await AsyncStorage.setItem(storageKey, JSON.stringify([...ids]));
+  }).finally(() => { if (writes.get(storageKey) === next) writes.delete(storageKey); });
+  writes.set(storageKey, next);
+  return next;
 }
 
 /** Mastered cards per deck, capped at the deck's size (cards may have been deleted since). */

@@ -1,11 +1,13 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Link } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, ProgressBar, Screen } from '@/components/ui';
+import { CASCADE } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
@@ -19,9 +21,12 @@ const COVERS: Accent[] = ['green', 'blue', 'amber', 'coral'];
 
 export function Cards() {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  const [source, setSource] = useState('');
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [mastered, setMastered] = useState<Record<string, number>>({});
 
@@ -31,19 +36,25 @@ export function Cards() {
   const load = useCallback(async () => {
     try {
       const result = await cached('decks', () => getJson<{ decks: DeckSummary[] }>('/api/flashcards'));
-      setDecks(result.value?.decks ?? []); setOffline(result.offline);
+      setError(''); setDecks(result.value?.decks ?? []); setOffline(result.offline);
     } catch (e) {
       setError((e as Error).message);
-    }
+    } finally { setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(useCallback(() => { void Promise.resolve().then(load); }, [load]));
 
   const generate = async () => {
     setBusy(true); setError('');
     try {
-      await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), n: 10 });
+      const deck = await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), ...(source ? { source } : {}), n: 10 });
+      if (!deck?.cards?.length) throw new Error('No cards returned. Check your notes and try again.');
+      const next = [{ id: deck.id, name: deck.name, card_count: deck.cards.length }, ...decks.filter(d => d.id !== deck.id)];
+      setDecks(next);
+      const saved = await Promise.all([cached(`deck:${deck.id}`, async () => deck), cached('decks', async () => ({ decks: next }))]);
+      setNotice([deck.cards.length < 10 ? `Created ${deck.cards.length} of 10 cards.` : '',
+        saved.every(entry => entry.saved) ? 'Available offline.' : 'Saved online. Free up space and reopen the deck to save it offline.',
+      ].filter(Boolean).join(' '));
       setTopic('');
-      await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -56,25 +67,28 @@ export function Cards() {
     <Card>
       <Field label="Make a deck from your notes about…" accent="green" value={topic} onChangeText={setTopic} placeholder="Cell biology" />
       <TopicChips value={topic} onPick={setTopic} accent="green" />
+      <NoteSource source={source} onChange={setSource} disabled={busy} />
       <Button label="Make 10 cards" accent="green" icon={{ ios: 'rectangle.stack.badge.plus', android: 'library_add' }}
         busy={busy} disabled={!topic.trim() || offline} onPress={() => void generate()} />
     </Card>
+    <Notice text={notice} />
     <Notice text={error} kind="error" />
-    {decks.length === 0 && !error && <EmptyDecks />}
+    {decks.length === 0 && !error && (loading ? <DeckPlaceholders /> : <EmptyDecks />)}
     <View style={styles.grid}>
       {decks.map((d, i) => <Link key={d.id} href={{ pathname: '/deck/[id]', params: { id: d.id } }} asChild>
-        <DeckTile deck={d} accent={COVERS[i % COVERS.length]} mastered={mastered[d.id] ?? 0} />
+        <DeckTile index={i} deck={d} accent={COVERS[i % COVERS.length]} mastered={mastered[d.id] ?? 0} />
       </Link>)}
     </View>
   </Screen>;
 }
 
-function DeckTile({ deck, accent, mastered, onPress }: { deck: DeckSummary; accent: Accent; mastered: number; onPress?: () => void }) {
+function DeckTile({ deck, accent, mastered, onPress, index }: { index: number; deck: DeckSummary; accent: Accent; mastered: number; onPress?: () => void }) {
   const colors = useTheme();
   const { main, deep } = accentColors(colors, accent);
   const empty = deck.card_count === 0;
   const status = empty ? 'Empty deck' : mastered === deck.card_count ? 'All mastered' : mastered > 0 ? `${mastered} of ${deck.card_count} mastered` : 'Not started';
-  return <View style={styles.tileSlot}>
+  const reduced = useReducedMotion();
+  return <Animated.View entering={reduced ? undefined : CASCADE[index]} style={styles.tileSlot}>
     <PressableScale onPress={onPress} accessibilityRole="link" accessibilityLabel={`${deck.name}, ${deck.card_count} cards, ${status}`}
       style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}>
       <LinearGradient colors={[main, deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cover}>
@@ -97,6 +111,23 @@ function DeckTile({ deck, accent, mastered, onPress }: { deck: DeckSummary; acce
         <Text style={[styles.status, { color: mastered > 0 ? main : colors.textFaint }]}>{status}</Text>
       </View>
     </PressableScale>
+  </Animated.View>;
+}
+
+function DeckPlaceholders() {
+  const colors = useTheme();
+  const block = { backgroundColor: colors.backgroundElement };
+  return <View accessible accessibilityLabel="Loading decks" accessibilityState={{ busy: true }} style={styles.grid}>
+    {[0, 1].map(i => <View key={i} style={styles.tileSlot}>
+      <View style={[styles.tile, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+        <View style={[styles.cover, block]} />
+        <View style={styles.tileText}>
+          <View style={[block, { borderRadius: 8, height: 18, width: '80%' }]} />
+          <View style={[block, { borderRadius: 6, height: 14, width: '45%' }]} />
+          <View style={[block, { borderRadius: 4, height: 8, marginVertical: 10 }]} />
+        </View>
+      </View>
+    </View>)}
   </View>;
 }
 

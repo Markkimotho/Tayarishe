@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from prometheus_client import Gauge, Counter
 
 from app.config import get_base_settings
-from app.jobs_store import SqliteStore, get_store
+from app.jobs_store import SqliteStore, get_store, QueueFull
 from app.workspace import workspace_id, identity_id, request_id
 from app.upload_safety import validate_upload
 
@@ -18,6 +18,10 @@ router = APIRouter(prefix='/api/kb/jobs', tags=['Ingestion jobs'])
 BACKLOG = Gauge('tayarishe_ingestion_jobs', 'Ingestion jobs by state', ['state'])
 WORKER_HEARTBEAT = Gauge('tayarishe_worker_heartbeat_timestamp', 'Worker heartbeat timestamp')
 JOB_RESULTS = Counter('tayarishe_ingestion_results_total', 'Ingestion outcomes', ['status'])
+
+
+class UnreadableUpload(ValueError):
+    """No text survived extraction."""
 
 
 def store():
@@ -30,16 +34,22 @@ def database():
     return SqliteStore().database()
 
 
+def admit(items):
+    try:
+        store().admit(workspace_id.get(), identity_id.get(), items)
+    except QueueFull:
+        raise HTTPException(429, 'Workspace ingestion queue is full. Retry later.') from None
+    return [dict(id=key, state='pending', source=payload.get('source')) for key, _, payload in items]
+
+
 def enqueue(kind, payload):
-    job_id = uuid.uuid4().hex
-    if store().count_open(workspace_id.get()) >= 20:
-        raise HTTPException(429, 'Workspace ingestion queue is full; retry later.')
-    store().insert(job_id, workspace_id.get(), identity_id.get(), kind, payload)
-    return dict(id=job_id, state='pending')
+    return admit([(uuid.uuid4().hex, kind, payload)])[0]
 
 
 def snapshot(row):
-    return dict(id=row['id'], state=row['state'], attempts=row['attempts'],
+    # Expose the original display name only. Paths and scrape prompts stay server-side.
+    source = json.loads(row['payload']).get('source') if row['kind'] == 'file' else None
+    return dict(id=row['id'], source=source, state=row['state'], attempts=row['attempts'],
                 result=row['result'], error=row['error'])
 
 
@@ -68,24 +78,25 @@ async def upload_jobs(files: list[UploadFile] = File(...)):
     settings = get_base_settings()
     if len(files) > settings.upload_max_files:
         raise HTTPException(413, 'Too many files')
-    queued = []
-    for file in files:
-        name = Path((file.filename or 'file').replace('\\', '/')).name
-        data = await file.read(settings.upload_max_bytes + 1)
-        try:
-            validate_upload(data, name, file.content_type or 'application/octet-stream')
-        except ValueError:
-            raise HTTPException(415, 'Upload violates file type, signature or size limits') from None
-        folder = Path(settings.jobs_dir) / 'files' / workspace_id.get()
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / (uuid.uuid4().hex + Path(name).suffix.lower())
-        path.write_bytes(data)
-        try:
-            queued.append(enqueue('file', dict(path=str(path.resolve()), source=name)))
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
-    return {'jobs': queued}
+    staged = []
+    try:
+        for file in files:
+            name = Path((file.filename or 'file').replace(chr(92), '/')).name
+            data = await file.read(settings.upload_max_bytes + 1)
+            try:
+                validate_upload(data, name, file.content_type or 'application/octet-stream')
+            except ValueError:
+                raise HTTPException(415, 'Upload violates file type, signature or size limits') from None
+            folder = Path(settings.jobs_dir) / 'files' / workspace_id.get()
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (uuid.uuid4().hex + Path(name).suffix.lower())
+            staged.append((uuid.uuid4().hex, 'file', dict(path=str(path.resolve()), source=name)))
+            path.write_bytes(data)
+        return {'jobs': admit(staged)}
+    except BaseException:
+        for _, _, payload in staged:
+            Path(payload['path']).unlink(missing_ok=True)
+        raise
 
 
 @router.post('/scrape', status_code=202)
@@ -130,16 +141,26 @@ def run_once(worker_id='embedded'):
         with job_scope(job['workspace'], 'kb_upload' if job['kind'] == 'file' else 'kb_scrape'):
             docs = extract(payload['path'], source_name=payload['source']) if job['kind'] == 'file' else search_and_scrape(**payload)
             if not docs:
-                raise ValueError('No readable content')
-            added = ingest_documents(docs)
+                raise UnreadableUpload()
+            added = ingest_documents(docs, job=job)
         store().complete(job['id'], job['run_token'], dict(chunks_added=added), time.time())
         JOB_RESULTS.labels('success').inc()
+        if job['kind'] == 'file':
+            current = store().get(job['workspace'], job['id'])
+            if current and current['state'] == 'completed' and current['run_token'] == job['run_token']:
+                try:
+                    Path(payload['path']).unlink(missing_ok=True)
+                except OSError:
+                    logging.getLogger('app.jobs').warning('staged_upload_cleanup_failed')
     except Exception as exc:
         # Raw parser/provider exceptions can contain private document fragments.
         message = exc.detail if getattr(exc, 'status_code', None) == 402 else 'Ingestion failed. Check readiness or retry with another file.'
+        if isinstance(exc, UnreadableUpload):
+            message = ('No readable text found. Try a clear, upright photo or a searchable PDF.'
+                       if job['kind'] == 'file' else 'No readable web content found. Try a different topic.')
         store().fail(job['id'], job['run_token'], message, time.time())
         JOB_RESULTS.labels('error').inc()
-        logging.getLogger('app.jobs').exception('ingestion_failed')
+        logging.getLogger('app.jobs').error('ingestion_failed', extra={'error_type': type(exc).__name__})
     finally:
         workspace_id.reset(token)
         request_id.reset(rtoken)
@@ -156,9 +177,40 @@ def queue_status():
     return {'worker': last > time.time() - 45, 'pending': counts.get('pending', 0), 'running': counts.get('running', 0)}
 
 
+def cleanup_staging(now: float) -> int:
+    # Snapshot candidates before querying the queue so new uploads cannot join
+    # this sweep. Only files older than the retry window are eligible.
+    settings = get_base_settings()
+    before = now - settings.job_retention_days * 86400
+    folder = Path(settings.jobs_dir) / 'files'
+    candidates = []
+    for path in folder.glob('*/*'):
+        if path.is_symlink() or path.parent.is_symlink():
+            continue
+        try:
+            if path.is_file() and path.stat().st_mtime < before:
+                candidates.append(path)
+        except FileNotFoundError:
+            continue
+    retained = store().retained_paths(before)
+    removed = 0
+    for path in candidates:
+        if str(path.resolve()) not in retained:
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
 def worker_loop(stop):
     worker = uuid.uuid4().hex
+    cleanup_at = 0
     while not stop.is_set():
+        if time.monotonic() >= cleanup_at:
+            cleanup_at = time.monotonic() + 3600
+            try:
+                cleanup_staging(time.time())
+            except Exception:
+                logging.getLogger('app.jobs').error('staged_upload_cleanup_failed')
         try:
             if not run_once(worker):
                 stop.wait(2)

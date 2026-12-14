@@ -15,7 +15,7 @@ export const Colors = {
     green: '#1fa774', greenDeep: '#156b4d', greenSoft: '#dbf4e8',
     coral: '#f8624d', coralDeep: '#c63c2b', coralSoft: '#ffe6e1',
     brand: '#194f3c', mint: '#c9e6bc',
-    danger: '#d92d20', dangerSoft: '#fdebe9', success: '#16a06a', successSoft: '#ddf5ea',
+    danger: '#b42318', dangerSoft: '#fdebe9', success: '#11674c', successSoft: '#ddf5ea',
   },
   dark: {
     text: '#eef1f4', textSecondary: '#a6b0b8', textFaint: '#76818a',
@@ -34,8 +34,16 @@ export const Colors = {
 export type Palette = (typeof Colors)['light'] | (typeof Colors)['dark'];
 export type Accent = 'blue' | 'amber' | 'green' | 'coral';
 
+const primary: Record<Accent, [string, string]> = {
+  blue: ['#1755a8', '#153e83'], green: ['#11674c', '#07513a'],
+  amber: ['#894900', '#713700'], coral: ['#aa3540', '#882636'],
+};
+
 export function accentColors(colors: Palette, accent: Accent) {
-  return { main: colors[accent], deep: colors[`${accent}Deep`], soft: colors[`${accent}Soft`] };
+  // Decorative accents stay bright. Labels and solid fills need different contrast in dark mode.
+  const gradient = primary[accent];
+  const ink = colors.surface === Colors.dark.surface ? colors[accent] : gradient[0];
+  return { main: colors[accent], ink, gradient, deep: colors[`${accent}Deep`], soft: colors[`${accent}Soft`] };
 }
 
 /** Manrope for headings and Source Sans 3 for text, the same pair as the web app. Loaded in the root layout. */

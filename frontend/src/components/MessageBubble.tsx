@@ -34,7 +34,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
             {showCursor && <span className={styles.cursor} aria-hidden />}
           </>
         ) : (
-          <Spinner label="Thinking" />
+          message.streaming ? <Spinner label="Thinking" /> : <span>Response stopped.</span>
         )}
 
         {!isUser && message.sources && message.sources.length > 0 && (

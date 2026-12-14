@@ -15,7 +15,7 @@ from app.workspace import identity_id, workspace_id
 from tests.support.fake_issuer import FakeIssuer
 
 pytestmark = pytest.mark.usefixtures('pg')
-TABLES = ['flashcard_decks', 'coach_sessions', 'drawings', 'ingestion_jobs', 'usage_events', 'chunks', 'learner_profiles']
+TABLES = ['flashcard_decks', 'coach_sessions', 'coach_starts', 'drawings', 'ingestion_jobs', 'usage_events', 'chunks', 'learner_profiles']
 client = TestClient(app)
 
 
@@ -48,6 +48,7 @@ def fill(workspace):
         flashcards.create_deck('Private deck', [dict(front='a', back='b')])
         vectorstore.get_vectorstore().add_documents([Document(page_content='private note', metadata=dict(source='n.pdf', page=1, id='c1'))])
         with coach.connect() as db:
+            assert db.reserve_start('request', 'token', 1000, 600)
             coach.save(db, dict(id='s1', learner='ann', topic='t', mode='recap', answers=[], questions=[]))
         with drawings.connect() as db:
             db.insert('d1', workspace, dict(id='d1', question='q'), b'png')
@@ -72,6 +73,8 @@ def test_purge_empties_every_postgres_table_for_one_learner_only(pg):
 
 
 def test_deleting_through_the_api_on_postgres(pg, monkeypatch):
+    monkeypatch.setattr('app.logto.configured', lambda: True)
+    monkeypatch.setattr('app.logto.delete_user', lambda subject: None)
     issuer = FakeIssuer()
     s = get_base_settings()
     for name, value in dict(auth_mode='oidc', auth_enabled=True, oidc_issuer=issuer.issuer, oidc_audience=issuer.audience,
@@ -95,3 +98,11 @@ def test_every_postgres_table_has_a_purge_path(pg):
     fill('u-check')
     purge.purge_workspace('u-check')
     assert rows(pg, 'u-check') == dict.fromkeys(TABLES, 0)
+
+
+def test_hosted_closure_marker_survives_purge_and_cannot_regress(pg):
+    from app.closures import Stage, status
+    assert status('u-alice', Stage.IDENTITY) == Stage.IDENTITY
+    purge.purge_workspace('u-alice')
+    assert status('u-alice', Stage.BILLING) == Stage.IDENTITY
+    assert status('u-bob') == Stage.ACTIVE

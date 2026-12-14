@@ -63,3 +63,49 @@ describe('Preparation coach', () => {
     expect(screen.getByLabelText('Topic, subject, or syllabus focus')).toHaveValue('Biology');
   });
 });
+
+it('reconciles a lost grade and restores the saved submission after reopening', async () => {
+  let retry = false;
+  const current = { ...session, deadline: 1060, server_time: 1059, revision: 1,
+    question: { ...session.question, key: 'q1', type: 'free_response', options: {} } };
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/answers')) throw new Error('offline');
+    if (url.includes('/history')) return { ok: true, json: async () => ({ sessions: [current], weak_topics: [] }) };
+    return { ok: true, json: async () => init?.method === 'POST' ? current :
+      { ...current, server_time: 1350, pending: !retry, retry_grade: retry ? { answer: 'Joule', confidence: 3 } : null } };
+  });
+  setup();
+  await userEvent.type(screen.getByLabelText('Topic, subject, or syllabus focus'), 'Physics');
+  await userEvent.click(screen.getByRole('button', { name: 'Start preparation' }));
+  await userEvent.type(await screen.findByLabelText('Your reasoning'), 'Joule');
+  await userEvent.click(screen.getByRole('button', { name: 'Submit answer' }));
+  expect(await screen.findByText(/Grading is in progress/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Submit answer' })).toBeNull();
+  retry = true;
+  await userEvent.click(screen.getByText('Back to preparation'));
+  await userEvent.click(await screen.findByText(/Resume/));
+  await userEvent.click(await screen.findByText('Retry grading'));
+  const sent = fetchMock.mock.calls.filter(([url]) => url.endsWith('/answers'));
+  expect(sent).toHaveLength(2);
+  expect(JSON.parse(sent[1][1].body)).toMatchObject({ answer: 'Joule', index: 0, revision: 1, confidence: 3 });
+});
+
+it('retries lost starts with the original key until the settings change', async () => {
+  fetchMock.mockImplementation(async (_url, init) => {
+    if (init?.method === 'POST') throw new Error('Offline');
+    return { ok: true, json: async () => ({ sessions: [], weak_topics: [] }) };
+  });
+  setup();
+  const topic = screen.getByLabelText('Topic, subject, or syllabus focus');
+  const start = () => userEvent.click(screen.getByRole('button', { name: 'Start preparation' }));
+  await userEvent.type(topic, 'SQL');
+  await start();
+  await start();
+  await userEvent.type(topic, ' joins');
+  await start();
+  const keys = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(init.body).start_key);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[2]).not.toBe(keys[0]);
+});

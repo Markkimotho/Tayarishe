@@ -58,6 +58,8 @@ def handle(conn, payload: dict) -> str:
     if event.get('environment') == 'SANDBOX' and not _sandbox_allowed(account):
         return 'ignored:sandbox'          # TestFlight testers pay nothing; only the review account is credited
     transaction = str(event.get('transaction_id') or '')
+    if not transaction.strip() or len(transaction) > 512:
+        return 'ignored:invalid_transaction'
     if kind == 'NON_RENEWING_PURCHASE':
         if account is None:
             logger.error('Store purchase without a usable account id', extra={'event': event.get('id')})

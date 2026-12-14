@@ -1,19 +1,15 @@
-/**
- * The app's building blocks. Motion rules (animate-expo skill): press feedback is a 120ms scale to
- * 0.97 via a Reanimated CSS transition; indicators move on the UI thread with a strong ease-in-out;
- * nothing animates layout properties except childless, absolutely positioned fills.
- */
+// Shared motion stays on isolated layers. Text, gradients and hit targets keep their layout.
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  type LayoutChangeEvent, type StyleProp, type TextInputProps, type ViewStyle,
+  type ScrollViewProps, type LayoutChangeEvent, type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EASE_IN_OUT, EASE_OUT, EASE_OUT_CSS, PRESS_MS, SMALL_STATE_MS } from '@/constants/motion';
+import { EASE_IN_OUT, EASE_OUT, EASE_OUT_CSS, PRESS_MS, PRESS_RELEASE, SMALL_STATE_MS, SUBTLE_REVEAL } from '@/constants/motion';
 import { accentColors, Fonts, MaxContentWidth, Radius, Spacing, TouchTarget, type Accent } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { haptics } from '@/utils/haptics';
@@ -26,40 +22,52 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
     weight="semibold" style={{ width: size, height: size }} />;
 }
 
-/** Feedback on press-in (scale 0.97, 120ms), commit on press-out. */
+// The hit area stays fixed while a shared value drives the visual response.
 export function PressableScale({ children, onPress, disabled, style, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint }: {
   children: ReactNode; onPress?: () => void; disabled?: boolean; style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string; accessibilityRole?: 'button' | 'tab' | 'link'; accessibilityHint?: string;
   accessibilityState?: { disabled?: boolean; selected?: boolean; busy?: boolean };
 }) {
-  const [pressed, setPressed] = useState(false);
-  return <Pressable onPress={onPress} disabled={disabled} onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)}
+  const reduced = useReducedMotion();
+  const pressure = useSharedValue(0);
+  const response = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - pressure.get() * 0.028 }],
+  }));
+  const release = () => pressure.set(reduced ? 0 : withSpring(0, PRESS_RELEASE));
+  useEffect(() => { if (disabled || reduced) pressure.set(0); }, [disabled, pressure, reduced]);
+  return <Pressable onPress={onPress} disabled={disabled}
+    onPressIn={() => { if (!reduced) pressure.set(withTiming(1, { duration: PRESS_MS, easing: EASE_OUT })); }}
+    onPressOut={release} style={({ pressed }) => reduced && pressed && !disabled ? { opacity: 0.76 } : undefined}
     hitSlop={8} pressRetentionOffset={16} accessibilityRole={accessibilityRole} accessibilityLabel={accessibilityLabel}
     accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled, ...accessibilityState }}>
-    <Animated.View style={[PRESS_TRANSITION, pressed && !disabled && styles.pressed, style]}>{children}</Animated.View>
+    <Animated.View style={[!reduced && COLOR_TRANSITION, style, response]}>{children}</Animated.View>
   </Pressable>;
 }
 
-export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange }: {
+export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange, scrollEvents, floating }: {
+  floating?: ReactNode;
   children: ReactNode; title?: string; subtitle?: string; eyebrow?: ReactNode; accent?: Accent; right?: ReactNode; scroll?: boolean;
+  scrollEvents?: Pick<ScrollViewProps, 'onScroll' | 'onScrollBeginDrag' | 'onScrollEndDrag' | 'onMomentumScrollEnd' | 'scrollEventThrottle'>;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>; onContentSizeChange?: () => void;
 }) {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { soft } = accentColors(colors, accent);
-  const header = title ? <View style={styles.header}>
+  const reduced = useReducedMotion();
+  const header = title ? <Animated.View entering={reduced ? undefined : SUBTLE_REVEAL} style={styles.header}>
     <View style={styles.headerText}>
       {eyebrow}
       <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{title}</Text>
       {subtitle ? <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
     </View>
     {right}
-  </View> : null;
+  </Animated.View> : null;
   const body = <View style={[styles.content, { paddingTop: insets.top + Spacing.three }]}>{header}{children}</View>;
   return <View style={[styles.flex, { backgroundColor: colors.background }]}>
     <LinearGradient pointerEvents="none" colors={[soft, colors.background]} style={[styles.wash, { height: insets.top + 280 }]} />
-    {scroll ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" onContentSizeChange={onContentSizeChange}
+    {scroll ? <ScrollView {...scrollEvents} ref={scrollRef} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" onContentSizeChange={onContentSizeChange}
       contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>{body}</ScrollView> : body}
+    {floating && <View pointerEvents="box-none" style={[styles.floating, { bottom: insets.bottom + 90 }]}>{floating}</View>}
   </View>;
 }
 
@@ -83,7 +91,7 @@ export function Card({ children, style, tone = 'surface', accent = 'blue' }: {
 
 export function Pill({ label, icon, accent = 'blue' }: { label: string; icon?: IconName; accent?: Accent }) {
   const colors = useTheme();
-  const { main, soft } = accentColors(colors, accent);
+  const { ink: main, soft } = accentColors(colors, accent);
   return <View style={[styles.pill, { backgroundColor: soft }]}>
     {icon && <Icon name={icon} size={14} color={main} />}
     <Text style={[styles.pillText, { color: main }]}>{label}</Text>
@@ -96,8 +104,8 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
   label: string; onPress: () => void; variant?: Variant; accent?: Accent; icon?: IconName; disabled?: boolean; busy?: boolean; compact?: boolean;
 }) {
   const colors = useTheme();
-  const { main, deep, soft } = accentColors(colors, accent);
-  const foreground = variant === 'primary' ? '#ffffff' : variant === 'danger' ? colors.danger : variant === 'ghost' ? colors.text : main;
+  const { deep, soft, gradient } = accentColors(colors, accent);
+  const foreground = variant === 'primary' ? '#ffffff' : variant === 'danger' ? colors.danger : colors.text;
   const inner = busy ? <ActivityIndicator color={foreground} /> : <>
     {icon && <Icon name={icon} size={18} color={foreground} />}
     <Text style={[styles.buttonText, { color: foreground }]}>{label}</Text>
@@ -108,7 +116,7 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
     {variant === 'primary'
       // The shadow sits on a solid layer under the gradient so iOS can rasterise it cheaply.
       ? <View style={[styles.primaryShadow, { shadowColor: deep, backgroundColor: deep, borderRadius: Radius.md }]}>
-        <LinearGradient colors={[main, deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
+        <LinearGradient colors={gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
       </View>
       : <View style={[shape, { backgroundColor: variant === 'secondary' ? soft : variant === 'danger' ? colors.dangerSoft : 'transparent' }]}>{inner}</View>}
   </PressableScale>;
@@ -116,27 +124,35 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
 
 export function Field({ label, hideLabel, accent = 'blue', ...props }: TextInputProps & { label: string; hideLabel?: boolean; accent?: Accent }) {
   const colors = useTheme();
-  const [focused, setFocused] = useState(false);
+  const reduced = useReducedMotion();
+  const focus = useSharedValue(0);
+  const ring = useAnimatedStyle(() => ({ opacity: focus.get() }));
+  const highlight = (value: number) => focus.set(reduced ? value : withTiming(value, { duration: 140, easing: EASE_OUT }));
   return <View style={styles.field}>
     {!hideLabel && <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>}
-    <TextInput accessibilityLabel={label} placeholderTextColor={colors.textFaint} {...props}
-      onFocus={e => { setFocused(true); props.onFocus?.(e); }} onBlur={e => { setFocused(false); props.onBlur?.(e); }}
-      style={[styles.input, { color: colors.text, backgroundColor: colors.surface,
-        borderColor: focused ? accentColors(colors, accent).main : colors.border }, props.style]} />
+    <View>
+      <TextInput accessibilityLabel={label} placeholderTextColor={colors.textSecondary} {...props}
+        onFocus={e => { highlight(1); props.onFocus?.(e); }} onBlur={e => { highlight(0); props.onBlur?.(e); }}
+        style={[styles.input, { color: colors.text, backgroundColor: colors.surface,
+          borderColor: colors.border }, props.style]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.focusRing,
+        { borderColor: accentColors(colors, accent).ink }, ring]} />
+    </View>
   </View>;
 }
 
 /** Status messages are announced; errors use the alert role so screen readers read them at once. */
 export function Notice({ text, kind = 'status' }: { text: string; kind?: 'status' | 'error' }) {
   const colors = useTheme();
+  const reduced = useReducedMotion();
   if (!text) return null;
   const error = kind === 'error';
   const color = error ? colors.danger : colors.success;
-  return <View accessible accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="polite"
+  return <Animated.View entering={reduced ? undefined : SUBTLE_REVEAL} accessible accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="polite"
     style={[styles.notice, { backgroundColor: error ? colors.dangerSoft : colors.successSoft }]}>
     <Icon name={error ? { ios: 'exclamationmark.circle.fill', android: 'error' } : { ios: 'checkmark.circle.fill', android: 'check_circle' }} size={18} color={color} />
     <Text style={[styles.noticeText, { color: colors.text }]}>{text}</Text>
-  </View>;
+  </Animated.View>;
 }
 
 /** A segmented control whose selection pill slides between options (state indication, 180ms, UI thread). */
@@ -148,12 +164,13 @@ export function Segmented<T extends string>({ options, value, onChange, accent =
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex(o => o.value === value));
   const segment = width > 0 ? (width - 8) / options.length : 0;
-  const x = useSharedValue(0);
+  // Animate the logical index. First layout and rotation never sweep from tab zero.
+  const selection = useSharedValue(index);
   useEffect(() => {
-    x.set(reduced || segment === 0 ? index * segment : withTiming(index * segment, { duration: SMALL_STATE_MS, easing: EASE_IN_OUT }));
-  }, [index, segment, reduced, x]);
-  const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
-  const { main } = accentColors(colors, accent);
+    selection.set(reduced ? index : withTiming(index, { duration: SMALL_STATE_MS, easing: EASE_IN_OUT }));
+  }, [index, reduced, selection]);
+  const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: selection.get() * segment }] }));
+  const { ink: main } = accentColors(colors, accent);
   return <View accessibilityRole="tablist" onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
     style={[styles.segmented, { backgroundColor: colors.backgroundElement }]}>
     {segment > 0 && <Animated.View pointerEvents="none" style={[styles.indicator, { width: segment, backgroundColor: colors.surface, shadowColor: colors.shadow }, indicator]} />}
@@ -175,44 +192,46 @@ export function OptionButton({ letter, text, state = 'idle', onPress, disabled, 
   letter: string; text: string; state?: OptionState; onPress: () => void; disabled?: boolean; accent?: Accent;
 }) {
   const colors = useTheme();
-  const { main, soft } = accentColors(colors, accent);
+  const { ink: main, soft } = accentColors(colors, accent);
   const tone = state === 'correct' ? { bg: colors.successSoft, fg: colors.success } : state === 'wrong' ? { bg: colors.dangerSoft, fg: colors.danger } : { bg: colors.surface, fg: main };
   return <PressableScale onPress={onPress} disabled={disabled} accessibilityLabel={`${letter}. ${text}`}
     accessibilityHint={state === 'correct' ? 'Correct answer' : state === 'wrong' ? 'Your answer, incorrect' : undefined}
     style={[styles.option, { backgroundColor: tone.bg, borderColor: state === 'idle' || state === 'dim' ? colors.border : tone.fg }, state === 'dim' && styles.faded]}>
     <View style={[styles.letter, { backgroundColor: state === 'idle' || state === 'dim' ? soft : tone.fg }]}>
       {state === 'correct' || state === 'wrong'
-        ? <Icon name={state === 'correct' ? { ios: 'checkmark', android: 'check' } : { ios: 'xmark', android: 'close' }} size={14} color="#ffffff" />
+        ? <Icon name={state === 'correct' ? { ios: 'checkmark', android: 'check' } : { ios: 'xmark', android: 'close' }} size={14} color={colors.surface} />
         : <Text style={[styles.letterText, { color: main }]}>{letter}</Text>}
     </View>
     <Text style={[styles.optionText, { color: colors.text }]}>{text}</Text>
   </PressableScale>;
 }
 
-/** A progress fill: absolutely positioned and childless, so animating its width re-lays-out nothing else. */
+// The full-width fill slides behind a clipped track without laying out every frame.
 export function ProgressBar({ value, accent = 'blue', label }: { value: number; accent?: Accent; label?: string }) {
   const colors = useTheme();
   const reduced = useReducedMotion();
-  const [track, setTrack] = useState(0);
-  const width = useSharedValue(0);
-  const target = track * Math.min(1, Math.max(0, value));
-  useEffect(() => { width.set(reduced ? target : withTiming(target, { duration: 300, easing: EASE_OUT })); }, [target, reduced, width]);
-  const fill = useAnimatedStyle(() => ({ width: width.get() }));
-  return <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
-    onLayout={e => setTrack(e.nativeEvent.layout.width)} style={[styles.track, { backgroundColor: colors.backgroundElement }]}>
+  const fraction = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  const progress = useSharedValue(fraction);
+  useEffect(() => {
+    progress.set(reduced ? fraction : withTiming(fraction, { duration: 260, easing: EASE_OUT }));
+  }, [fraction, reduced, progress]);
+  const fill = useAnimatedStyle(() => ({
+    transform: [{ translateX: `${(progress.get() - 1) * 100}%` as const }],
+  }));
+  return <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(fraction * 100) }}
+    style={[styles.track, { backgroundColor: colors.backgroundElement }]}>
     <Animated.View style={[styles.fill, { backgroundColor: accentColors(colors, accent).main }, fill]} />
   </View>;
 }
 
-/** Reanimated CSS transition: not a StyleSheet property, so it lives outside StyleSheet.create. */
-// Colour changes (an answer turning right or wrong) ride the same 120ms transition: state, not a snap.
-const PRESS_TRANSITION = {
-  transform: [{ scale: 1 }], transitionProperty: ['transform', 'backgroundColor', 'borderColor'] as ('transform' | 'backgroundColor' | 'borderColor')[],
-  transitionDuration: PRESS_MS, transitionTimingFunction: EASE_OUT_CSS,
+const COLOR_TRANSITION = {
+  transitionProperty: ['backgroundColor', 'borderColor', 'opacity'] as ('backgroundColor' | 'borderColor' | 'opacity')[],
+  transitionDuration: SMALL_STATE_MS, transitionTimingFunction: EASE_OUT_CSS,
 };
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  floating: { position: 'absolute', alignSelf: 'center' },
   wash: { position: 'absolute', top: 0, left: 0, right: 0 },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20, gap: Spacing.three },
   header: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.three, marginBottom: Spacing.one },
@@ -228,7 +247,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg, padding: 18, gap: Spacing.two, borderWidth: StyleSheet.hairlineWidth,
     shadowOpacity: 0.06, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 2,
   },
-  pressed: { transform: [{ scale: 0.97 }] },
+  focusRing: { borderWidth: 2, borderRadius: Radius.md },
   dimmed: { opacity: 0.45 },
   faded: { opacity: 0.55 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill },
@@ -251,5 +270,5 @@ const styles = StyleSheet.create({
   letterText: { fontFamily: Fonts.heading, fontSize: 14 },
   optionText: { flex: 1, fontFamily: Fonts.body, fontSize: 17, lineHeight: 22 },
   track: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 4 },
+  fill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: 4 },
 });

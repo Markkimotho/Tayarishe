@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Setup } from './setup';
 
 const mockSave = jest.fn(async (_changes: Record<string, unknown>) => undefined);
 const mockBack = jest.fn();
@@ -9,7 +10,6 @@ jest.mock('@/hooks/use-profile', () => {
   const actual = jest.requireActual('@/hooks/use-profile');
   return { ...actual, useProfile: () => ({ profile: { ...actual.DEFAULT_PROFILE, onboarded: mockOnboarded }, workspace: 'u-x', status: 'ready', save: mockSave }) };
 });
-import { Setup } from './setup';
 
 beforeEach(() => { jest.clearAllMocks(); mockOnboarded = false; });
 const next = () => fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
@@ -96,7 +96,7 @@ test('a refused save is explained and nothing closes', async () => {
 // Regression: the daily-goal tiles took a percentage width on the pressable's inner view, which
 // resolved against an unsized wrapper and squeezed each tile's text to one letter per line.
 test('daily-goal tiles sit in half-width slots, two per row', async () => {
-  const { StyleSheet } = require('react-native');
+  const { StyleSheet } = jest.requireActual('react-native');
   await render(<Setup />);
   await fireEvent.changeText(screen.getByLabelText('Your name'), 'Amani');
   await next();

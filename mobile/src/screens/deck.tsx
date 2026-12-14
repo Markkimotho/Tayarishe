@@ -1,10 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CardDeck, type Answer, type DeckCard } from '@/components/card-deck';
+import { CardDeck, type Answer, type DeckCard, type DeckControls } from '@/components/card-deck';
 import { Celebration } from '@/components/celebration';
 import { MasteryDial, SproutArt, TrophyArt } from '@/components/illustrations';
 import { Body, Icon, Notice, PressableScale, Screen, type IconName } from '@/components/ui';
@@ -20,7 +20,14 @@ import type { Deck } from './cards';
 const STAGE = ['#1fa774', '#0f3b2c'] as const;        // the logo's greens, deepened into a study stage
 const INK = '#15241d';
 
-export function DeckStudy({ id, startFlipped = false, preview }: { id: string; startFlipped?: boolean; preview?: 'strong' | 'learning' }) {
+interface DeckProps { id: string; startFlipped?: boolean; preview?: 'strong' | 'learning' }
+
+export function DeckStudy(props: DeckProps) {
+  return <DeckRound key={props.id} {...props} />;
+}
+
+function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
+  const [warning, setWarning] = useState('');
   const [deck, setDeck] = useState<Deck | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
@@ -28,12 +35,14 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
   const [position, setPosition] = useState(0);
   const [results, setResults] = useState<Record<string, Answer>>({});
   const [flipped, setFlipped] = useState(startFlipped);
-  const [leaving, setLeaving] = useState<Answer | undefined>();
-  const [pending, setPending] = useState<Answer | null>(null);
+  const controls = useRef<DeckControls>(null);
 
   useEffect(() => {
+    let live = true;
     cached(`deck:${id}`, () => getJson<Deck>(`/api/flashcards/${encodeURIComponent(id)}`))
       .then(r => {
+        if (!live) return;
+        if (!r.saved) setWarning('Could not save this deck offline. Check available storage.');
         setDeck(r.value); setOffline(r.offline); setRound(r.value?.cards ?? []);
         if (preview && r.value) {                               // development only: open on the summary
           const cut = Math.round(r.value.cards.length * (preview === 'strong' ? 0.8 : 0.35));
@@ -41,7 +50,8 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
           setPosition(r.value.cards.length);
         }
       })
-      .catch(e => setError((e as Error).message));
+      .catch(e => { if (live) setError((e as Error).message); });
+    return () => { live = false; };
   }, [id, preview]);
 
   const { height: screenHeight } = useWindowDimensions();
@@ -50,22 +60,19 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
   const answer = (a: Answer) => {
     if (!current) return;
     if (a === 'known') haptics.success(); else haptics.snap();
-    recordAnswer(id, current.id, a === 'known').catch(() => undefined);
+    recordAnswer(id, current.id, a === 'known').catch(() => setWarning('Could not save your progress. Check available storage.'));
     recordStudy().catch(() => undefined);
     setResults(r => ({ ...r, [current.id]: a }));
     setFlipped(false);
     setPosition(p => p + 1);
   };
-  // Buttons: first tell the top card which side to leave on, then answer on the next render,
-  // so its exit animation already points the right way when it unmounts.
-  const press = (a: Answer) => { setLeaving(a); setPending(a); };
-  useEffect(() => { if (pending) { setPending(null); answer(pending); } });   // eslint-disable-line react-hooks/exhaustive-deps
+  const press = (a: Answer) => controls.current?.answer(a);
 
   if (error) return <Screen title="Deck" accent="green"><Notice text={error} kind="error" /></Screen>;
   if (!deck) return <Screen title="Deck" accent="green"><Body muted>Loading…</Body></Screen>;
   if (deck.cards.length === 0) return <Screen title={deck.name} accent="green"><Body muted>This deck has no cards yet.</Body></Screen>;
 
-  const restart = (cards: DeckCard[]) => { setRound(cards); setPosition(0); setResults({}); setFlipped(false); setLeaving(undefined); };
+  const restart = (cards: DeckCard[]) => { setRound(cards); setPosition(0); setResults({}); setFlipped(false); };
   const known = round.filter(c => results[c.id] === 'known').length;
   const learning = round.filter(c => results[c.id] === 'learning');
   const done = position >= round.length;
@@ -75,14 +82,14 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
       <Text accessibilityRole="header" numberOfLines={2} style={styles.title}>{deck.name}</Text>
       {!done && <View style={styles.counter}><Text style={styles.counterText}>{`${position + 1} / ${round.length}`}</Text></View>}
     </View>
+    {!!warning && <Notice kind="error" text={warning} />}
     {offline && <Notice text="Offline: studying the copy saved on this phone." />}
     <Segments cards={round} position={position} results={results} />
 
     {!done ? <>
-      <CardDeck cards={round.slice(position)} height={cardHeight} flipped={flipped} leaving={leaving} onFlip={() => setFlipped(f => !f)}
-        onAnswer={a => { setLeaving(a); answer(a); }}
-        renderFront={card => <Front card={card} deckName={deck.name} />} renderBack={card => <Back card={card} />}
-        renderWaiting={() => <View style={[styles.face, styles.front]} />} />
+      <CardDeck key={current.id} controls={controls} cards={round.slice(position, position + 3)} height={cardHeight}
+        flipped={flipped} onFlip={() => setFlipped(f => !f)} onAnswer={answer}
+        renderFront={card => <Front card={card} deckName={deck.name} />} renderBack={card => <Back card={card} />} />
       <View style={styles.controls}>
         <RoundButton label="Still learning" icon={{ ios: 'arrow.uturn.backward', android: 'undo' }} tone="amber" onPress={() => press('learning')} />
         <RoundButton label={flipped ? 'Show question' : 'Show answer'} icon={{ ios: 'arrow.triangle.2.circlepath', android: 'flip' }} tone="flip" large
@@ -106,10 +113,13 @@ function Stage({ children }: { children: ReactNode }) {
 
 /** One segment per card: white when known, amber when still learning, bright for the current card. */
 function Segments({ cards, position, results }: { cards: DeckCard[]; position: number; results: Record<string, Answer> }) {
+  const reduced = useReducedMotion();
   if (cards.length > 40) return null;
   return <View style={styles.segments} accessible accessibilityRole="progressbar" accessibilityLabel="Position in deck"
     accessibilityValue={{ min: 0, max: cards.length, now: Math.min(position, cards.length) }}>
-    {cards.map((c, i) => <View key={c.id} style={[styles.segment, {
+    {cards.map((c, i) => <Animated.View key={c.id} style={[styles.segment, !reduced && {
+      transitionProperty: 'backgroundColor', transitionDuration: 165,
+    }, {
       backgroundColor: results[c.id] === 'known' ? '#ffffff' : results[c.id] === 'learning' ? '#ffb648' : i === position ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.18)',
     }]} />)}
   </View>;
@@ -123,7 +133,9 @@ function Front({ card, deckName }: { card: DeckCard; deckName: string }) {
       <View style={[styles.chip, { backgroundColor: '#dbf4e8' }]}><Text numberOfLines={1} style={[styles.chipText, { color: '#156b4d' }]}>{deckName}</Text></View>
       <Icon name={{ ios: 'questionmark.circle.fill', android: 'help' }} size={22} color="#1fa774" />
     </View>
-    <Text style={[styles.cardText, { color: INK }]}>{card.front}</Text>
+    <ScrollView nestedScrollEnabled contentContainerStyle={styles.readable}>
+      <Text style={[styles.cardText, { color: INK }]}>{card.front}</Text>
+    </ScrollView>
     <View style={styles.hint}><Icon name={{ ios: 'hand.tap.fill', android: 'touch_app' }} size={15} color="#8a9298" />
       <Text style={styles.hintText}>Tap to flip</Text></View>
   </View>;
@@ -137,7 +149,10 @@ function Back({ card }: { card: DeckCard }) {
       <View style={[styles.chip, { backgroundColor: 'rgba(21,107,77,0.14)' }]}><Text style={[styles.chipText, { color: '#156b4d' }]}>Answer</Text></View>
       <Icon name={{ ios: 'lightbulb.fill', android: 'lightbulb' }} size={22} color="#156b4d" />
     </View>
-    <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
+    <ScrollView nestedScrollEnabled contentContainerStyle={styles.readable}>
+      <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
+      {card.citation && <Text style={{ color: INK }}>{card.citation.source} · {card.citation.page} · “{card.citation.quote}”</Text>}
+    </ScrollView>
     <View style={styles.hint}><Text style={[styles.hintText, { color: '#2f6b55' }]}>Swipe right if you knew it</Text></View>
   </View>;
 }
@@ -165,12 +180,13 @@ const ENTER_TILE_B = rise(260, 6);
 const ENTER_ACTIONS = FadeIn.duration(300).delay(320);
 
 function Summary({ total, known, learning, onReview, onAgain }: { total: number; known: number; learning: number; onReview: () => void; onAgain: () => void }) {
+  const reduced = useReducedMotion();
   const ratio = total ? known / total : 0;
   const strong = ratio >= 0.7;
   return <View style={styles.summary}>
     <Celebration play={strong} />
     {strong ? <TrophyArt size={150} /> : <SproutArt size={150} />}
-    <Animated.View entering={ENTER_HEADLINE} style={styles.headline}>
+    <Animated.View entering={reduced ? undefined : ENTER_HEADLINE} style={styles.headline}>
       <Text accessibilityRole="header" style={styles.summaryTitle}>{`You know ${known} of ${total}`}</Text>
       <Text style={styles.summaryBody}>{ratio === 1 ? 'Every card. Brilliant work.' : strong ? 'Strong round. One quick review and they are all yours.' : 'Every review makes them stick. Go again on the rest.'}</Text>
     </Animated.View>
@@ -180,17 +196,17 @@ function Summary({ total, known, learning, onReview, onAgain }: { total: number;
         <Text style={styles.dialLabel}>mastered</Text>
       </MasteryDial>
       <View style={styles.tiles}>
-        <Animated.View entering={ENTER_TILE_A} accessible accessibilityLabel={`${known} got it`} style={[styles.tile, { backgroundColor: '#ddf5ea' }]}>
+        <Animated.View entering={reduced ? undefined : ENTER_TILE_A} accessible accessibilityLabel={`${known} got it`} style={[styles.tile, { backgroundColor: '#ddf5ea' }]}>
           <View style={[styles.tileIcon, { backgroundColor: '#1fa774' }]}><Icon name={{ ios: 'checkmark', android: 'check' }} size={14} color="#ffffff" /></View>
           <View><Text style={[styles.tileValue, { color: '#156b4d' }]}>{known}</Text><Text style={[styles.tileLabel, { color: '#156b4d' }]}>got it</Text></View>
         </Animated.View>
-        <Animated.View entering={ENTER_TILE_B} accessible accessibilityLabel={`${learning} still learning`} style={[styles.tile, { backgroundColor: '#fff1d6' }]}>
+        <Animated.View entering={reduced ? undefined : ENTER_TILE_B} accessible accessibilityLabel={`${learning} still learning`} style={[styles.tile, { backgroundColor: '#fff1d6' }]}>
           <View style={[styles.tileIcon, { backgroundColor: '#f29d16' }]}><Icon name={{ ios: 'arrow.uturn.backward', android: 'undo' }} size={13} color="#ffffff" /></View>
           <View><Text style={[styles.tileValue, { color: '#a35a04' }]}>{learning}</Text><Text style={[styles.tileLabel, { color: '#a35a04' }]}>still learning</Text></View>
         </Animated.View>
       </View>
     </View>
-    <Animated.View entering={ENTER_ACTIONS} style={styles.actions}>
+    <Animated.View entering={reduced ? undefined : ENTER_ACTIONS} style={styles.actions}>
       <PressableScale onPress={learning > 0 ? onReview : onAgain}
         accessibilityLabel={learning > 0 ? `Review the ${learning} still learning` : 'Study the whole deck again'}>
         <View style={styles.primaryShadow}>
@@ -223,11 +239,12 @@ const styles = StyleSheet.create({
   rounded: { borderRadius: 30 },
   blob: { position: 'absolute', width: 170, height: 170, borderRadius: 999, opacity: 0.8 },
   watermark: { position: 'absolute', right: -20, bottom: -20 },
-  faceTop: { position: 'absolute', top: 22, left: 22, right: 22, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  faceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chip: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, maxWidth: '75%' },
   chipText: { fontFamily: Fonts.bodyBold, fontSize: 13 },
+  readable: { flexGrow: 1, justifyContent: 'center', gap: 14, paddingVertical: 12 },
   cardText: { fontFamily: Fonts.heading, fontSize: 27, lineHeight: 35, letterSpacing: -0.5, textAlign: 'center' },
-  hint: { position: 'absolute', bottom: 20, left: 0, right: 0, flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center' },
+  hint: { flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center' },
   hintText: { fontFamily: Fonts.bodySemi, fontSize: 14, color: '#8a9298' },
   controls: { flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'flex-end' },
   roundSlot: { alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 90 },

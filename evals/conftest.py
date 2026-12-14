@@ -59,6 +59,12 @@ def require_ollama():
     names = _installed_models()
     has_embed = (get_settings().embedding_alias in names) if _gateway() else any("embed" in n for n in names)
     has_chat = _pick_chat_model(names) is not None
+    if os.environ.get('RELEASE_EVAL') == '1':
+        required = {v.strip() for v in os.environ.get('COACH_EVAL_MODELS', '').split(',') if v.strip()}
+        if not required or required - names:
+            pytest.fail('Release aliases missing or unavailable. No grading evidence collected.')
+        if not has_embed or not has_chat:
+            pytest.fail('Release evaluation requires available chat and embedding models.')
     if not (has_embed and has_chat):
         pytest.skip(
             "Ollama not ready: need an embedding model + a chat model pulled.",

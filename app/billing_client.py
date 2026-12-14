@@ -101,6 +101,15 @@ class BillingClient:
             raise BillingUnavailable(f'HTTP {r.status_code}')
         return r.status_code, r.json()
 
+    def store_receipt(self, account_id: str, transaction_id: str) -> str:
+        r = self._send('POST', f'/v1/accounts/{account_id}/store-receipt', json={'transaction_id': transaction_id})
+        if r.status_code != 200:
+            raise BillingUnavailable(f'HTTP {r.status_code}')
+        status = r.json().get('status')
+        if status not in ('pending', 'completed', 'refunded', 'refunded_partially'):
+            raise BillingUnavailable('Unknown receipt status')
+        return status
+
     def history(self, account_id: str, before_id: int | None = None, limit: int = 50) -> dict:
         params = {'limit': limit} | ({'before_id': before_id} if before_id else {})
         r = self._send('GET', f'/v1/accounts/{account_id}/history', params=params)

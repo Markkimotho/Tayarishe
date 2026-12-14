@@ -10,78 +10,91 @@
  *    direction, and the cards underneath rise toward the top as it leaves.
  *  - Release: Apple's momentum projection decides (src/utils/swipe.ts). Commit flies the card off
  *    at the finger's speed (spring, damping 0.8, seeded with velocity); otherwise it springs home.
- *  - Buttons throw the card the same way (an exit layout animation toward the answer's side, 220ms,
- *    faster than the 200ms+ entrance of the next card so the response feels immediate).
- *  - Reduced motion: faces crossfade, nothing flies or tilts, cards simply change.
+ *  - Buttons and gestures use the same departure and promote the waiting card in place.
+ *    The parent keys this component by card so the new face starts unflipped and centered.
+ *  - Reduced motion keeps the decision stamps and swaps faces without movement.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, type ReactNode, type Ref } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation, Extrapolation, interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { EASE_IN_OUT, EASE_OUT, FLIP_MS, SPRING_RELEASE } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { swipeOutcome } from '@/utils/swipe';
 
-export interface DeckCard { id: string; front: string; back: string }
+export interface DeckCard { citation?: { source: string; page: string | number; quote: string }; id: string; front: string; back: string }
 export type Answer = 'known' | 'learning';
 
-const exitToward = (direction: 1 | -1) => () => {
-  'worklet';
-  const timing = { duration: 220, easing: EASE_OUT };
-  return {
-    initialValues: { opacity: 1, transform: [{ translateX: 0 }, { rotateZ: '0deg' }] },
-    animations: { opacity: withTiming(0, timing),
-      transform: [{ translateX: withTiming(direction * 420, timing) }, { rotateZ: withTiming(`${direction * 16}deg`, timing) }] },
-  };
-};
-const settleIn = () => {
-  'worklet';
-  const timing = { duration: 200, easing: EASE_OUT };
-  return { initialValues: { opacity: 0.6, transform: [{ translateY: 16 }, { scale: 0.94 }] },
-    animations: { opacity: withTiming(1, timing), transform: [{ translateY: withTiming(0, timing) }, { scale: withTiming(1, timing) }] } };
-};
+export interface DeckControls { answer: (choice: Answer) => void }
 
-export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, renderBack, renderWaiting, height = 380, leaving }: {
+export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, renderBack, renderWaiting, height = 380, controls }: {
   cards: DeckCard[]; flipped: boolean; onFlip: () => void; onAnswer: (answer: Answer) => void;
   renderFront: (card: DeckCard) => ReactNode; renderBack: (card: DeckCard) => ReactNode; height?: number;
   /** The face of a card waiting underneath (defaults to its front). */
   renderWaiting?: (card: DeckCard) => ReactNode;
-  /** The side the current top card will leave on when a button answers it. */
-  leaving?: Answer;
+  controls: Ref<DeckControls>;
 }) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const x = useSharedValue(0);
   const grabbedAt = useSharedValue(0);
   const turn = useSharedValue(flipped ? 1 : 0);
-  const [thrown, setThrown] = useState<1 | -1>(1);
+  const departing = useSharedValue(false);
   const top = cards[0];
-  const direction: 1 | -1 = leaving ? (leaving === 'known' ? 1 : -1) : thrown;
 
   useEffect(() => {
     turn.set(reduced ? (flipped ? 1 : 0) : withTiming(flipped ? 1 : 0, { duration: FLIP_MS, easing: EASE_IN_OUT }));
   }, [flipped, reduced, turn]);
-  useEffect(() => { x.set(0); }, [top?.id, x]);                 // a new top card starts centred
-
-  const commit = (side: 1 | -1) => { setThrown(side); onAnswer(side === 1 ? 'known' : 'learning'); };
+  // Guard both button taps and gestures on the UI thread. The first decision
+  // owns this card until its departure completes, even if a JS event arrives late.
+  const depart = (side: 1 | -1, velocity: number, tapped: boolean) => {
+    'worklet';
+    if (departing.get()) return;
+    departing.set(true);
+    const answer = side === 1 ? 'known' : 'learning';
+    if (reduced) {
+      scheduleOnRN(onAnswer, answer);
+      return;
+    }
+    const finish = (finished?: boolean) => {
+      'worklet';
+      if (finished) scheduleOnRN(onAnswer, answer);
+      else {
+        x.set(0);
+        departing.set(false);
+      }
+    };
+    const target = side * width * 1.18;
+    x.set(tapped
+      ? withTiming(target, { duration: 205, easing: EASE_OUT }, finish)
+      : withSpring(target, { duration: 300, dampingRatio: 0.84, velocity, overshootClamping: true }, finish));
+  };
+  useImperativeHandle(controls, () => ({
+    answer(choice) { scheduleOnUI(depart, choice === 'known' ? 1 : -1, 0, true); },
+  }));
 
   const pan = usePanGesture({
     activeOffsetX: [-12, 12],
-    failOffsetY: [-14, 14],                                     // vertical movement belongs to the page
-    onActivate: () => { cancelAnimation(x); grabbedAt.set(x.get()); },
-    onUpdate: e => { x.set(grabbedAt.get() + e.translationX); },
+    failOffsetY: [-14, 14],
+    onActivate: () => {
+      if (departing.get()) return;
+      cancelAnimation(x);
+      grabbedAt.set(x.get());
+    },
+    onUpdate: e => { if (!departing.get()) x.set(grabbedAt.get() + e.translationX); },
     onDeactivate: e => {
-      const outcome = swipeOutcome(grabbedAt.get() + e.translationX, e.velocityX, width);
-      if (outcome === 0) { x.set(withSpring(0, { ...SPRING_RELEASE, velocity: e.velocityX })); return; }
-      const side = outcome === 1 ? 1 : -1;
-      x.set(withSpring(side * width * 1.4, { ...SPRING_RELEASE, velocity: e.velocityX, overshootClamping: true }, done => {
-        if (done) scheduleOnRN(commit, side);
-      }));
+      if (departing.get()) return;
+      const outcome = e.canceled ? 0 : swipeOutcome(grabbedAt.get() + e.translationX, e.velocityX, width);
+      if (!outcome) {
+        x.set(reduced ? 0 : withSpring(0, { ...SPRING_RELEASE, velocity: e.canceled ? 0 : e.velocityX }));
+        return;
+      }
+      depart(outcome, e.velocityX, false);
     },
   });
 
@@ -89,7 +102,7 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
     const dx = x.get();
     const lift = interpolate(turn.get(), [0, 0.5, 1], [1, 1.06, 1]);
     return reduced
-      ? { opacity: interpolate(Math.abs(dx), [0, width], [1, 0], Extrapolation.CLAMP) }
+      ? { opacity: 1 }
       : { transform: [{ translateX: dx }, { rotateZ: `${interpolate(dx, [-width, 0, width], [-16, 0, 16])}deg` }, { scale: lift }] };
   });
   const frontFace = useAnimatedStyle(() => reduced ? { opacity: 1 - turn.get() }
@@ -103,27 +116,27 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
   return <View style={{ height: height + 52 }}>
     {cards.slice(1, 3).map((card, i) => ({ card, depth: i + 1 })).reverse().map(({ card, depth }) =>
       <Behind key={card.id} depth={depth} x={x} width={width} height={height} reduced={reduced}>{(renderWaiting ?? renderFront)(card)}</Behind>)}
-    <Animated.View key={top.id} entering={reduced ? undefined : settleIn} exiting={reduced ? undefined : exitToward(direction)} style={[styles.slot, { height }]}>
+    <View style={[styles.slot, { height }]}>
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.fill, topStyle]}>
           <Pressable onPress={onFlip} accessibilityRole="button" style={styles.fill}
             accessibilityHint={`Double tap to show the ${flipped ? 'question' : 'answer'}. Swipe right if you knew it, left to keep learning it.`}>
-            <Animated.View style={[styles.face, frontFace]} accessibilityElementsHidden={flipped} importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'}>
+            <Animated.View pointerEvents={flipped ? 'none' : 'auto'} style={[styles.face, frontFace]} accessibilityElementsHidden={flipped} importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'}>
               {renderFront(top)}
             </Animated.View>
-            <Animated.View style={[styles.face, backFace]} accessibilityElementsHidden={!flipped} importantForAccessibility={flipped ? 'auto' : 'no-hide-descendants'}>
+            <Animated.View pointerEvents={flipped ? 'auto' : 'none'} style={[styles.face, backFace]} accessibilityElementsHidden={!flipped} importantForAccessibility={flipped ? 'auto' : 'no-hide-descendants'}>
               {renderBack(top)}
             </Animated.View>
           </Pressable>
-          <Animated.View pointerEvents="none" accessibilityElementsHidden style={[styles.stamp, styles.stampKnown, knownStamp]}>
+          <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.stamp, styles.stampKnown, knownStamp]}>
             <Text style={[styles.stampText, { color: '#16a06a' }]}>GOT IT</Text>
           </Animated.View>
-          <Animated.View pointerEvents="none" accessibilityElementsHidden style={[styles.stamp, styles.stampLearning, learningStamp]}>
+          <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.stamp, styles.stampLearning, learningStamp]}>
             <Text style={[styles.stampText, { color: '#e08a0e' }]}>AGAIN</Text>
           </Animated.View>
         </Animated.View>
       </GestureDetector>
-    </Animated.View>
+    </View>
   </View>;
 }
 

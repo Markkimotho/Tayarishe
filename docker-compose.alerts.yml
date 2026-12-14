@@ -1,0 +1,31 @@
+# Apply last, after hosted and monitoring. The files must be readable
+# by their respective container users and kept outside the checkout.
+services:
+  web:
+    environment:
+      - METRICS_TOKEN_FILE=/run/secrets/study_metrics
+    secrets: [study_metrics]
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus.hosted.yml:/etc/prometheus/prometheus.yml:ro
+    secrets: [study_metrics]
+  grafana:
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set a private Grafana password}
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    secrets: [incident_webhook]
+volumes:
+  alertmanager_data:
+secrets:
+  study_metrics:
+    file: ${METRICS_TOKEN_FILE:?Provide the absolute path to the scrape credential}
+  incident_webhook:
+    file: ${INCIDENT_WEBHOOK_FILE:?Provide the path to a private HTTPS receiver URL}

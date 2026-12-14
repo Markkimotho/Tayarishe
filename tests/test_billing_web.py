@@ -109,3 +109,20 @@ def test_the_native_app_learns_its_client_id_from_the_public_status(monkeypatch)
         monkeypatch.setattr(s, name, value)
     assert client.get('/api/auth/status').json()['native'] == {
         'endpoint': 'https://auth.example.com', 'client_id': 'native-app', 'resource': 'https://api.example.com'}
+
+
+def test_store_receipt_uses_request_workspace_and_fails_closed(billing, monkeypatch):
+    seen = []
+
+    def check(self, account_id, txn):
+        seen.append((account_id, txn))
+        if txn == 'delayed':
+            raise billing_client.BillingUnavailable()
+        return 'completed'
+
+    monkeypatch.setattr(billing_client.BillingClient, 'store_receipt', check)
+    path = '/api/billing/store-receipt'
+    assert client.post(path, json={'transaction_id': 'abc', 'account_id': 'other'}).json() == {'status': 'completed'}
+    assert seen == [('local', 'abc')]
+    assert client.post(path, json={'transaction_id': 'delayed'}).status_code == 503
+    assert client.post(path, json={'transaction_id': ''}).status_code == 422

@@ -136,7 +136,7 @@ export function CreditOrbit({ size, active, reduced, colors }: IllustrationProps
   const mark = size * 0.34;
   const tokens = [
     { icon: { ios: 'star.fill', android: 'star' }, bg: colors.amber, label: '' },
-    { icon: null, bg: colors.coral, label: '500' },
+    { icon: null, bg: colors.coral, label: '+' },
     { icon: { ios: 'book.fill', android: 'menu_book' }, bg: colors.blue, label: '' },
   ] as const;
   const pass = (front: boolean) => tokens.map((t, k) => <Token key={`${front}-${k}`} angle={angle} phase={k / tokens.length} front={front} size={size}>

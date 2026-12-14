@@ -6,7 +6,7 @@ import re
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
-from app.generation import validated_batches
+from app.generation import GenerationFailed, validated_batches
 from app.safety import SafetyError, check_language
 from app.drawing_requirements import normalize_requirement
 
@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.language_models import BaseChatModel
 from app.llm import chat_model
 
+from app import evidence
 from app.config import get_settings
 from app.retriever import get_retriever
 from app.prompt_library import PromptProfile, render_prompt
@@ -23,12 +24,15 @@ logger = logging.getLogger(__name__)
 
 
 class Rubric(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
     reasoning: int = Field(ge=0, le=40)
     accuracy: int = Field(ge=0, le=40)
     clarity: int = Field(ge=0, le=20)
 
 
 class WrittenEvaluation(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    gradable: bool = Field(default=True, strict=True)
     score: int = Field(ge=0, le=100)
     feedback: str = Field(min_length=1)
     key_missed: list[str] = []
@@ -37,6 +41,7 @@ class WrittenEvaluation(BaseModel):
 
 
 class QuizItem(BaseModel):
+    quote: str | None = evidence.quote_field()
     model_config = ConfigDict(str_strip_whitespace=True)
     type: Literal['mcq', 'true_false', 'short_answer']
     question: str = Field(min_length=1)
@@ -57,8 +62,9 @@ class QuizItem(BaseModel):
             raise ValueError('Drawing tasks require a written-answer question')
         if self.type == 'mcq' and (set(self.options) != set('ABCD') or self.correct not in self.options):
             raise ValueError('MCQ needs four options and one matching answer')
-        if self.type == 'mcq' and any(not text for text in self.options.values()):
-            raise ValueError('Empty option')
+        if self.type == 'mcq' and (any(not text.strip() for text in self.options.values())
+                                   or len({' '.join(v.casefold().split()) for v in self.options.values()}) != 4):
+            raise ValueError('Options must be nonempty and distinct')
         if self.type in ('mcq', 'true_false') and not self.explanation:
             raise ValueError('An explanation is required')
         if self.type == 'true_false' and not isinstance(self.correct, bool):
@@ -126,6 +132,7 @@ def generate_questions(
     model: str | None = None,
     top_k: int = 8,
     profile: PromptProfile | None = None,
+    strict: bool = False, source: str | None = None,
 ) -> list[dict]:
     """Generate quiz questions from the knowledge base on a given topic.
 
@@ -133,15 +140,25 @@ def generate_questions(
     Returns a list of question dicts (at most n).
     Returns [] when the knowledge base has no relevant content.
     """
-    retriever = get_retriever(top_k=top_k)
+    retriever = get_retriever(top_k=top_k, source=source)
     docs = retriever.invoke(topic)
     if not docs:
         logger.warning('No relevant documents found for quiz generation')
         return []
 
+    selected = []
+    for doc in docs:
+        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
+            selected.append(doc)
+    if not selected:
+        return []
+    docs = selected
+    material = evidence.passages(docs)
     context = _build_context(docs)
     schema = QuizBatch.model_json_schema()
     schema['$defs']['QuizItem']['required'] += ['drawing_required', 'drawing_prompt']
+    if strict:
+        evidence.require_quote(schema['$defs']['QuizItem'])
     if question_type != 'mixed':
         item_schema = schema['$defs']['QuizItem']
         props = item_schema['properties']
@@ -161,6 +178,8 @@ def generate_questions(
     sources = {str(doc.metadata.get('source', 'unknown')) for doc in docs}
     schema['$defs']['QuizItem']['properties']['source']['enum'] = sorted(sources)
     def validate(item):
+        if strict:
+            item['citation'] = evidence.locate(item['quote'], material, item['source'])
         if item['source'] not in sources:
             raise ValueError('Unknown source')
         if question_type != 'mixed' and item['type'] != question_type:
@@ -178,6 +197,8 @@ def generate_questions(
     except SafetyError:
         raise
     except Exception as exc:
+        if strict:
+            raise GenerationFailed() from exc
         logger.warning('Quiz generation failed', extra={'error_type': type(exc).__name__})
         return []
 
@@ -191,6 +212,7 @@ def validate_answer(
     context_docs: list[Document] | None = None,
     profile: PromptProfile | None = None,
     evidence_context: str = '',
+    require_rubric: bool = False,
 ) -> dict:
     """Grade a student answer.
 
@@ -212,18 +234,30 @@ def validate_answer(
         }
 
     context = _build_context(context_docs[:3]) if context_docs else evidence_context
-    llm = _get_llm(model, temperature=0, response_format=WrittenEvaluation.model_json_schema())
+    schema = WrittenEvaluation.model_json_schema()
+    if require_rubric:
+        schema['required'].extend(['rubric', 'gradable'])
+        schema['properties']['rubric'] = {'$ref': '#/$defs/Rubric'}
+    llm = _get_llm(model, temperature=0, response_format=schema)
     prompt = render_prompt('grade_answer', profile=profile,
         question=question,
         reference=str(correct_answer)[:8000],
         student_answer=student_answer,
         context=context[:12000],
         evidence_mode='documents' if context else 'reference',
-        schema=WrittenEvaluation.model_json_schema(),
+        schema=schema,
     )
     try:
         response = llm.invoke([HumanMessage(content=prompt)])
-        result = WrittenEvaluation.model_validate(_extract_json(response.content)).model_dump()
+        evaluation = WrittenEvaluation.model_validate(_extract_json(response.content))
+        if not evaluation.gradable:
+            return dict(score=0, is_correct=False, abstained=True, key_missed=[], hint='',
+                        feedback='Could not grade answer: ambiguous task or conflicting reference.')
+        if require_rubric and 'gradable' not in evaluation.model_fields_set:
+            raise ValueError('No reliable assessment')
+        result = evaluation.model_dump(exclude={'gradable'})
+        if require_rubric and result['rubric'] is None:
+            raise ValueError('Incomplete grading dimensions')
         if result['rubric'] is not None:
             result['score'] = sum(result['rubric'].values())
         result['is_correct'] = result['score'] >= 70

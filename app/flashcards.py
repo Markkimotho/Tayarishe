@@ -13,12 +13,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
-from app.generation import validated_batches
+from app.generation import GenerationFailed, validated_batches
 
 from langchain_core.messages import HumanMessage
 from app.llm import chat_model
 
 from app import db
+from app import evidence
 from app.config import get_settings
 from app.workspace import workspace_id
 from app.prompt_library import PromptProfile, render_prompt
@@ -109,9 +110,9 @@ def get_deck(deck_id: str) -> dict | None:
     return None
 
 
-def create_deck(name: str, cards: list[dict] | None = None) -> dict:
+def create_deck(name: str, cards: list[dict] | None = None, *, deck_id: str | None = None) -> dict:
     deck = {
-        "id": _new_id(),
+        "id": deck_id or _new_id(),
         "name": name.strip() or "Untitled deck",
         "created_at": time.time(),
         "cards": [
@@ -119,6 +120,7 @@ def create_deck(name: str, cards: list[dict] | None = None) -> dict:
                 "id": _new_id(),
                 "front": c["front"],
                 "back": c["back"],
+                **({"citation": c["citation"]} if c.get("citation") else {}),
                 "created_at": time.time(),
             }
             for c in (cards or [])
@@ -126,11 +128,16 @@ def create_deck(name: str, cards: list[dict] | None = None) -> dict:
     }
     if db.enabled():
         with db.transaction() as conn:
-            conn.execute('INSERT INTO app.flashcard_decks (workspace, id, body) VALUES (%s, %s, %s::jsonb)',
+            conn.execute('INSERT INTO app.flashcard_decks (workspace, id, body) VALUES (%s, %s, %s::jsonb) '
+                         'ON CONFLICT (workspace, id) DO NOTHING',
                          (workspace_id.get(), deck["id"], json.dumps(deck)))
-        return deck
+            return conn.execute('SELECT body FROM app.flashcard_decks WHERE workspace=%s AND id=%s',
+                                (workspace_id.get(), deck["id"])).fetchone()['body']
     with _lock:
         decks = _load()
+        for existing in decks:
+            if existing['id'] == deck['id']:
+                return existing
         decks.append(deck)
         _save(decks)
     return deck
@@ -207,6 +214,7 @@ def delete_card(deck_id: str, card_id: str) -> bool:
 
 
 class RecallCard(BaseModel):
+    quote: str | None = evidence.quote_field()
     model_config = ConfigDict(str_strip_whitespace=True)
     front: str = Field(min_length=1)
     back: str = Field(min_length=1)
@@ -219,39 +227,58 @@ class CardBatch(BaseModel):
 
 def generate_cards(
     topic: str, n: int = 10, model: str | None = None, top_k: int = 8,
-    profile: 'PromptProfile | None' = None,
+    profile: 'PromptProfile | None' = None, strict: bool = False, source: str | None = None,
 ) -> list[dict]:
     """Generate flashcards from KB context. Returns [] if nothing usable."""
     settings = get_settings()
-    docs = get_retriever(top_k=top_k).invoke(topic)
+    docs = get_retriever(top_k=top_k, source=source).invoke(topic)
     if not docs:
         return []
-    context = "\n\n---\n\n".join(
-        f"[{d.metadata.get('source', 'doc')}] {d.page_content}" for d in docs
-    )
+    from app.quiz import _build_context
+    selected = []
+    for doc in docs:
+        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
+            selected.append(doc)
+    if not selected:
+        return []
+    material = evidence.passages(selected)
+    context = _build_context(selected)
+    schema = CardBatch.model_json_schema()
+    if strict:
+        evidence.require_quote(schema['$defs']['RecallCard'])
+
+    def validate(item):
+        if strict:
+            item['citation'] = evidence.locate(item['quote'], material)
+
     llm = chat_model(
         model=model or settings.ollama_model,
         temperature=0.3,
-        format=CardBatch.model_json_schema(),
+        format=schema,
     )
     def prompt(count, existing, repair, batch_schema, feedback):
         return render_prompt('flashcards', profile=profile, count=count, topic=topic, context=context,
             evidence_mode='documents', schema=batch_schema, repair=repair,
             existing_fronts=[card['front'] for card in existing], validation_feedback=feedback)
     try:
-        return validated_batches(llm, prompt, _extract_json, CardBatch, n, 'cards', 'front')
+        return validated_batches(llm, prompt, _extract_json, CardBatch, n, 'cards', 'front', validate, schema=schema)
     except Exception as exc:
         if isinstance(exc, SafetyError):
             raise
+        if strict:
+            raise GenerationFailed() from exc
         logger.warning('Flashcard generation failed', extra={'error_type': type(exc).__name__})
         return []
 
 
 def generate_deck(
     topic: str, n: int = 10, model: str | None = None, deck_name: str | None = None,
-    profile: 'PromptProfile | None' = None,
+    profile: 'PromptProfile | None' = None, source: str | None = None,
 ) -> dict:
     """Generate cards from the KB and persist them as a new deck."""
-    cards = generate_cards(topic, n=n, model=model, profile=profile)
+    from app.generation import NoEvidence
+    cards = generate_cards(topic, n=n, model=model, profile=profile, strict=True, source=source)
+    if not cards:
+        raise NoEvidence()
     name = (deck_name or topic).strip() or topic
     return create_deck(name=name, cards=cards)

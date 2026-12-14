@@ -18,8 +18,15 @@ jobs:
       - run: python -m scripts.quality_gate --live --model "$EVAL_MODEL" --report live-quality.json
         env:
           EVAL_MODEL: ${{ inputs.model }}
+      - name: Compare technical and science answers and require explicit abstention
+        run: python -m pytest -m eval evals/test_coach_eval.py --junitxml=grading.xml
+        env:
+          RELEASE_EVAL: '1'
+          COACH_EVAL_MODELS: ${{ inputs.model }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: live-model-quality
-          path: live-quality.json
+          path: |
+            live-quality.json
+            grading.xml

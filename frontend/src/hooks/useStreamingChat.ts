@@ -27,7 +27,11 @@ export function useStreamingChat(): StreamingChat {
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  const flushRef = useRef<(() => void) | null>(null);
+
   const cancel = useCallback(() => {
+    flushRef.current?.();
+    flushRef.current = null;
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
@@ -44,7 +48,7 @@ export function useStreamingChat(): StreamingChat {
   const send = useCallback(
     (text: string, opts: SendOptions) => {
       const trimmed = text.trim();
-      if (!trimmed || streaming) return;
+      if (!trimmed || streaming || abortRef.current) return;
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -70,10 +74,26 @@ export function useStreamingChat(): StreamingChat {
           return next;
         });
 
+      // At most one Markdown update per frame, even when SSE delivers a burst.
+      let pending = '';
+      let frame: number | undefined;
+      const flush = () => {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
+        const text = pending;
+        pending = '';
+        if (text && abortRef.current === controller) {
+          patchLast(m => ({ ...m, content: m.content + text }));
+        }
+      };
+      flushRef.current = flush;
       const onEvent = (ev: StreamEvent) => {
+        if (abortRef.current !== controller) return;
+        if (ev.type === 'done' || ev.type === 'error') flush();
         switch (ev.type) {
           case "token":
-            patchLast((m) => ({ ...m, content: m.content + ev.text }));
+            pending += ev.text;
+            frame ??= requestAnimationFrame(flush);
             break;
           case "sources":
             patchLast((m) => ({ ...m, sources: ev.sources }));
@@ -94,21 +114,32 @@ export function useStreamingChat(): StreamingChat {
           case "done":
             patchLast((m) => ({ ...m, streaming: false }));
             setStreaming(false);
+            flushRef.current = null;
             abortRef.current = null;
             break;
         }
       };
 
+      const finishInterrupted = () => {
+        if (abortRef.current !== controller) return;
+        onEvent({ type: 'error', message: 'Connection interrupted. Please try again.' });
+        onEvent({ type: 'done' });
+      };
       streamPost(opts.endpoint, opts.buildBody(trimmed), {
         onEvent,
         signal: controller.signal,
-      });
+      })?.then(finishInterrupted, finishInterrupted);
     },
     [streaming],
   );
 
   // Cancel any in-flight stream on unmount.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    flushRef.current?.();
+    flushRef.current = null;
+  }, []);
 
   return { messages, streaming, send, cancel, reset };
 }

@@ -133,6 +133,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /v1/accounts/{account_id}/store-receipt:
+    post:
+      summary: Store Receipt
+      operationId: store_receipt_v1_accounts__account_id__store_receipt_post
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Account Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreReceipt'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /v1/accounts/{account_id}/history:
     get:
       summary: Get History
@@ -920,6 +956,17 @@ components:
       additionalProperties: false
       type: object
       title: StarterIn
+    StoreReceipt:
+      properties:
+        transaction_id:
+          type: string
+          maxLength: 512
+          minLength: 1
+          title: Transaction Id
+      type: object
+      required:
+      - transaction_id
+      title: StoreReceipt
     TopupIn:
       properties:
         provider:

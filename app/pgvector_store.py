@@ -5,6 +5,7 @@ delete another's chunks. `hnsw.iterative_scan` keeps filtered searches returning
 when many other learners share the table.
 """
 import hashlib
+from contextlib import nullcontext
 import json
 from collections.abc import Iterable
 
@@ -39,9 +40,9 @@ class PgVectorStore(VectorStore):
         raise NotImplementedError('Use PgVectorStore(workspace, collection, embeddings)')
 
     # -- writes -----------------------------------------------------------------------
-    def upsert(self, ids: list[str], vectors: list[list[float]], metadatas: list[dict], documents: list[str]) -> None:
+    def upsert(self, ids: list[str], vectors: list[list[float]], metadatas: list[dict], documents: list[str], *, connection=None) -> None:
         literals = [_literal(v) for v in vectors]          # validate every vector before writing anything
-        with db.transaction() as conn:
+        with (nullcontext(connection) if connection is not None else db.transaction()) as conn:
             for chunk_id, literal, meta, text in zip(ids, literals, metadatas, documents):
                 conn.execute(
                     'INSERT INTO app.chunks (workspace, collection, id, source, page, content, metadata, embedding) '
@@ -88,8 +89,14 @@ class PgVectorStore(VectorStore):
         literal = _literal(self._embeddings.embed_query(query))
         with db.transaction() as conn:
             conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-            rows = conn.execute('SELECT content, metadata FROM app.chunks WHERE workspace = %s AND collection = %s '
-                                'ORDER BY embedding <=> %s::vector LIMIT %s', (self.workspace, self.collection, literal, k)).fetchall()
+            query_sql = 'SELECT content, metadata FROM app.chunks WHERE workspace = %s AND collection = %s '
+            params = [self.workspace, self.collection]
+            if kwargs.get('filter') is not None:
+                source = kwargs['filter']['source']
+                query_sql += 'AND source = %s '
+                params.append(source)
+            rows = conn.execute(query_sql + 'ORDER BY embedding <=> %s::vector LIMIT %s',
+                                (*params, literal, k)).fetchall()
         return [Document(page_content=r['content'], metadata=r['metadata']) for r in rows]
 
 

@@ -107,7 +107,7 @@
 .progressFill {
   height: 100%;
   background: var(--accent);
-  transition: width var(--dur-slow) var(--ease);
+  transition: transform var(--dur-slow) var(--ease);
 }
 .metaRow {
   display: flex;
@@ -339,4 +339,8 @@
   .progressFill {
     transition: none;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .feedback { animation: rise 170ms var(--ease); }
 }

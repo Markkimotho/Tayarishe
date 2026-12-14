@@ -22,7 +22,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Icon, Notice, PressableScale } from '@/components/ui';
+import { HelpLink } from '@/components/help-link';
+import { Button, Notice, PressableScale } from '@/components/ui';
 import { EASE_OUT } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent, type Palette } from '@/constants/theme';
 import { useSession } from '@/hooks/use-session';
@@ -34,7 +35,7 @@ export const SLIDES: { title: string; body: string; accent: Accent; Illustration
   { title: 'Study deeply', body: 'Ask anything about your own notes. Clear answers, with the sources they came from.', accent: 'blue', Illustration: NotesStack },
   { title: 'Prepare confidently', body: 'Flashcards that flip and quizzes that explain, made from what you are learning.', accent: 'amber', Illustration: FlipCard },
   { title: 'Practise like it’s real', body: 'Exam, interview and recap practice with a coach that scores you and shows what to do next.', accent: 'green', Illustration: Practice },
-  { title: 'Start free', body: 'Confirm your email and get 500 free credits. After that, top up only when you need to.', accent: 'coral', Illustration: CreditOrbit },
+  { title: 'Track your credits', body: 'Open Account to see your balance, any starter credits and available top-ups.', accent: 'coral', Illustration: CreditOrbit },
 ];
 const LAST = SLIDES.length - 1;
 const DOT_STEP = 24;
@@ -111,6 +112,7 @@ export function Welcome() {
       {page < LAST
         ? <Button label="Next" icon={{ ios: 'arrow.right', android: 'arrow_forward' }} onPress={() => goTo(page + 1)} />
         : <Button label="Get started" icon={{ ios: 'sparkles', android: 'auto_awesome' }} busy={busy} onPress={() => void start()} />}
+      <HelpLink />
       <Button label="I already have an account" variant="ghost" compact disabled={busy} onPress={() => void start()} />
     </Animated.View>
   </Animated.View>;

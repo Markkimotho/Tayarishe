@@ -31,7 +31,8 @@ def purge_workspace(workspace: str) -> dict[str, int]:
         raise ValueError('Refusing to purge this workspace')
     report: dict[str, int] = {}
     failed: list[str] = []
-    for name, deleter in list(_stores.items()):
+    # Fence outstanding publications before deleting any vectors.
+    for name, deleter in sorted(_stores.items(), key=lambda item: item[0] != 'jobs'):
         try:
             report[name] = deleter(workspace)
         except Exception:  # noqa: BLE001 - keep going; report which stores need a retry
@@ -82,7 +83,8 @@ def _coach(workspace: str) -> int:
     from app import db
     if db.enabled():
         with db.transaction() as conn:
-            return (conn.execute('DELETE FROM app.coach_sessions WHERE workspace = %s', (workspace,)).rowcount
+            return (conn.execute('DELETE FROM app.coach_starts WHERE workspace = %s', (workspace,)).rowcount
+                    + conn.execute('DELETE FROM app.coach_sessions WHERE workspace = %s', (workspace,)).rowcount
                     + conn.execute('DELETE FROM app.drawings WHERE workspace = %s', (workspace,)).rowcount)
     return _remove_tree(Path(get_base_settings().coach_db).parent / 'workspaces' / workspace)
 

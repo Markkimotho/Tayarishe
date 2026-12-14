@@ -76,6 +76,7 @@ from app.llm import ModelServiceUnavailable
 from app.metering import ActionLimitExceeded
 from app.metered import BillingMiddleware
 from app.workspace import workspace_id
+from app.generation import NoEvidence, GenerationFailed
 from app.safety import SafetyError
 from fastapi.responses import JSONResponse
 from app.extraction import extract as load_and_chunk_image, extract as load_and_chunk_pdf
@@ -297,6 +298,19 @@ def billing_checkout(req: CheckoutRequest):
     return {k: body[k] for k in ('transaction_id', 'client_token', 'environment')}
 
 
+class StoreReceipt(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=512)
+
+
+@app.post('/api/billing/store-receipt')
+def check_store_receipt(body: StoreReceipt):
+    from app.billing_client import BillingUnavailable
+    try:
+        return {'status': _require_billing().store_receipt(workspace_id.get(), body.transaction_id)}
+    except BillingUnavailable:
+        raise HTTPException(503, 'Payment confirmation is delayed. Keep your receipt and refresh before buying again.') from None
+
+
 @app.get('/api/billing/history')
 def billing_history(before_id: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=200)):
     """Purchases, refunds and study charges in plain words. Credit holds are internal and hidden."""
@@ -494,6 +508,8 @@ def kb_scrape(req: ScrapeRequest) -> IngestResponse:
 
 @app.delete("/api/kb", response_model=ClearResponse)
 def kb_clear() -> ClearResponse:
+    from app.purge import _jobs
+    _jobs(workspace_id.get())
     clear_vectorstore()
     metrics.KB_CHUNKS.set(0)
     return ClearResponse(cleared=True)
@@ -568,8 +584,8 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
     start = time.perf_counter()
     status = "success"
     try:
-        return generate_questions(
-            topic=req.topic.strip(),
+        questions = generate_questions(
+            strict=True, topic=req.topic.strip(), source=req.source,
             question_type=req.question_type,
             n=req.n,
             difficulty=req.difficulty,
@@ -578,6 +594,15 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
             top_k=get_settings().quiz_top_k,
             profile=profile_store.tailor(req.profile),
         )
+        if not questions:
+            raise NoEvidence()
+        return questions
+    except NoEvidence as exc:
+        status = 'no_evidence'
+        raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc
+    except GenerationFailed as exc:
+        status = 'error'
+        raise HTTPException(502, 'No usable items were generated. Retry with a narrower topic.') from exc
     except Exception:
         status = "error"
         raise
@@ -640,7 +665,13 @@ def flashcards_generate(req: GenerateDeckRequest) -> Deck:
     start = time.perf_counter()
     status = "success"
     try:
-        return Deck(**fc.generate_deck(req.topic, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+        return Deck(**fc.generate_deck(req.topic, source=req.source, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+    except NoEvidence as exc:
+        status = 'no_evidence'
+        raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc
+    except GenerationFailed as exc:
+        status = 'error'
+        raise HTTPException(502, 'No usable items were generated. Retry with a narrower topic.') from exc
     except Exception:
         status = "error"
         raise

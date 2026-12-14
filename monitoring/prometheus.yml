@@ -26,3 +26,11 @@ scrape_configs:
       - targets: ["billing:8100"]
         labels:
           service: billing
+
+  - job_name: study-readiness
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+      target: ["http://web:8000/health/ready"]
+    static_configs:
+      - targets: ["readiness-probe:9115"]

@@ -81,3 +81,36 @@ describe("useStreamingChat", () => {
     expect(streamPost).toHaveBeenCalledOnce();
   });
 });
+
+it('buffers a burst, flushes on Stop and ignores late events from the old request', () => {
+  const callbacks: ((e: StreamEvent) => void)[] = [];
+  streamPost.mockImplementation((_path, _body, { onEvent }) => { callbacks.push(onEvent); });
+  const { result } = renderHook(() => useStreamingChat());
+  const options = { endpoint: '/x', buildBody: (text: string) => ({ text }) };
+  act(() => result.current.send('one', options));
+  act(() => {
+    callbacks[0]({ type: 'token', text: 'partial' });
+    callbacks[0]({ type: 'token', text: ' answer' });
+    result.current.cancel();
+  });
+  expect(result.current.messages[1].content).toBe('partial answer');
+  act(() => result.current.send('two', options));
+  act(() => {
+    callbacks[0]({ type: 'token', text: 'stale' });
+    callbacks[0]({ type: 'done' });
+  });
+  expect(result.current.streaming).toBe(true);
+  act(() => {
+    callbacks[1]({ type: 'token', text: 'current' });
+    callbacks[1]({ type: 'done' });
+  });
+  expect(result.current.messages[3].content).toBe('current');
+});
+
+it('clears the thinking state when the stream ends without a completion frame', async () => {
+  streamPost.mockResolvedValueOnce(undefined);
+  const { result } = renderHook(() => useStreamingChat());
+  act(() => result.current.send('one', { endpoint: '/x', buildBody: () => ({}) }));
+  await waitFor(() => expect(result.current.streaming).toBe(false));
+  expect(result.current.messages[1].error).toBe(true);
+});

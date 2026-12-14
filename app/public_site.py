@@ -36,7 +36,7 @@ def base_url() -> str:
 def landing():
     base = base_url()
     title = 'Tayarishe — Study deeply. Prepare confidently.'
-    description = 'Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards and a coach. Pay only for what you use; 500 free credits to start.'
+    description = 'Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards and a coach. Study at your own pace.'
     image = get_settings().social_image
     image = image if image.startswith('https://') else base + '/' + image.lstrip('/')
     canonical = f'<link rel="canonical" href="{html.escape(base)}/">' if base else '<meta name="robots" content="noindex, nofollow">'
@@ -60,15 +60,15 @@ def landing():
 <nav aria-label="Main">
   <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Tayarishe</a>
   <div class="links"><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="https://markkimotho.github.io/Tayarishe/">Guide</a>
-  <a class="ghost" href="/prepare">Sign in</a><a class="cta" href="/prepare">Start free</a></div>
+  <a class="ghost" href="/prepare">Sign in</a><a class="cta" href="/prepare">Get started</a></div>
 </nav>
 <main>
 <section class="hero">
   <div class="hero-copy">
-    <p class="pill"><span aria-hidden="true">✦</span> 500 free credits to start</p>
+    <p class="pill"><span aria-hidden="true">✦</span> Study at your own pace</p>
     <h1>Study deeply.<br><span class="grad">Prepare confidently.</span></h1>
     <p class="lead">Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards that stick, and a coach that scores you.</p>
-    <div class="actions"><a class="cta big" href="/prepare">Start free <span aria-hidden="true">→</span></a><a class="ghost big" href="#how">See how it works</a></div>
+    <div class="actions"><a class="cta big" href="/prepare">Get started <span aria-hidden="true">→</span></a><a class="ghost big" href="#how">See how it works</a></div>
     <p class="fine">Pay only for what you use. Open models first; Claude, GPT and Grok when you want them.</p>
   </div>
   <div class="scene" aria-hidden="true">
@@ -124,9 +124,9 @@ def landing():
   <h2 id="pricing-title">Pay for what you use. Nothing more.</h2>
   <p class="sub">No subscription. Credits cover the AI and hosting, with a small margin to keep the lights on.</p>
   <div class="plans">
-    <div class="plan"><span class="big-n">500</span><h3>free credits</h3><p>When you confirm your email. Enough for dozens of quizzes on open models.</p></div>
-    <div class="plan featured"><span class="big-n">$5</span><h3>and up</h3><p>Top up 5,000 credits or more, only when you need them. One credit is a tenth of a cent.</p><a class="cta" href="/prepare">Start free</a></div>
-    <div class="plan"><span class="big-n">≈14</span><h3>credits a quiz</h3><p>Open models (Qwen, GLM) cost the least; premium models are there when you want them.</p></div>
+    <div class="plan"><h3>Starter credits</h3><p>Check Account for your available balance and starter allowance.</p></div>
+    <div class="plan featured"><h3>Top up</h3><p>Review available packs and prices before you buy.</p><a class="cta" href="/prepare">View account</a></div>
+    <div class="plan"><h3>Study costs</h3><p>Usage varies by model, material and activity. See your charges in Account.</p></div>
   </div>
   <p class="devices">On the web today. iPhone and Android apps are coming soon, with the same account and balance.</p>
 </section>
@@ -134,8 +134,43 @@ def landing():
 <section class="setup" id="setup"><div><h2>Prefer to run it yourself?</h2><p>Tayarishe is open source. Run it on your computer with your own Ollama models, free and unmetered.</p></div>
 <ol><li><a href="https://github.com/Markkimotho/Tayarishe">Clone the repository</a>.</li><li>Run <code>docker compose up --build</code>. The first run downloads the default models.</li><li>Open <code>localhost:8000/prepare</code> and choose a topic.</li></ol></section>
 </main>
-<footer><span class="brand"><span class="mark" aria-hidden="true"></span>Tayarishe</span><div><a href="https://markkimotho.github.io/Tayarishe/">Documentation</a><a href="https://github.com/Markkimotho/Tayarishe">GitHub</a></div></footer>
+<footer><span class="brand"><span class="mark" aria-hidden="true"></span>Tayarishe</span><div><a href="/help">Account help and privacy</a><a href="https://markkimotho.github.io/Tayarishe/">Documentation</a><a href="https://github.com/Markkimotho/Tayarishe">GitHub</a></div></footer>
 </body></html>""")
+
+
+@router.get('/help', response_class=HTMLResponse)
+def help_page():
+    settings = get_settings()
+    links = [(settings.privacy_url, 'Privacy policy'), (settings.terms_url, 'Terms of use'),
+             (settings.support_url, 'Contact support')]
+    resources = ' '.join(f'<p><a href="{html.escape(url, quote=True)}">{label}</a></p>'
+                         for url, label in links if url)
+    if settings.auth_mode == 'oidc':
+        detail = f"""<h2>Study data</h2>
+<p>Uploaded notes are extracted and indexed. Relevant text and your answers may be sent to the configured AI provider.
+Avoid uploading sensitive records. Original uploads are removed after successful processing.
+Failed uploads are kept for retries for {settings.job_retention_days} days before scheduled cleanup.</p>
+<h2>Delete an account</h2>
+<p>Open Account, choose Delete my account and confirm. This removes study data and sign-in access.
+Remaining credits are lost. Wait for pending purchases to settle first.</p>
+<p>If deletion is interrupted, access to study tools may pause. Reopen Account and retry deletion.
+If you cannot sign in, use the support link below to request help.</p>
+<p>The service retains a hashed account marker and deletion stage to block old sessions.
+Billing records, including transactions and refunds, remain in the ledger. Check the privacy policy for retention details.
+Copies downloaded outside the app remain under your control.</p>
+<p>Never send passwords, sign-in codes or private notes.</p>
+<h2>Missing credits</h2>
+<p>Check your receipt and refresh your credit history before buying again. If a purchase is missing,
+give support the store order ID and date. Keep payment details private.</p>"""
+    else:
+        detail = '<p>This is a self-hosted installation. Contact the operator for help with access, storage and deletion.</p>'
+    if not resources:
+        resources = '<p>Policy and support links have not been configured by this operator.</p>'
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Tayarishe account help</title>
+<link rel="stylesheet" href="/landing.css"></head><body><main class="setup">
+<div><a href="/">Tayarishe</a><h1>Account help</h1>{detail}<h2>Policies and support</h2>
+{resources}</div></main></body></html>"""
 
 
 @router.get('/robots.txt')

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-
-jest.mock('@/utils/api', () => ({ postJson: jest.fn() }));
 import { postJson } from '@/utils/api';
 import { Quiz } from './quiz';
+
+jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text testID="formatted">{text}</Text>; }; });
+jest.mock('@/utils/api', () => ({ postJson: jest.fn() }));
 
 test('make a quiz, answer it, see the score', async () => {
   (postJson as jest.Mock).mockResolvedValue([
@@ -21,7 +22,7 @@ test('make a quiz, answer it, see the score', async () => {
 });
 
 test('right and wrong answers each get their own haptic, and a good score celebrates', async () => {
-  const Haptics = require('expo-haptics');
+  const Haptics = jest.requireMock('expo-haptics');
   jest.clearAllMocks();
   (postJson as jest.Mock).mockResolvedValue([
     { question: 'Unit of force?', options: { A: 'Newton', B: 'Joule' }, correct: 'A' },
@@ -41,4 +42,19 @@ test('right and wrong answers each get their own haptic, and a good score celebr
   expect(screen.getByText('You scored 2 of 3.')).toBeTruthy();
   expect(Haptics.notificationAsync).toHaveBeenLastCalledWith('success');
   expect(Haptics.notificationAsync).toHaveBeenCalledTimes(3);      // one per answer; the celebration stays silent
+});
+
+test('a formatted question cannot disclose its explanation before answering', async () => {
+  (postJson as jest.Mock).mockResolvedValue([
+    { question: 'Find $x$ when $2x=4$', options: { A: '2', B: '3' }, correct: 'A', explanation: 'Divide both sides by $2$.' },
+  ]);
+  await render(<Quiz />);
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Algebra');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'View formatted question 1' }));
+  expect(screen.getByTestId('formatted').props.children).toContain('2x=4');
+  expect(screen.getByTestId('formatted').props.children).not.toContain('Divide');
+  await fireEvent.press(screen.getByRole('button', { name: 'Back to practice' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'A. 2' }));
+  expect(screen.getByRole('button', { name: 'View formatted explanation 1' })).toBeTruthy();
 });

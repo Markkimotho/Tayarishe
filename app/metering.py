@@ -35,6 +35,7 @@ class Meter:
     request_id: str
     on_add: Callable[[UsageRecord], None] | None = None
     records: list[UsageRecord] = field(default_factory=list)
+    billable: bool = True
 
     def add(self, usage: UsageRecord) -> None:
         # Keep the record first: the call that crosses a limit must still be charged.

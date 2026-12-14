@@ -54,3 +54,34 @@ def test_upload_returns_job_without_extraction():
     assert result.status_code == 202
     assert result.json()['jobs'][0]['state'] == 'pending'
     extract.assert_not_called()
+
+
+def test_bad_file_rejects_whole_batch_and_cleans_staging():
+    from app.config import get_base_settings
+    from pathlib import Path
+    valid = ('files', ('notes.pdf', b'%PDF-1.4', 'application/pdf'))
+    bad = ('files', ('bad.png', b'bad', 'image/png'))
+    assert client.post('/api/kb/jobs/upload', files=[valid, bad]).status_code == 415
+    assert not client.get('/api/kb/jobs').json()['jobs']
+    assert not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))
+    assert client.post('/api/kb/jobs/upload', files=[valid]).status_code == 202
+    with patch('app.api.clear_vectorstore'):
+        assert client.delete('/api/kb').status_code == 200
+    assert not run_once()
+    assert not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))
+
+
+def test_mixed_scans_reconcile_by_file_without_exposing_staging_paths():
+    files = [('files', (name, b'%PDF-1.4', 'application/pdf')) for name in ('notes.pdf', 'scan.pdf')]
+    admitted = client.post('/api/kb/jobs/upload', files=files).json()['jobs']
+    assert [item['source'] for item in admitted] == ['notes.pdf', 'scan.pdf']
+    docs = [Document(page_content='A fact')]
+    with patch('app.extraction.extract', side_effect=[docs, []]), patch('app.vectorstore.ingest_documents', return_value=0):
+        assert run_once() and run_once()
+    jobs = {j['source']: j for j in client.get('/api/kb/jobs').json()['jobs']}
+    assert jobs['notes.pdf']['result']['chunks_added'] == 0
+    assert jobs['scan.pdf']['state'] == 'failed'
+    assert 'readable' in jobs['scan.pdf']['error']
+    assert 'path' not in json.dumps(jobs) and 'payload' not in json.dumps(jobs)
+    assert client.post(f"/api/kb/jobs/{jobs['scan.pdf']['id']}/retry").json()['source'] == 'scan.pdf'
+    assert get_job(admitted[0]['id'])['state'] == 'completed'

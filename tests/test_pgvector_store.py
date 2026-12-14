@@ -183,3 +183,65 @@ def test_readiness_counts_through_postgres():
         assert vectorstore.count_chunks() == 0
     finally:
         workspace_id.reset(token)
+
+
+def test_upload_pdf_to_top_one_retrieval_for_all_seven_topics(monkeypatch):
+    """Exercise the actual upload, worker, parser, pgvector index and rank filter."""
+    import fitz
+    from fastapi.testclient import TestClient
+    from app.api import app
+    from app import jobs
+    from app.retriever import get_retriever
+
+    monkeypatch.setenv('OPENBLAS_NUM_THREADS', '1')
+    pages = {
+        'AI': 'AI uses heuristics for search and planning under uncertainty.',
+        'ML': 'ML trains predictive models on labelled examples and tests on held-out data.',
+        'C++': 'C++ manages resources using constructors, destructors and RAII.',
+        'C#': 'C# uses the .NET runtime and supports asynchronous tasks.',
+        'Go': 'Go uses channels to communicate between concurrent goroutines.',
+        'O(n)': 'O(n) describes an algorithm which visits every input element exactly once.',
+        'SQL': 'SQL joins two relational tables on matching column values.',
+    }
+    with fitz.open() as pdf:
+        for sentence in [*pages.values(), 'We go to the store and buy 100 ml of milk.']:
+            pdf.new_page().insert_textbox((48, 48, 520, 720), (sentence + ' ') * 5)
+        raw = pdf.tobytes()
+    response = TestClient(app).post('/api/kb/jobs/upload', files={'files': ('tech.pdf', raw, 'application/pdf')})
+    assert response.status_code == 202
+    assert jobs.run_once()
+    assert jobs.get_job(response.json()['jobs'][0]['id'])['state'] == 'completed'
+    search = get_retriever(top_k=1)
+    for page, (query, sentence) in enumerate(pages.items()):
+        hits = search.invoke(query)
+        assert len(hits) == 1 and hits[0].metadata['page'] == page, query
+        assert hits[0].metadata['source'] == 'tech.pdf' and sentence in hits[0].page_content
+        print(f'{query} -> tech.pdf page {page + 1}')
+    assert not search.invoke('thermodynamics')
+
+
+def test_selected_source_filters_before_candidate_limit_and_respects_owner():
+    from app.retriever import get_retriever
+    token = as_user('u-owner')
+    try:
+        store = vectorstore.get_vectorstore()
+        store.add_documents([doc('SQL ' * 8 + f'table {i}', source='crowded.pdf', id=str(i)) for i in range(90)])
+        store.add_documents([doc('Structured Query Language joins relational tables.', source='chosen.pdf')])
+        for query in ['SQL', 'relational']:
+            found = get_retriever(1, source='chosen.pdf').invoke(query)
+            assert [d.metadata['source'] for d in found] == ['chosen.pdf']
+        assert not get_retriever(1, source='nonexistent.pdf').invoke('SQL')
+        other = as_user('u-other')
+        try:
+            assert not get_retriever(1, source='chosen.pdf').invoke('SQL')
+        finally:
+            workspace_id.reset(other)
+    finally:
+        workspace_id.reset(token)
+
+
+def test_configured_benchmark_contract_with_deterministic_vectors():
+    from scripts.technical_retrieval import benchmark
+    report = benchmark()
+    assert report['first'] == report['recalled_at_3'] == report['positives'] == 7
+    assert report['false_matches'] == 0 and report['abstentions'] == report['negatives'] == 3

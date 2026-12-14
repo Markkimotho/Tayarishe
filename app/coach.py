@@ -1,4 +1,5 @@
 """Persistent local preparation sessions; answers and timers are server-owned."""
+import hashlib
 import json
 import sqlite3
 import time
@@ -13,8 +14,10 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field, model_validator
 
 from app import db as pgdb
+from app import evidence
 from app.config import get_settings
 from app.session_stores import PgSessions, SqliteSessions, open_postgres, open_sqlite, sqlite_sessions
+from app.metering import current_meter
 from app.model_catalog import require_model
 from app.quiz import _build_context, _extract_json, _get_llm, validate_answer
 from app.retriever import get_retriever
@@ -27,9 +30,13 @@ router = APIRouter(prefix='/api/coach', tags=['Preparation coach'])
 
 
 class Start(BaseModel):
+    start_key: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_-]{16,80}$')
+    source: str | None = Field(default=None, min_length=1, max_length=512)
     profile: PromptProfile = Field(default_factory=PromptProfile)
     learner: str = Field(min_length=1, max_length=100)
     topic: str = Field(min_length=1, max_length=500)
+    evidence: Literal['auto', 'notes', 'general'] = 'auto'
+    supports_drawing: bool = True
     mode: Literal['recap', 'exam', 'interview', 'review'] = 'recap'
     difficulty: Literal['easy', 'medium', 'hard', 'mixed'] = 'medium'
     n: int = Field(default=5, ge=2, le=20)
@@ -39,6 +46,7 @@ class Start(BaseModel):
 
 
 class Question(BaseModel):
+    quote: str | None = evidence.quote_field()
     type: Literal['mcq', 'true_false', 'short_answer', 'free_response']
     question: str = Field(min_length=1)
     drawing_required: bool = False
@@ -55,12 +63,21 @@ class Question(BaseModel):
             raise ValueError('Drawing tasks require a written-answer question')
         if self.type == 'mcq' and (set(self.options) != set('ABCD') or self.answer not in self.options):
             raise ValueError('MCQ requires four options and a matching answer')
+        if not all(x.strip() for x in (self.question, self.topic, self.answer)):
+            raise ValueError('Question, topic and answer cannot be blank')
+        if self.type in ('mcq', 'true_false') and not self.explanation.strip():
+            raise ValueError('Explain the expected answer')
+        if self.type == 'mcq':
+            choices = {' '.join(v.casefold().split()) for v in self.options.values()}
+            if len(choices) != 4 or '' in choices:
+                raise ValueError('Use four distinct nonempty options')
         if self.type == 'true_false' and self.answer.lower() not in ('true', 'false'):
             raise ValueError('True/false reference must be True or False')
         return self
 
 
 class Answer(BaseModel):
+    revision: int = Field(default=0, ge=0)
     learner: str = Field(min_length=1, max_length=100)
     answer: str = Field(max_length=20000)
     confidence: int = Field(default=3, ge=1, le=5)
@@ -75,7 +92,11 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
     """Keep each response within the configured output budget, never accept partial JSON."""
     questions = []
     schema = QuestionBatch.model_json_schema()
-    schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt']
+    schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt', 'explanation']
+    if req.evidence == 'notes':
+        evidence.require_quote(schema['$defs']['Question'])
+    if not req.supports_drawing:
+        schema['$defs']['Question']['properties']['drawing_required'] = {'type': 'boolean', 'const': False}
     required_type = 'free_response' if req.mode == 'interview' else req.question_type
     if required_type != 'mixed':
         properties = schema['$defs']['Question']['properties']
@@ -93,6 +114,7 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
         for attempt in range(2):
             try:
                 prompt = render_prompt('coach_questions', profile=req.profile, topic=focus,
+                    response_capabilities='text and diagrams' if req.supports_drawing else 'text only, no drawing tasks',
                     mode=req.mode, difficulty=req.difficulty, question_type=required_type,
                     count=count, context=context, schema=batch_schema, repair=bool(attempt),
                     validation_feedback=feedback,
@@ -109,6 +131,8 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
                     raise ValueError('Wrong question count')
                 existing = {q['question'].strip().casefold() for q in questions}
                 for q in batch.questions:
+                    if q.drawing_required and not req.supports_drawing:
+                        raise ValueError('Use a text-only task. This learner cannot submit a drawing.')
                     if q.question.strip().casefold() in existing:
                         raise ValueError('Repeated question')
                     existing.add(q.question.strip().casefold())
@@ -149,74 +173,201 @@ def save(db, session: dict):
 
 def summary(session: dict) -> dict:
     topics = {}
-    for answer in session['answers']:
-        entry = topics.setdefault(answer['topic'], {'attempts': 0, 'score': 0, 'missed': []})
+    for i, question in enumerate(session['questions']):
+        entry = topics.setdefault(question.get('topic', session['topic']), {'attempts': 0, 'unanswered': 0,
+                                  'score': 0, 'missed': [], 'overconfident': 0})
+        if i >= len(session['answers']):
+            entry['unanswered'] += 1
+            continue
+        answer = session['answers'][i]
         entry['attempts'] += 1
         entry['score'] += answer['result']['score']
+        entry['overconfident'] += int(answer.get('confidence', 3) >= 4 and answer['result']['score'] < 70)
         entry['missed'].extend(answer['result'].get('key_missed', []))
-    breakdown = [dict(topic=topic, attempts=e['attempts'],
-                      score=round(e['score'] / e['attempts']),
+    breakdown = [dict(topic=topic, attempts=e['attempts'], unanswered=e['unanswered'],
+                      overconfident=e['overconfident'], score=round(e['score'] / (e['attempts'] + e['unanswered'])),
                       missed=list(dict.fromkeys(e['missed']))) for topic, e in topics.items()]
-    weak = sorted([e for e in breakdown if e['score'] < 70], key=lambda e: e['score'])
-    return dict(score=round(sum(a['result']['score'] for a in session['answers']) /
+    weak = sorted([e for e in breakdown if e['attempts'] and topics[e['topic']]['score'] / e['attempts'] < 70], key=lambda e: e['score'])
+    unanswered = len(session['questions']) - len(session['answers'])
+    actions = []
+    for entry in weak:
+        concepts = ', '.join(entry['missed'][:3]) or entry['topic']
+        if entry['overconfident']:
+            actions.append(f"Recheck {concepts}. You were confident in a missed answer. Explain the correction without notes.")
+        else:
+            actions.append(f"Review {concepts}, then practise {entry['topic']} again.")
+    if session.get('mode') == 'interview' and session['answers']:
+        # Give a concrete practice target even when the mean hides an individual gap.
+        minimum = min(session['answers'], key=lambda a: a['result']['score'])
+        if minimum['result']['score'] < 85 and minimum['result'].get('hint'):
+            actions.insert(0, f"Try again on {minimum['topic']}. {minimum['result']['hint']}")
+    if unanswered:
+        actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
+    elif not actions and len(session['answers']) >= 3 and all(a['result']['score'] >= 80 for a in session['answers']):
+        actions.append('Revisit this topic at a higher difficulty.')
+    elif not actions:
+        actions.append('Check your reasoning on a new set before increasing difficulty.')
+    rubrics = [a['result']['rubric'] for a in session['answers'] if a['result'].get('rubric')]
+    dimensions = {k: round(sum(r[k] for r in rubrics) / len(rubrics), 1)
+                  for k in ('reasoning', 'accuracy', 'clarity')} if rubrics else None
+    return dict(missed=sum(a['result']['score'] < 70 for a in session['answers']),
+                timed_out=unanswered if session.get('deadline') and not session.get('finished') else 0,
+                dimensions=dimensions, graded_written=len(rubrics), attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
-                next_actions=[f"Review {e['topic']}, explain the missed concepts, then practise again."
-                              for e in weak] or ['Revisit this topic at a higher difficulty.'])
+                skipped=[dict(question=q['question'], reference=q.get('options', {}).get(q['answer'], q['answer']),
+                              explanation=q.get('explanation'), citation=q.get('citation'))
+                         for q in session['questions'][len(session['answers']):]],
+                next_actions=actions)
+
+
+def _done(session: dict, now: float) -> bool:
+    return bool(session.get('finished') or len(session['answers']) >= len(session['questions'])
+                or (not session.get('grading') and session['deadline'] and now >= session['deadline']))
 
 
 def public(session: dict) -> dict:
     index = len(session['answers'])
-    done = index >= len(session['questions']) or bool(
-        session['deadline'] and time.time() >= session['deadline'])
+    now = time.time()
+    claim = session.get('grading')
+    done = _done(session, now)
+    retry = None
+    if claim and now >= claim['until']:
+        retry = dict(answer=claim['answer'], confidence=claim['confidence'])
     question = None
     if not done:
         question = {k: v for k, v in session['questions'][index].items()
-                    if k not in ('answer', 'explanation')}
-    return dict(id=session['id'], topic=session['topic'], mode=session['mode'],
-                model=session['model'], index=index, total=len(session['questions']),
-                deadline=session['deadline'], question=question, done=done,
+                    if k not in ('answer', 'explanation', 'quote', 'citation')}
+    return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
+                model=session['model'], index=index, revision=session.get('revision', 0), server_time=now,
+                pending=bool(claim and not retry), retry_grade=retry,
+                base_answered=sum(not q.get('probe') for q in session['questions'][:index]),
+                planned=session.get('planned', len(session['questions'])), probes=session.get('probes', 0), total=len(session['questions']),
+                deadline=session['deadline'], question=question, done=done, notice=session.get('notice'),
                 grounding=session['grounding'], sources=session['sources'],
-                answers=session['answers'], summary=summary(session) if done else None)
+                answers=session['answers'] if done or session['mode'] != 'exam' else [], summary=summary(session) if done else None)
 
 
-def weak_topics(db, learner: str) -> list[str]:
+def _recent(db, learner):
+    # An expiry read must serialize with a timely claim still being committed.
+    # Lock only potential expiries, in a consistent order across readers.
+    now = time.time()
+    sessions = db.recent(learner, 100)
+    for item in sorted(sessions, key=lambda s: s['id']):
+        if (item.get('deadline') and now >= item['deadline'] and not item.get('finished')
+                and not item.get('grading') and len(item['answers']) < len(item['questions'])):
+            item.update(load(db, item['id'], learner, for_update=True))
+    return sessions, now
+
+
+def weak_topics(db, learner: str, topic: str = "") -> list[str]:
+    return _weak_topics(*_recent(db, learner), topic)
+
+
+def _weak_topics(sessions, now, topic=""):
     totals = {}
-    for session in db.all_for(learner):
-        for a in session['answers']:
-            scores = totals.setdefault(a['topic'], [])
-            scores.append(a['result']['score'])
-    return sorted((t for t, scores in totals.items() if sum(scores) / len(scores) < 70),
+    # Both stores return recently updated sessions first, including older
+    # records without a timestamp or a topic on each generated question.
+    for session in sessions:
+        if session['mode'] == 'exam' and not _done(session, now):
+            continue
+        if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
+            continue
+        if session['mode'] == 'exam':
+            for question in session['questions'][len(session['answers']):]:
+                scores = totals.setdefault(question.get('topic', session['topic']), [])
+                if len(scores) < 5:
+                    scores.append(0)
+        for answer in reversed(session['answers']):
+            scores = totals.setdefault(answer['topic'], [])
+            if len(scores) < 5:
+                scores.append(answer['result']['score'])
+    return sorted((t for t, scores in totals.items() if scores and sum(scores) / len(scores) < 70),
                   key=lambda t: sum(totals[t]) / len(totals[t]))[:5]
 
 
 @router.get('/history')
 def history(learner: str):
     with connect() as db:
-        sessions = db.recent(learner, 30)
+        sessions, now = _recent(db, learner)
         return dict(sessions=[dict(id=s['id'], topic=s['topic'], mode=s['mode'],
-                                   completed=public(s)['done']) for s in sessions],
-                    weak_topics=weak_topics(db, learner))
+                                   completed=_done(s, now)) for s in sessions[:30]],
+                    weak_topics=_weak_topics(sessions, now))
 
 
 @router.post('/sessions')
 def start(req: Start):
+    if not req.start_key:
+        session = _generate(req)
+        with connect() as db:
+            save(db, session)
+        return public(session)
+
+    # One durable identity per learner and request. No lock is held during inference.
+    key = hashlib.sha256(json.dumps([req.learner, req.start_key]).encode()).hexdigest()
+    fingerprint = hashlib.sha256(json.dumps(req.model_dump(mode='json'), sort_keys=True).encode()).hexdigest()
+    token = uuid.uuid4().hex
+    meter = current_meter()
+    if meter:
+        meter.billable = False
+    with connect() as db:
+        if not db.reserve_start(key, token, time.time(), START_LEASE_SECONDS):
+            raise HTTPException(409, 'Still preparing this session. Check recent sessions or retry shortly.')
+        previous = db.get(key, req.learner, for_update=True)
+        if previous:
+            if previous.get('start_fingerprint') != fingerprint:
+                raise HTTPException(409, 'These settings differ from the original request.')
+            db.release_start(key, token)
+            return public(previous)
+    try:
+        session = _generate(req)
+        session.update(id=key, start_fingerprint=fingerprint)
+        with connect() as db:
+            if not db.release_start(key, token):
+                raise HTTPException(409, 'This request was superseded. Check recent sessions.')
+            save(db, session)
+    except Exception:
+        with connect() as db:
+            db.release_start(key, token)
+        raise
+    if meter:
+        meter.billable = True
+    return public(session)
+
+
+START_LEASE_SECONDS = 600
+
+
+def _generate(req: Start):
     from app import profile as profile_store
     req = req.model_copy(update={'profile': profile_store.tailor(req.profile)})   # pitched to the learner's profile
+    if req.source is not None and req.evidence != 'notes':
+        raise HTTPException(422, 'Use notes-only practice with a selected source.')
     model = require_model(req.model)
     with connect() as db:
-        weak = weak_topics(db, req.learner) if req.mode == 'review' else []
+        weak = weak_topics(db, req.learner, req.topic) if req.mode == 'review' else []
     focus = ', '.join(weak) if weak else req.topic.strip()
     try:
-        docs = get_retriever(top_k=8).invoke(focus)
-    except Exception:
-        docs = []
-    context = _build_context(docs)[:12000]
+        candidates = [] if req.evidence == 'general' else get_retriever(top_k=8, source=req.source).invoke(focus)
+    except SafetyError:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, 'Notes are unavailable. Retry or explicitly choose general practice.') from exc
+    docs = []
+    for doc in candidates:
+        if doc.page_content.strip() and len(_build_context(docs + [doc])) <= 12000:
+            docs.append(doc)
+    if req.evidence == 'notes' and not docs:
+        raise HTTPException(422, 'No matching indexed notes. Check upload status or choose a more specific topic.')
+    material = evidence.passages(docs) if req.evidence == 'notes' else []
+    context = _build_context(docs)
     grounding = 'documents' if docs else 'model-general knowledge'
     try:
         questions = generate_questions(req, model, context, focus)
         if len(questions) != req.n:
             raise ValueError(f'Expected {req.n} questions; received {len(questions)}')
         for q in questions:
+            if material:
+                q['citation'] = evidence.locate(q.get('quote'), material)
             if q['type'] == 'mcq' and (set(q['options']) != set('ABCD') or q['answer'] not in q['options']):
                 raise ValueError('Invalid MCQ options')
             if q['type'] == 'true_false' and q['answer'].lower() not in ('true', 'false'):
@@ -232,78 +383,237 @@ def start(req: Start):
         if isinstance(exc, SafetyError):
             raise
         raise HTTPException(502, 'The model could not finish a valid question set. Try fewer questions or choose another installed model. Your topic and settings have been kept.') from exc
+    if req.mode == 'exam':
+        for item in questions:
+            item['key'] = uuid.uuid4().hex
     now = time.time()
-    session = dict(id=uuid.uuid4().hex, learner=req.learner, topic=focus, mode=req.mode,
+    session = dict(planned=req.n, id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
+                   supports_drawing=req.supports_drawing,
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
                    deadline=now + req.minutes * 60 if req.mode == 'exam' and req.minutes else 0,
-                   context=context, grounding=grounding, sources=[dict(source=d.metadata.get('source', 'unknown'),
+                   context=context, material=material, grounding=grounding, sources=[dict(source=d.metadata.get('source', 'unknown'),
                    page=d.metadata.get('page', '?')) for d in docs], followed_up=False)
-    with connect() as db:
-        save(db, session)
-    return public(session)
+    return session
 
 
 @router.get('/sessions/{session_id}')
 def get_session(session_id: str, learner: str):
     with connect() as db:
-        return public(load(db, session_id, learner))
+        return public(load(db, session_id, learner, for_update=True))
+
+
+# A crashed worker may be replaced, but only for the original timed submission.
+GRADE_LEASE_SECONDS = 240
+
+
+def _claim(session: dict, req: Answer) -> dict:
+    now = time.time()
+    index = len(session['answers'])
+    previous = session.get('grading')
+    if (session.get('finished') or index >= len(session['questions']) or req.index != index
+            or req.revision != session.get('revision', 0)):
+        raise HTTPException(409, 'Question changed. Refresh the session.')
+    if previous:
+        if now < previous['until']:
+            raise HTTPException(409, 'Grading in progress. Refresh the session.')
+        if session['deadline'] and (req.answer, req.confidence) != (previous['answer'], previous['confidence']):
+            raise HTTPException(409, 'Only the saved submission can be retried.')
+    elif session['deadline'] and now >= session['deadline']:
+        raise HTTPException(409, 'Session has finished. Open the results.')
+    q = session['questions'][index]
+    if not req.answer.strip():
+        raise HTTPException(422, 'Enter an answer before submitting.')
+    if q['type'] == 'mcq' and req.answer.strip().upper() not in q['options']:
+        raise HTTPException(422, 'Select one of the available choices.')
+    if q['type'] == 'true_false' and req.answer.strip().lower() not in ('true', 'false'):
+        raise HTTPException(422, 'Select True or False.')
+    return dict(token=uuid.uuid4().hex, until=now + GRADE_LEASE_SECONDS,
+                submitted=previous['submitted'] if previous else now,
+                answer=req.answer, confidence=req.confidence)
 
 
 @router.post('/sessions/{session_id}/answers')
 def answer(session_id: str, req: Answer):
-    # Read before inference; acquire the write lock only when committing the answer.
     with connect() as db:
-        session = load(db, session_id, req.learner)
-    if public(session)['done']:
-        raise HTTPException(409, 'Session has finished. Open the results.')
-    index = len(session['answers'])
-    if req.index != index:
-        raise HTTPException(409, 'Question already submitted; refresh the session.')
+        session = load(db, session_id, req.learner, for_update=True)
+        claim = session['grading'] = _claim(session, req)
+        save(db, session)
+
+    # The learner pays only for the winning, durably committed grade.
+    meter = current_meter()
+    if meter:
+        meter.billable = False
+    try:
+        _grade(session, req, claim['submitted'])
+    except Exception:
+        with connect() as db:
+            current = db.get(session_id, req.learner, for_update=True)
+            if current and current.get('grading') == claim:
+                if current['deadline']:
+                    current['grading']['until'] = 0
+                else:
+                    current.pop('grading')
+                save(db, current)
+        raise
+
+    with connect() as db:
+        latest = load(db, session_id, req.learner, for_update=True)
+        if (latest.get('grading') != claim or latest.get('finished')
+                or len(latest['answers']) != req.index or latest.get('revision', 0) != req.revision):
+            raise HTTPException(409, 'Grading attempt superseded. Refresh this session.')
+        session.pop('grading')
+        session['last_answer'] = time.time()
+        if session['deadline']:
+            session['deadline'] += max(0, session['last_answer'] - claim['submitted'])
+        save(db, session)
+    if meter:
+        meter.billable = True
+    return public(session)
+
+
+def _probe_focus(result: dict, confidence: int) -> str:
+    """Choose a teaching move using the rubric, without changing the grade."""
+    if result['score'] < 70 and confidence >= 4:
+        return 'Ask for a counterexample that tests the most confident unsupported claim.'
+    if result.get('key_missed'):
+        return 'Ask for a worked example of the first missed concept.'
+    marks = result.get('rubric')
+    if not marks:
+        return 'Ask which assumption would change the conclusion.'
+    caps = {'reasoning': 40, 'accuracy': 40, 'clarity': 20}
+    weakest = min(caps, key=lambda key: marks[key] / caps[key])
+    if marks[weakest] >= 0.85 * caps[weakest]:
+        return 'Change one constraint and ask whether the tradeoff still holds.'
+    return {
+        'reasoning': 'Ask for the causal steps connecting the stated assumption to the conclusion.',
+        'accuracy': 'Ask for a small numerical example or execution trace to check the disputed claim.',
+        'clarity': 'Ask for a precise prediction with an explicit assumption and observable outcome.',
+    }[weakest]
+
+
+def _grade(session: dict, req: Answer, submitted_at: float):
+    index = req.index
     q = session['questions'][index]
-    submitted_at = time.time()
     require_model(session['model'])
     profile = PromptProfile.model_validate(session.get('profile', {}))
     result = validate_answer(q['question'], q['answer'], req.answer, q['type'], session['model'],
-                             profile=profile, evidence_context=session.get('context', ''))
+                             profile=profile, evidence_context=session.get('context', ''),
+                             require_rubric=session['mode'] in ('exam', 'interview'))
+    if q['type'] in ('mcq', 'true_false') and result.get('score', 0) < 70:
+        result['key_missed'] = [q['topic']]
+        if q.get('explanation') and not result['feedback'].startswith('Could not grade answer:'):
+            result['feedback'] += ' ' + q['explanation']
     if result['feedback'].startswith('Could not grade answer:'):
-        raise HTTPException(502, 'Grading failed; your answer has not been recorded. Retry.')
+        raise HTTPException(502, 'Grading unavailable. No score recorded. Retry your answer.')
     result['score'] = max(0, min(100, int(result['score'])))
     result['hint'] = result.get('hint') or f"Compare your reasoning with: {q['explanation'] or q['answer']}"
     session['answers'].append(dict(question=q['question'], topic=q['topic'],
         answer=req.answer, confidence=req.confidence, seconds=round(submitted_at - session['last_answer']),
         question_type=q['type'], grounding=session['grounding'],
-        result=result, reference=q['answer'], explanation=q['explanation']))
-    if session['mode'] == 'interview' and not session['followed_up']:
-        prompt = render_prompt('interview_followup', profile=profile, question=q['question'],
-            student_answer=req.answer, feedback=result['feedback'], context=session.get('context', ''),
-            evidence_mode='documents' if session.get('context') else 'general', schema=Question.model_json_schema())
+        result=result, citation=q.get('citation'), reference=q['answer'],
+        reference_text=q.get('options', {}).get(q['answer'], q['answer']), explanation=q['explanation']))
+    session.pop('notice', None)
+    probes = session.get('probes', int(session.get('followed_up', False)))
+    # Preserve a second probe for later reasoning on longer interviews.
+    final_base = index == len(session['questions']) - 1
+    late_gap = result['score'] < 70 or bool(result.get('key_missed'))
+    probe = (session['mode'] == 'interview' and not q.get('probe') and probes < 2
+             and (probes == 0 or late_gap or final_base))
+    adapt = session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions'])
+    if probe or adapt:
+        expected = 'free_response' if probe else session['questions'][index + 1]['type']
+        schema = Question.model_json_schema()
+        schema['properties']['type']['enum'] = [expected]
+        if session.get('material'):
+            evidence.require_quote(schema)
+        if not session.get('supports_drawing', True):
+            schema['properties']['drawing_required'] = {'type': 'boolean', 'const': False}
+        prior = [dict(question=a['question'][:500], response=a['answer'][:1000],
+                      feedback=a['result']['feedback'][:500]) for a in session['answers'][-4:-1]]
+        prompt = render_prompt('interview_followup' if probe else 'adaptive_question',
+            profile=profile, question=q['question'], student_answer=req.answer, prior_turns=prior,
+            probe_focus=_probe_focus(result, req.confidence) if probe else None,
+            dimensions=result.get('rubric'), reference=q['answer'][:2000],
+            topic=q['topic'], misconceptions=result.get('key_missed', []), feedback=result['feedback'],
+            confidence=req.confidence, expected_type=expected, context=session.get('context', ''),
+            evidence_mode='documents' if session.get('context') else 'general', schema=schema)
         try:
-            follow = Question.model_validate(_extract_json(
-                _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
-            if follow.type != 'free_response':
-                raise ValueError('Interview follow-up must be written')
-            session['questions'].insert(index + 1, follow.model_dump())
-            session['followed_up'] = True
+            candidate = Question.model_validate(_extract_json(
+                _get_llm(session['model'], response_format=schema).invoke([HumanMessage(content=prompt)]).content))
+            if candidate.type != expected or (candidate.drawing_required and not session.get('supports_drawing', True)):
+                raise ValueError('Incompatible question')
+            if any(candidate.question.strip().casefold() == old['question'].strip().casefold() for old in session['questions']):
+                raise ValueError('Repeated question')
+            item = candidate.model_dump()
+            if session.get('material'):
+                item['citation'] = evidence.locate(candidate.quote, session['material'])
+            if probe:
+                session['questions'].insert(index + 1, dict(item, probe=True))
+                session['probes'] = probes + 1
+            else:
+                session['questions'][index + 1] = dict(item, adaptive=True)
+        except SafetyError:
+            raise
         except Exception:
-            pass
-    if session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions']):
-        expected_type = session['questions'][index + 1]['type']
-        prompt = render_prompt('adaptive_question', profile=profile, topic=q['topic'],
-            misconceptions=result.get('key_missed', []), feedback=result['feedback'], confidence=req.confidence,
-            expected_type=expected_type, context=session.get('context', ''),
-            evidence_mode='documents' if session.get('context') else 'general', schema=Question.model_json_schema())
-        try:
-            adapted = Question.model_validate(_extract_json(
-                _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
-            if adapted.type == expected_type:
-                session['questions'][index + 1] = {**adapted.model_dump(), 'adaptive': True}
-        except Exception:
-            pass
-    session['last_answer'] = time.time()
+            session['notice'] = 'No valid follow-up was available. Your answer was graded and the original set was kept.'
+
+
+class SessionOwner(BaseModel):
+    learner: str = Field(min_length=1, max_length=100)
+
+
+class Finish(SessionOwner):
+    revision: int = Field(default=0, ge=0)
+    index: int = Field(ge=0)
+
+
+@router.post('/sessions/{session_id}/defer')
+def defer_question(session_id: str, req: Finish):
     with connect() as db:
-        latest = load(db, session_id, req.learner, for_update=True)
-        if len(latest['answers']) != index:
-            raise HTTPException(409, 'Answer already recorded; refresh this session.')
+        session = load(db, session_id, req.learner, for_update=True)
+        index = len(session['answers'])
+        if (session.get('grading') or session['mode'] != 'exam' or public(session)['done'] or req.index != index
+                or req.revision != session.get('revision', 0) or index + 1 >= len(session['questions'])):
+            raise HTTPException(409, 'Cannot skip this question. Refresh the exam.')
+        session['questions'].append(session['questions'].pop(index))
+        session['revision'] = req.revision + 1
         save(db, session)
-    return public(session)
+        return public(session)
+
+
+@router.post('/sessions/{session_id}/finish')
+def finish_exam(session_id: str, req: Finish):
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        if session.get('grading'):
+            raise HTTPException(409, 'Resolve the submitted answer before finishing.')
+        if session['mode'] != 'exam':
+            raise HTTPException(409, 'Only an exam can be submitted early.')
+        if not public(session)['done']:
+            if req.index != len(session['answers']) or req.revision != session.get('revision', 0):
+                raise HTTPException(409, 'This exam changed. Refresh before submitting.')
+            session['finished'] = True
+            save(db, session)
+        return public(session)
+
+
+@router.post('/sessions/{session_id}/corrections')
+def correction_cards(session_id: str, req: SessionOwner):
+    from app.flashcards import create_deck
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        if not public(session)['done']:
+            raise HTTPException(409, 'Finish practice before creating cards.')
+    cards = []
+    for index, q in enumerate(session['questions']):
+        if index < len(session['answers']) and session['answers'][index]['result']['score'] >= 70:
+            continue
+        choices = q.get('options', {}) if q['type'] == 'mcq' else {}
+        front = '\n'.join([q['question'], *[f'{k}. {v}' for k, v in sorted(choices.items())]])
+        reference = choices.get(q['answer'], q['answer'])
+        back = '\n'.join(dict.fromkeys(filter(None, (reference, q.get('explanation')))))
+        cards.append(dict(front=front, back=back, citation=q.get('citation')))
+    if not cards:
+        raise HTTPException(422, 'No missed questions to review.')
+    return create_deck(f"Corrections · {session['topic']}", cards, deck_id='review-' + session['id'])

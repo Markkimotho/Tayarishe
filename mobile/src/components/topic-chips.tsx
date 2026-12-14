@@ -17,8 +17,8 @@ export function TopicChips({ value, onPick, accent }: { value: string; onPick: (
     {topics.map(t => {
       const on = value.trim().toLowerCase() === t.toLowerCase();
       return <PressableScale key={t} onPress={() => onPick(t)} accessibilityLabel={`Use topic ${t}`} accessibilityState={{ selected: on }}
-        style={[styles.chip, { backgroundColor: on ? a.main : a.soft }]}>
-        <Text style={[styles.text, { color: on ? '#ffffff' : a.deep }]}>{t}</Text>
+        style={[styles.chip, { backgroundColor: on ? a.gradient[0] : a.soft }]}>
+        <Text style={[styles.text, { color: on ? '#ffffff' : a.ink }]}>{t}</Text>
       </PressableScale>;
     })}
   </ScrollView>;
@@ -26,6 +26,6 @@ export function TopicChips({ value, onPick, accent }: { value: string; onPick: (
 
 const styles = StyleSheet.create({
   row: { gap: 8, paddingVertical: 2 },
-  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: Radius.pill, justifyContent: 'center' },
+  chip: { minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.pill, justifyContent: 'center' },
   text: { fontFamily: Fonts.bodyBold, fontSize: 14 },
 });

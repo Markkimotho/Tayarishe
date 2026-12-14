@@ -239,3 +239,19 @@ def test_purging_removes_sessions_and_drawings_for_one_workspace(backend):
             assert coach.load(db, 'keep-me', 'ann')['id'] == 'keep-me'
     finally:
         workspace_id.reset(token)
+
+
+def test_oidc_private_workspace_can_resume_an_old_web_session_from_mobile(backend, monkeypatch):
+    monkeypatch.setattr(get_base_settings(), 'auth_mode', 'oidc')
+    with coach.connect() as store:
+        coach.save(store, session(learner='old-web-label'))
+    with coach.connect() as store:
+        assert coach.load(store, 's1', 'me')['topic'] == 'forces'
+        assert len(store.recent('me')) == 1
+    token = workspace_id.set('u-different')
+    try:
+        with coach.connect() as store:
+            assert store.recent('me') == []
+            assert store.get('s1', 'me') is None
+    finally:
+        workspace_id.reset(token)

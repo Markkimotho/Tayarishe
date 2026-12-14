@@ -2,11 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { apiFetch, setAccessKey, setTokenProvider, setUnauthorizedHandler } from '../api/access';
 import { configureSession, session, type WebAuthConfig } from '../auth/session';
 
-type State = 'loading' | 'locked' | 'signin' | 'open';
+type State = 'loading' | 'unavailable' | 'locked' | 'signin' | 'open';
 interface Status { enabled: boolean; mode?: 'tokens' | 'oidc'; web?: WebAuthConfig }
 
 export function AccessGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [key, setKey] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -15,9 +16,10 @@ export function AccessGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const r = await fetch('/api/auth/status');
+      const r = await fetch('/api/auth/status', { signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('Could not check workspace access. Reload to retry.');
       const status: Status = await r.json();
+      if (cancelled) return;
       if (!status.enabled) return setState('open');
       if (status.mode !== 'oidc') return setState('locked');
       if (!status.web?.client_id) {
@@ -39,15 +41,23 @@ export function AccessGate({ children }: { children: ReactNode }) {
         window.history.replaceState(null, '', '/prepare');       // drop the one-time code from the address bar
       }
       if (cancelled) return;
-      if (await session.isSignedIn()) {
+      const signedIn = await session.isSignedIn();
+      if (cancelled) return;
+      if (signedIn) {
         setTokenProvider(session.token);
         setState('open');
       } else {
         setState('signin');
       }
-    })().catch(e => { setError((e as Error).message); setState('locked'); });
+    })().catch(() => { if (!cancelled) setState('unavailable'); });
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
+
+  if (state === 'unavailable') return <main className="access-page"><section className="access-card">
+    <h1>Tayarishe</h1>
+    <p role="alert">Could not check workspace access. Check your connection and try again.</p>
+    <button type="button" onClick={() => { setState('loading'); setAttempt(n => n + 1); }}>Retry</button>
+  </section></main>;
 
   if (state === 'open') return <>{children}</>;
 
@@ -60,7 +70,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         <li data-tone="blue"><span aria-hidden>✦</span>Answers from your own notes, with sources</li>
         <li data-tone="amber"><span aria-hidden>✦</span>Flashcards and quizzes that explain</li>
         <li data-tone="green"><span aria-hidden>✦</span>Exam and interview practice with a coach</li>
-        <li data-tone="coral"><span aria-hidden>✦</span>500 free credits when you confirm your email</li>
+        <li data-tone="coral"><span aria-hidden>✦</span>Track your progress as you study</li>
       </ul>
       {notice && <p role="status">{notice}</p>}
       <button type="button" disabled={busy || !!error && error.startsWith('Sign-in is not set up')}

@@ -28,3 +28,11 @@ test('stored under the prefix that sign-out clears', async () => {
   await recordAnswer('d9', 'c1', true);
   expect(await AsyncStorage.getItem('cache:mastery:d9')).toBe('["c1"]');
 });
+
+test('rapid decisions on different cards preserve each update in order', async () => {
+  await Promise.all([
+    recordAnswer('d', 'one', true), recordAnswer('d', 'two', true), recordAnswer('d', 'three', true),
+    recordAnswer('d', 'one', false),
+  ]);
+  expect([...(await knownCards('d'))]).toEqual(['two', 'three']);
+});

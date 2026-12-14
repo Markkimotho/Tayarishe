@@ -1,6 +1,7 @@
-jest.mock('./session', () => ({ accessToken: jest.fn(async () => 'jwt-1') }));
+import { setScope } from './scope';
 import * as session from './session';
 import { ApiError, getJson, onSignedOut, postJson, stream } from './api';
+jest.mock('./session', () => ({ sessionVersion: jest.fn(() => 1), accessToken: jest.fn(async () => 'jwt-1') }));
 
 const response = (status: number, body: unknown) => ({ ok: status < 400, status, statusText: 'x', json: async () => body });
 
@@ -51,4 +52,37 @@ test('a dropped connection mid-stream is a clear error after the partial answer'
   const events: unknown[] = [];
   await expect(stream('/api/chat/stream', { question: 'q' }, e => events.push(e))).rejects.toThrow('The connection dropped');
   expect(events).toEqual([{ type: 'token', text: 'Partial' }]);
+});
+
+test('a clean EOF before the done event still rejects', async () => {
+  global.fetch = jest.fn(async () => streamingResponse(['data: {"type":"token","text":"half"}\n\n'])) as unknown as typeof fetch;
+  await expect(stream('/stream', {}, () => {})).rejects.toThrow('connection dropped');
+});
+
+test('a late failure from the previous account cannot log out a new learner', async () => {
+  const signedOut = jest.fn();
+  onSignedOut(signedOut);
+  setScope('old');
+  global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => {
+    setScope('new');
+    return { detail: 'old account' };
+  } })) as unknown as typeof fetch;
+  await expect(getJson('/api/profile')).rejects.toThrow('Sign-in changed');
+  expect(signedOut).not.toHaveBeenCalled();
+  setScope('');
+});
+
+test('discard a superseded token lookup before the request is sent', async () => {
+  const signedOut = jest.fn();
+  onSignedOut(signedOut);
+  (session.sessionVersion as jest.Mock).mockReturnValueOnce(0);
+  (session.accessToken as jest.Mock).mockResolvedValueOnce(null);
+  await expect(getJson('/api/profile')).rejects.toThrow('Sign-in changed');
+  expect(signedOut).not.toHaveBeenCalled();
+});
+
+test('a stream consumer failure is not mislabeled as a disconnect', async () => {
+  global.fetch = jest.fn(async () => streamingResponse(['data: {"type":"token","text":"a"}\n\n'])) as unknown as typeof fetch;
+  const fault = new Error('render fault');
+  await expect(stream('/stream', {}, () => { throw fault; })).rejects.toBe(fault);
 });

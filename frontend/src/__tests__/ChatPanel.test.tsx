@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "../components/ChatPanel";
@@ -85,4 +85,20 @@ describe("ChatPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /stop generating/i }));
     expect(onStop).toHaveBeenCalledOnce();
   });
+});
+
+it('leaves a reader in place mid-answer and follows again on request', async () => {
+  const panel = (content: string) => <ChatPanel messages={[{ role: 'assistant', content }]}
+    streaming placeholder="Ask" onSend={vi.fn()} onStop={vi.fn()} />;
+  const { rerender } = render(panel('Hello'));
+  const scroller = screen.getByRole('region', { name: 'Conversation' });
+  Object.defineProperties(scroller, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+  scroller.scrollTo = vi.fn();
+  fireEvent.scroll(scroller, { target: { scrollTop: 250 } });
+  rerender(panel('Hello there'));
+  expect(scroller.scrollTo).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: /Latest reply/ }));
+  expect(scroller.scrollTo).toHaveBeenCalledWith({ top: 900 });
+  rerender(panel('Hello there again'));
+  expect(scroller.scrollTo).toHaveBeenCalledTimes(2);
 });

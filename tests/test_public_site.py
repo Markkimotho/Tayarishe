@@ -14,7 +14,7 @@ def test_public_html_without_ollama(monkeypatch):
     r = client.get('/')
     assert r.status_code == 200
     assert '<h1>Study deeply.' in r.text
-    assert 'href="/prepare"' in r.text and '500 free credits' in r.text
+    assert 'href="/prepare"' in r.text and 'Starter credits' in r.text and '500 free credits' not in r.text
     assert '<script src' not in r.text                      # the landing page stays JavaScript-free
     assert 'rel="canonical" href="https://prep.example/"' in r.text
     assert 'property="og:image" content="https://prep.example/social-preview.png"' in r.text
@@ -63,3 +63,15 @@ def test_link_preview_image_is_the_size_social_sites_expect():
     data = (Path(__file__).resolve().parent.parent / 'frontend' / 'public' / 'social-preview.png').read_bytes()
     assert data[:8] == b'\x89PNG\r\n\x1a\n'
     assert struct.unpack('>II', data[16:24]) == (1200, 630)
+
+
+def test_help_is_public_and_uses_configured_operator_links(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, 'auth_mode', 'oidc')
+    monkeypatch.setattr(settings, 'support_url', 'https://support.example/help')
+    hosted = client.get('/help')
+    assert hosted.status_code == 200
+    assert 'https://support.example/help' in hosted.text and 'Missing credits' in hosted.text
+    assert 'hashed account marker' in hosted.text and 'remain in the ledger' in hosted.text
+    monkeypatch.setattr(settings, 'auth_mode', 'tokens')
+    assert 'self-hosted installation' in client.get('/help').text

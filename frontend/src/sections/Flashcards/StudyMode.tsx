@@ -50,7 +50,7 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (done) return;
+      if (done || e.repeat) return;
       const target = e.target as HTMLElement | null;
       // Native controls own Enter/Space; global shortcuts must not hijack Exit,
       // model selection, or text editing elsewhere in the workspace.
@@ -100,14 +100,15 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
           {idx + 1} / {total} · known {known}
         </span>
       </div>
-      <div className={styles.progressTrack}>
+      <div className={styles.progressTrack} role="progressbar" aria-label="Cards completed" aria-valuemin={0} aria-valuemax={total} aria-valuenow={idx}>
         <div
           className={styles.progressFill}
-          style={{ width: `${(idx / total) * 100}%` }}
+          style={{ transform: `translateX(${(idx / total - 1) * 100}%)` }}
         />
       </div>
 
       <FlipCard
+        cardId={current.id}
         front={current.front}
         back={current.back}
         flipped={flipped}

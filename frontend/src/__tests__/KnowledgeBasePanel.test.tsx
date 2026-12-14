@@ -8,7 +8,7 @@ const apiMock = vi.hoisted(() => ({
   kbUpload: vi.fn(),
   kbScrape: vi.fn(),
   kbClear: vi.fn(),
-  kbJobs: vi.fn(async () => ({ jobs: [] })),
+  kbJobs: vi.fn(async () => ({ jobs: [] as import("../api/types").IngestionJob[] })),
 }));
 vi.mock("../api/client", () => ({ api: apiMock, ApiError: class extends Error {} }));
 
@@ -92,4 +92,19 @@ describe("KnowledgeBasePanel", () => {
     );
     expect(await screen.findByText(/Added 80 chunks from web/)).toBeInTheDocument();
   });
+});
+
+it('shows independent results for a mixed queue without promising that blank pages are ready', async () => {
+  apiMock.kbCount.mockResolvedValue({ count: 1 });
+  apiMock.kbSources.mockResolvedValue({ sources: [] });
+  apiMock.kbJobs.mockResolvedValue({ jobs: [
+    { id: 'a', source: 'scan.pdf', state: 'failed', error: 'No readable text.' },
+    { id: 'b', source: 'blank.pdf', state: 'completed', result: { chunks_added: 0 } },
+    { id: 'c', source: 'notes.pdf', state: 'completed', result: { chunks_added: 1 } },
+  ] });
+  renderPanel();
+  expect(await screen.findByRole('alert')).toHaveTextContent('No readable text.');
+  expect(screen.getByText(/blank.pdf · No new text indexed/)).toBeInTheDocument();
+  expect(screen.getByText(/notes.pdf · 1 new chunks indexed/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry ingestion scan.pdf' })).toBeEnabled();
 });

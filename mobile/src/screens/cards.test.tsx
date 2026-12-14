@@ -1,15 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-
-jest.mock('expo-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => children,
-  useFocusEffect: (effect: () => void) => { require('react').useEffect(() => effect(), [effect]); },
-}));
-jest.mock('@/utils/api', () => ({ getJson: jest.fn(), postJson: jest.fn() }));
 import { getJson } from '@/utils/api';
 import { Cards } from './cards';
 import { DeckStudy } from './deck';
+
+jest.mock('expo-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => children,
+  useFocusEffect: (effect: () => void) => { jest.requireActual('react').useEffect(() => effect(), [effect]); },
+}));
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(), postJson: jest.fn() }));
 
 const deck = { id: 'd1', name: 'Biology', cards: [{ id: 'c1', front: 'What makes ATP?', back: 'Mitochondria' }, { id: 'c2', front: 'Plant energy?', back: 'Photosynthesis' }] };
 beforeEach(async () => { jest.clearAllMocks(); await AsyncStorage.clear(); });
@@ -46,10 +46,10 @@ test('studying a deck: flip, answer with Got it and Still learning, see the tall
   await fireEvent.press(screen.getByRole('button', { name: 'Show answer' }));
   expect(screen.getByText('Mitochondria')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
-  expect(screen.getByText('Plant energy?')).toBeTruthy();
+  expect(await screen.findByText('Plant energy?')).toBeTruthy();
   expect(screen.getByText('2 / 2')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Still learning' }));
-  expect(screen.getByText('You know 1 of 2')).toBeTruthy();
+  expect(await screen.findByText('You know 1 of 2')).toBeTruthy();
   expect(screen.getByLabelText('1 still learning')).toBeTruthy();
   expect(screen.getByLabelText('1 got it')).toBeTruthy();
   expect(JSON.parse((await AsyncStorage.getItem('cache:mastery:d1'))!)).toEqual(['c1']);
@@ -70,4 +70,37 @@ test('deck tiles show how much of each deck is mastered', async () => {
   expect(await screen.findByText('1 of 2 mastered')).toBeTruthy();
   expect(screen.getByText('Empty deck')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Biology, 2 cards, 1 of 2 mastered' })).toBeTruthy();
+});
+
+test('a newly generated deck is cached before the first open', async () => {
+  (getJson as jest.Mock).mockResolvedValue({ decks: [] });
+  jest.requireMock('@/utils/api').postJson.mockResolvedValue(deck);
+  await render(<Cards />);
+  await fireEvent.changeText(screen.getByLabelText('Make a deck from your notes about…'), 'Cells');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make 10 cards' }));
+  expect(await screen.findByText('Biology')).toBeTruthy();
+  expect(JSON.parse((await AsyncStorage.getItem('cache:deck:d1'))!)).toEqual(deck);
+});
+
+test('rapid conflicting taps commit only one card and the next card is face up', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce(deck);
+  await render(<GestureHandlerRootView><DeckStudy id="d1" /></GestureHandlerRootView>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Show answer' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Still learning' }));
+  expect(await screen.findByText('2 / 2')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Show answer' })).toBeTruthy();
+  expect(screen.queryByText('Photosynthesis')).toBeNull();
+  expect(JSON.parse((await AsyncStorage.getItem('cache:mastery:d1'))!)).toEqual(['c1']);
+});
+
+test('a slow first load does not tell the learner that their collection is empty', async () => {
+  let respond!: (value: { decks: never[] }) => void;
+  (getJson as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  await render(<Cards />);
+  expect(screen.getByLabelText('Loading decks')).toBeTruthy();
+  expect(screen.queryByText('No decks yet.')).toBeNull();
+  respond({ decks: [] });
+  expect(await screen.findByText('No decks yet.')).toBeTruthy();
+  expect(screen.queryByLabelText('Loading decks')).toBeNull();
 });

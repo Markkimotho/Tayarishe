@@ -70,11 +70,13 @@ ROUTES: list[tuple[str, re.Pattern, Spec]] = [(m, re.compile(p + r'/?$'), s) for
 # POST routes that never call a model: enqueue-only, local state, or administrative.
 EXEMPT = [(m, re.compile(p + r'/?$')) for m, p in [
     ('POST', r'/api/diagnostics/frontend'),
+    ('POST', r'/api/coach/sessions/[^/]+/(finish|corrections|defer)'),
     ('POST', r'/api/flashcards'),
     ('POST', r'/api/flashcards/[^/]+/cards'),
     ('POST', r'/api/kb/jobs/(upload|scrape)'),          # queued; the worker meters the embedding work
     ('POST', r'/api/kb/jobs/[^/]+/retry'),
     ('POST', r'/api/models/pull(/stream)?'),
+    ('POST', r'/api/billing/store-receipt'),
     ('POST', r'/api/billing/checkout'),                 # starts a payment; no model work
 ]]
 
@@ -174,7 +176,7 @@ def end(hold: Hold) -> None:
     client = get_client()
     records = hold.meter.records
     try:
-        if not records:
+        if not records or not hold.meter.billable:
             client.release(hold.request_id)
             return
         usage = aggregate(records)

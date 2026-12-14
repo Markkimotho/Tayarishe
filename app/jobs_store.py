@@ -17,6 +17,10 @@ MAX_ATTEMPTS = 3
 INTERRUPTED = 'Worker interrupted repeatedly; retry manually'
 
 
+class QueueFull(Exception):
+    pass
+
+
 class SqliteStore:
     @contextmanager
     def database(self):
@@ -47,9 +51,17 @@ class SqliteStore:
             return conn.execute("SELECT count(*) FROM jobs WHERE workspace=? AND state IN ('pending','running')", (workspace,)).fetchone()[0]
 
     def insert(self, job_id, workspace, owner, kind, payload: dict) -> None:
+        self.admit(workspace, owner, [(job_id, kind, payload)])
+
+    def admit(self, workspace, owner, items):
         with self.database() as conn:
-            conn.execute('INSERT INTO jobs (id,workspace,owner,kind,payload,state,attempts,lease,updated,result,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                         (job_id, workspace, owner, kind, json.dumps(payload), 'pending', 0, 0, time.time(), '{}', ''))
+            conn.execute('BEGIN IMMEDIATE')
+            count = conn.execute("SELECT count(*) FROM jobs WHERE workspace=? AND state IN ('pending','running')", (workspace,)).fetchone()[0]
+            if count + len(items) > 20:
+                raise QueueFull()
+            for job_id, kind, payload in items:
+                conn.execute('INSERT INTO jobs (id,workspace,owner,kind,payload,state,attempts,lease,updated,result,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                             (job_id, workspace, owner, kind, json.dumps(payload), 'pending', 0, 0, time.time(), '{}', ''))
 
     def list(self, workspace: str, limit: int = 30) -> list[dict]:
         with self.database() as conn:
@@ -90,18 +102,24 @@ class SqliteStore:
 
     def complete(self, job_id, run_token, result: dict, now: float) -> None:
         with self.database() as conn:
-            conn.execute("UPDATE jobs SET state='completed', result=?, updated=?, lease=0 WHERE id=? AND run_token=?",
+            conn.execute("UPDATE jobs SET state='completed', result=?, updated=?, lease=0 WHERE state='running' AND id=? AND run_token=?",
                          (json.dumps(result), now, job_id, run_token))
 
     def fail(self, job_id, run_token, message: str, now: float) -> None:
         with self.database() as conn:
-            conn.execute("UPDATE jobs SET state='failed', error=?, updated=?, lease=0 WHERE id=? AND run_token=?", (message, now, job_id, run_token))
+            conn.execute("UPDATE jobs SET state='failed', error=?, updated=?, lease=0 WHERE state='running' AND id=? AND run_token=?", (message, now, job_id, run_token))
 
     def status(self) -> tuple[dict, float]:
         with self.database() as conn:
             counts = dict(conn.execute('SELECT state, count(*) FROM jobs GROUP BY state').fetchall())
             last = conn.execute('SELECT COALESCE(MAX(heartbeat),0) FROM workers').fetchone()[0]
         return counts, last
+
+    def retained_paths(self, before: float) -> set[str]:
+        with self.database() as conn:
+            conn.execute("DELETE FROM jobs WHERE state IN ('completed','failed') AND updated<?", (before,))
+            return {json.loads(row['payload']).get('path') for row in conn.execute(
+                "SELECT payload FROM jobs WHERE kind='file' AND state IN ('pending','running','failed')")}
 
     def purge(self, workspace: str) -> int:
         with self.database() as conn:
@@ -125,9 +143,17 @@ class PgStore:
             return conn.execute("SELECT count(*) AS n FROM app.ingestion_jobs WHERE workspace=%s AND state IN ('pending','running')", (workspace,)).fetchone()['n']
 
     def insert(self, job_id, workspace, owner, kind, payload: dict) -> None:
+        self.admit(workspace, owner, [(job_id, kind, payload)])
+
+    def admit(self, workspace, owner, items):
         with db.transaction() as conn:
-            conn.execute('INSERT INTO app.ingestion_jobs (workspace,id,owner,kind,payload,state,attempts,lease,updated,result,error) '
-                         "VALUES (%s,%s,%s,%s,%s::jsonb,'pending',0,0,%s,'{}'::jsonb,'')", (workspace, job_id, owner, kind, json.dumps(payload), time.time()))
+            conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (workspace,))
+            count = conn.execute("SELECT count(*) AS n FROM app.ingestion_jobs WHERE workspace=%s AND state IN ('pending','running')", (workspace,)).fetchone()['n']
+            if count + len(items) > 20:
+                raise QueueFull()
+            for job_id, kind, payload in items:
+                conn.execute('INSERT INTO app.ingestion_jobs (workspace,id,owner,kind,payload,state,attempts,lease,updated,result,error) '
+                             "VALUES (%s,%s,%s,%s,%s::jsonb,'pending',0,0,%s,'{}'::jsonb,'')", (workspace, job_id, owner, kind, json.dumps(payload), time.time()))
 
     def list(self, workspace: str, limit: int = 30) -> list[dict]:
         with db.transaction() as conn:
@@ -165,18 +191,24 @@ class PgStore:
 
     def complete(self, job_id, run_token, result: dict, now: float) -> None:
         with db.transaction() as conn:
-            conn.execute("UPDATE app.ingestion_jobs SET state='completed', result=%s::jsonb, updated=%s, lease=0 WHERE id=%s AND run_token=%s",
+            conn.execute("UPDATE app.ingestion_jobs SET state='completed', result=%s::jsonb, updated=%s, lease=0 WHERE state='running' AND id=%s AND run_token=%s",
                          (json.dumps(result), now, job_id, run_token))
 
     def fail(self, job_id, run_token, message: str, now: float) -> None:
         with db.transaction() as conn:
-            conn.execute("UPDATE app.ingestion_jobs SET state='failed', error=%s, updated=%s, lease=0 WHERE id=%s AND run_token=%s", (message, now, job_id, run_token))
+            conn.execute("UPDATE app.ingestion_jobs SET state='failed', error=%s, updated=%s, lease=0 WHERE state='running' AND id=%s AND run_token=%s", (message, now, job_id, run_token))
 
     def status(self) -> tuple[dict, float]:
         with db.transaction() as conn:
             counts = {r['state']: r['n'] for r in conn.execute('SELECT state, count(*) AS n FROM app.ingestion_jobs GROUP BY state')}
             last = conn.execute('SELECT COALESCE(MAX(heartbeat),0) AS h FROM app.workers').fetchone()['h']
         return counts, last
+
+    def retained_paths(self, before: float) -> set[str]:
+        with db.transaction() as conn:
+            conn.execute("DELETE FROM app.ingestion_jobs WHERE state IN ('completed','failed') AND updated<%s", (before,))
+            return {row['path'] for row in conn.execute(
+                "SELECT payload->>'path' AS path FROM app.ingestion_jobs WHERE kind='file' AND state IN ('pending','running','failed')")}
 
     def purge(self, workspace: str) -> int:
         with db.transaction() as conn:
@@ -189,3 +221,19 @@ class PgStore:
 
 def get_store():
     return PgStore() if db.enabled() else SqliteStore()
+
+
+@contextmanager
+def publication(job):
+    """Hold the claimed row through publication. Purge and re-claim wait for this writer."""
+    if db.enabled():
+        with db.transaction() as conn:
+            row = conn.execute("SELECT run_token, lease FROM app.ingestion_jobs WHERE workspace=%s AND id=%s AND state='running' FOR UPDATE",
+                               (job['workspace'], job['id'])).fetchone()
+            yield conn if (row and row["run_token"] == job['run_token'] and row['lease'] > time.time()) else None
+    else:
+        with SqliteStore().database() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute("SELECT run_token, lease FROM jobs WHERE workspace=? AND id=? AND state='running'",
+                               (job['workspace'], job['id'])).fetchone()
+            yield bool(row and row['run_token'] == job['run_token'] and row['lease'] > time.time())

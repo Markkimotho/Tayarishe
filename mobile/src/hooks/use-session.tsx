@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { onSignedOut } from '@/utils/api';
 import { clearCache } from '@/utils/cache';
@@ -15,27 +15,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
+  const revision = useRef(0);
   useEffect(() => {
-    onSignedOut(() => { setNotice('Your session ended. Sign in again to continue.'); setState('signed-out'); });
-    session.accessToken().then(token => setState(token ? 'signed-in' : 'signed-out')).catch(() => setState('signed-out'));
+    const initial = ++revision.current;
+    onSignedOut(() => {
+      revision.current++;
+      void session.signOut().catch(() => undefined);
+      void clearCache().catch(() => undefined);
+      void endPurchases().catch(() => undefined);
+      setNotice('Your session ended. Sign in again to continue.'); setState('signed-out'); });
+    session.accessToken().then(token => {
+      if (initial === revision.current) setState(token ? 'signed-in' : 'signed-out');
+    }).catch(() => {
+      if (initial !== revision.current) return;
+      setNotice('Could not refresh your session. Check your connection and retry.');
+      setState('signed-out');
+    });
     return () => onSignedOut(null);
   }, []);
 
   const signIn = useCallback(async () => {
+    const login = ++revision.current;
     setError('');
     try {
-      if (await session.signIn()) { setNotice(''); setState('signed-in'); }
+      if (await session.signIn() && login === revision.current && await session.accessToken()) {
+        await clearCache().catch(() => undefined);
+        if (login === revision.current) { setNotice(''); setState('signed-in'); }
+      }
     } catch (e) {
-      setError((e as Error).message || 'Could not reach the sign-in page. Please retry.');
+      if (login === revision.current) setError((e as Error).message || 'Could not reach the sign-in page. Please retry.');
     }
   }, []);
 
   const signOut = useCallback(async () => {
-    await endPurchases();
-    await session.signOut();
-    await clearCache();                    // a shared phone must not keep the last learner's cards
+    revision.current++;
     setNotice('');
     setState('signed-out');
+    void endPurchases().catch(() => undefined);
+    void clearCache().catch(() => undefined);
+    const logout = revision.current;
+    void session.signOut().catch(() => {
+      if (logout === revision.current) setError('Could not clear saved credentials. Retry sign-out before sharing this phone.');
+    });
   }, []);
 
   const value = useMemo(() => ({ state, notice, error, signIn, signOut }), [state, notice, error, signIn, signOut]);

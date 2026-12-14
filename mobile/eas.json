@@ -15,15 +15,17 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://staging.example.com"
-      }
+        "EXPO_PUBLIC_RELEASE_CHANNEL": "preview"
+      },
+      "environment": "preview"
     },
     "production": {
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://app.example.com"
-      }
+        "EXPO_PUBLIC_RELEASE_CHANNEL": "production"
+      },
+      "environment": "production"
     },
     "simulator": {
       "distribution": "internal",

@@ -1,10 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { deleteRequest, getJson, postJson } from '@/utils/api';
+import { buy, purchasesAvailable, startPurchases } from '@/utils/purchases';
+import { Account } from './account';
+
+const mockReceipts: Record<string, string> = {};
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => mockReceipts[key] ?? null,
+  setItemAsync: async (key: string, value: string) => { mockReceipts[key] = value; },
+  deleteItemAsync: async (key: string) => { delete mockReceipts[key]; },
+}));
 
 const mockSignOut = jest.fn(async () => undefined);
 jest.mock('@/hooks/use-session', () => ({ useSession: () => ({ signOut: mockSignOut }) }));
-jest.mock('@/utils/api', () => ({ getJson: jest.fn(), deleteRequest: jest.fn() }));
+jest.mock('@/utils/api', () => ({ postJson: jest.fn(), getJson: jest.fn(), deleteRequest: jest.fn() }));
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('expo-router', () => ({ useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]), router: { push: (...args: unknown[]) => mockPush(...args) } }));
 let mockProfile: Record<string, unknown> | null = null;
 jest.mock('@/hooks/use-profile', () => {
   const actual = jest.requireActual('@/hooks/use-profile');
@@ -14,13 +24,13 @@ jest.mock('@/utils/purchases', () => ({
   purchasesAvailable: jest.fn(() => true), startPurchases: jest.fn(async () => true),
   storePrices: jest.fn(async () => ({ credits_5000: 'KES 650.00' })), buy: jest.fn(),
 }));
-import { deleteRequest, getJson } from '@/utils/api';
-import { buy, purchasesAvailable, startPurchases } from '@/utils/purchases';
-import { Account } from './account';
 
 const api = getJson as jest.Mock;
 beforeEach(() => {
   jest.clearAllMocks();
+  for (const key of Object.keys(mockReceipts)) delete mockReceipts[key];
+  (postJson as jest.Mock).mockResolvedValue({ status: 'pending' });
+  (purchasesAvailable as jest.Mock).mockReturnValue(true);
   api.mockImplementation(async (path: string) => ({
     '/api/billing/balance': { available_credits: 1234, reserved_credits: 0, starter_credits: 200 },
     '/api/billing/history': { entries: [{ id: 1, when: '2026-11-17', label: 'Credits purchased', credits: 5000 }] },
@@ -39,15 +49,16 @@ test('shows the balance, history and store packs in the local price, tied to thi
   expect(startPurchases).toHaveBeenCalledWith('u-abc');
 });
 
-test('a completed purchase refreshes the balance; a cancelled one changes nothing', async () => {
-  (buy as jest.Mock).mockResolvedValueOnce('purchased').mockResolvedValueOnce('cancelled');
+test('an unconfirmed store payment refreshes history and prevents a second payment', async () => {
+  (buy as jest.Mock).mockResolvedValueOnce({ transactionId: 'txn1' });
   await render(<Account />);
   await fireEvent.press(await screen.findByRole('button', { name: '5,000 credits for KES 650.00' }));
-  expect(await screen.findByText(/Purchase complete/)).toBeTruthy();
-  expect(buy).toHaveBeenCalledWith('credits_5000');
+  expect(await screen.findByText(/Store purchase received/)).toBeTruthy();
+  expect(buy).toHaveBeenCalledWith('credits_5000', 'u-abc', expect.any(Function));
+  expect(postJson).toHaveBeenCalledWith('/api/billing/store-receipt', { transaction_id: 'txn1' });
   await waitFor(() => expect(api.mock.calls.filter(c => c[0] === '/api/billing/balance').length).toBeGreaterThan(1));
   await fireEvent.press(screen.getByRole('button', { name: '5,000 credits for KES 650.00' }));
-  await waitFor(() => expect(buy).toHaveBeenCalledTimes(2));
+  expect(buy).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -93,4 +104,18 @@ test('the profile card shows who the learner is and opens the editor', async () 
   await fireEvent.press(screen.getByRole('button', { name: 'Edit profile' }));
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/setup', params: { edit: '1' } });
   mockProfile = null;
+});
+
+test('restores the exact pending receipt after restart and releases the button only on confirmation', async () => {
+  mockReceipts['tayarishe.receipt.u-abc'] = 'persisted';
+  await render(<Account />);
+  await screen.findByText(/Store purchase received/);
+  const pack = await screen.findByRole('button', { name: '5,000 credits for KES 650.00' });
+  expect(pack).toBeDisabled();
+  expect(postJson).toHaveBeenCalledWith('/api/billing/store-receipt', { transaction_id: 'persisted' });
+  (postJson as jest.Mock).mockResolvedValue({ status: 'completed' });
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh balance' }));
+  await screen.findByText(/Purchase confirmed/);
+  expect(mockReceipts['tayarishe.receipt.u-abc']).toBeUndefined();
+  expect(pack).toBeEnabled();
 });

@@ -2,9 +2,9 @@
 
     python scripts/smoke_gateway.py http://localhost:8000 [--token WORKSPACE_KEY]
 
-Runs four real calls (health, model list, a 2-question quiz, one streamed chat answer)
-and exits non-zero if any fail. Each call goes through the gateway, so it spends a few
-credits worth of tokens. Check the gateway's /spend/logs/v2 to see the recorded usage.
+Use an isolated staging workspace with indexed material on Newton's laws.
+This writes four practice sessions and spends real credits for generation,
+grading, adaptation, quiz and chat. No files or accounts are deleted.
 """
 import argparse
 import json
@@ -44,7 +44,9 @@ def run(client: httpx.Client) -> list[Result]:
         response = client.post('/api/quiz/generate', json={'topic': "Newton's second law", 'n': 2, 'question_type': 'mcq'})
         response.raise_for_status()
         questions = response.json()
-        assert len(questions) >= 1, 'no questions returned'
+        assert len(questions) == 2, 'incomplete quiz'
+        for item in questions:
+            assert item['correct'] in item['options'] and item['explanation'].strip(), 'missing key or rationale'
         return f'{len(questions)} questions'
 
     def chat():
@@ -53,11 +55,44 @@ def run(client: httpx.Client) -> list[Result]:
         frames = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
         errors = [f['message'] for f in frames if f['type'] == 'error']
         assert not errors, errors[0]
+        assert frames and frames[-1]['type'] == 'done', 'stream stopped before completion'
         text = ''.join(f.get('text', '') for f in frames if f['type'] == 'token')
         assert text.strip(), 'empty answer'
         return f'{len(text)} characters'
 
-    return [_check('health', health), _check('models', models), _check('quiz', quiz), _check('chat', chat)]
+    def coach():
+        # Use a dedicated workspace seeded with physics notes. Never log learner content.
+        for mode in ('exam', 'interview', 'recap', 'review'):
+            base = '/api/coach/sessions'
+            state = client.post(base, json=dict(learner='me', topic="Newton's second law",
+                mode=mode, n=2, evidence='notes', supports_drawing=False,
+                minutes=10 if mode == 'exam' else 0)).raise_for_status().json()
+            assert state['grounding'] == 'documents' and state['sources'], 'missing note evidence'
+            path = base + '/' + state['id']
+            for index in range(4):
+                if state['done']:
+                    break
+                question = state['question']
+                kind = question['type']
+                assert 'answer' not in question and not question.get('drawing_required')
+                if mode == 'interview':
+                    assert kind == 'free_response'
+                answer = {'mcq': 'A', 'true_false': 'True'}.get(kind, 'Net force is mass times acceleration. For 2 kg at 3 m/s² the net force is 6 N.')
+                state = client.post(path + '/answers', json=dict(learner='me', index=index,
+                    answer=answer, confidence=3)).raise_for_status().json()
+                assert state['index'] == index + 1
+                if mode == 'exam' and not state['done']:
+                    assert not state['answers'] and state['summary'] is None
+                resumed = client.get(path, params={'learner': 'me'}).raise_for_status().json()
+                assert resumed['index'] == state['index'] and resumed['question'] == state['question']
+                state = resumed
+            assert state['done'] and state['summary']['unanswered'] == 0 and len(state['answers']) >= 2
+            assert all(a['result']['feedback'].strip() for a in state['answers'])
+            if mode == 'interview':
+                assert len(state['answers']) > 2, 'missing interview probe'
+        return 'all four modes completed and resumed'
+
+    return [_check('health', health), _check('models', models), _check('quiz', quiz), _check('chat', chat), _check('coach', coach)]
 
 
 def main(argv: list[str] | None = None) -> int:

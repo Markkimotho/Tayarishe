@@ -22,20 +22,28 @@ class SqliteSessions:
         if not self.conn.in_transaction:
             self.conn.execute('BEGIN IMMEDIATE')
 
+    def reserve_start(self, key: str, token: str, now: float, ttl: int) -> bool:
+        self._lock()
+        self.conn.execute('DELETE FROM starts WHERE expires <= ?', (now,))
+        return self.conn.execute('INSERT OR IGNORE INTO starts VALUES (?, ?, ?)', (key, token, now + ttl)).rowcount == 1
+
+    def release_start(self, key: str, token: str) -> bool:
+        return self.conn.execute('DELETE FROM starts WHERE id=? AND token=?', (key, token)).rowcount == 1
+
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
         if for_update:
             self._lock()
-        row = self.conn.execute('SELECT body FROM sessions WHERE id=? AND learner=?', (session_id, learner)).fetchone()
+        row = self.conn.execute('SELECT body FROM sessions WHERE id=? AND (? OR learner=?)', (session_id, _personal_workspace(), learner)).fetchone()
         return json.loads(row[0]) if row else None
 
     def put(self, session: dict) -> None:
         self.conn.execute('INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)', (session['id'], session['learner'], json.dumps(session)))
 
     def recent(self, learner: str, limit: int = 30) -> list[dict]:
-        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE learner=? ORDER BY rowid DESC LIMIT ?', (learner, limit))]
+        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE (? OR learner=?) ORDER BY rowid DESC LIMIT ?', (_personal_workspace(), learner, limit))]
 
     def all_for(self, learner: str) -> list[dict]:
-        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE learner=?', (learner,))]
+        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE (? OR learner=?)', (_personal_workspace(), learner))]
 
 
 class SqliteDrawings:
@@ -72,6 +80,7 @@ class SqliteDrawings:
 def sqlite_sessions(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=30)
+    conn.execute('CREATE TABLE IF NOT EXISTS starts (id TEXT PRIMARY KEY, token TEXT, expires REAL)')
     conn.execute('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, learner TEXT, body TEXT)')
     return conn
 
@@ -96,13 +105,31 @@ def open_sqlite(opener, path: Path, wrapper):
 
 # ---- Postgres (shared tables, every query filtered by workspace) --------------------------------
 
+def _personal_workspace() -> bool:
+    # OIDC assigns each account a private workspace. Older web clients used
+    # custom learner names while the mobile client always sends "me".
+    from app.config import get_base_settings
+    return get_base_settings().auth_mode == 'oidc'
+
+
 class PgSessions:
     def __init__(self, conn):
         self.conn = conn
 
+    def reserve_start(self, key: str, token: str, now: float, ttl: int) -> bool:
+        workspace = workspace_id.get()
+        self.conn.execute('DELETE FROM app.coach_starts WHERE workspace=%s AND expires <= %s', (workspace, now))
+        return self.conn.execute(
+            'INSERT INTO app.coach_starts (workspace, id, token, expires) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+            (workspace, key, token, now + ttl)).rowcount == 1
+
+    def release_start(self, key: str, token: str) -> bool:
+        return self.conn.execute('DELETE FROM app.coach_starts WHERE workspace=%s AND id=%s AND token=%s',
+                                 (workspace_id.get(), key, token)).rowcount == 1
+
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
-        row = self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND id=%s AND learner=%s' + (' FOR UPDATE' if for_update else ''),
-                                (workspace_id.get(), session_id, learner)).fetchone()
+        row = self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND id=%s AND (%s OR learner=%s)' + (' FOR UPDATE' if for_update else ''),
+                                (workspace_id.get(), session_id, _personal_workspace(), learner)).fetchone()
         return row['body'] if row else None
 
     def put(self, session: dict) -> None:
@@ -113,11 +140,11 @@ class PgSessions:
             (workspace_id.get(), session['id'], session['learner'], json.dumps(session)))
 
     def recent(self, learner: str, limit: int = 30) -> list[dict]:
-        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND learner=%s ORDER BY seq DESC LIMIT %s',
-                                                     (workspace_id.get(), learner, limit))]
+        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND (%s OR learner=%s) ORDER BY seq DESC LIMIT %s',
+                                                     (workspace_id.get(), _personal_workspace(), learner, limit))]
 
     def all_for(self, learner: str) -> list[dict]:
-        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND learner=%s', (workspace_id.get(), learner))]
+        return [r['body'] for r in self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND (%s OR learner=%s)', (workspace_id.get(), _personal_workspace(), learner))]
 
 
 class PgDrawings:
