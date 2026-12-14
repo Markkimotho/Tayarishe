@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useModelContext } from '../context/ModelContext';
 import { Markdown } from '../components/Markdown';
@@ -11,11 +11,12 @@ import { apiFetch } from '../api/access';
 interface Result { score: number; feedback: string; key_missed: string[]; hint: string; rubric?: { reasoning: number; accuracy: number; clarity: number } | null }
 interface Session {
   id: string; topic: string; mode: string; model: string; index: number; total: number;
+  server_time?: number; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
   revision?: number; notice?: string; deadline: number; done: boolean; grounding: string;
   sources: { source: string; page: string | number }[];
-  question: { type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
+  question: { key?: string; type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
   answers: { citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
-  summary: { score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
+  summary: { missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
 }
 const learnerKey = 'tayarishe.learner';
 function learnerId() {
@@ -23,10 +24,10 @@ function learnerId() {
   if (!id) { id = crypto.randomUUID(); localStorage.setItem(learnerKey, id); }
   return id;
 }
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await apiFetch(`/api/coach${path}`, body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  } : undefined);
+    method: 'POST', signal: AbortSignal.timeout(120000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  } : signal ? { signal } : undefined);
   const data = await r.json();
   if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your settings and retry.');
   return data;
@@ -48,32 +49,92 @@ export function Coach() {
   const [feedback, setFeedback] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [clock, setClock] = useState(Date.now());
+  const [clock, setClock] = useState(0);
+  const offset = useRef(0);
+  const active = useRef(false);
+  const reader = useRef<AbortController | null>(null);
+  const draftKey = (s: Session) => `coach-draft:${learner}:${s.id}:${s.question?.key ?? s.index}`;
+  function edit(text: string) {
+    setAnswer(text);
+    if (!session) return;
+    try { sessionStorage.setItem(draftKey(session), text); }
+    catch { setError('Draft storage is unavailable. Keep this tab open.'); }
+  }
+  function display(next: Session) {
+    if (session && next.id !== session.id) return;
+    offset.current = (next.server_time ? next.server_time * 1000 : Date.now()) - performance.now();
+    setClock(performance.now() + offset.current);
+    if (!session || next.done || next.index !== session.index || next.revision !== session.revision) {
+      let saved = '';
+      try {
+        if (session && (next.done || next.index > session.index)) sessionStorage.removeItem(draftKey(session));
+        if (!next.done) saved = sessionStorage.getItem(draftKey(next)) ?? '';
+      } catch { setError('Draft storage is unavailable. Keep this tab open.'); }
+      setAnswer(saved); setConfidence(3); setFeedback(false);
+    }
+    setSession(next);
+  }
   const [history, setHistory] = useState<{ sessions: { id: string; topic: string; mode: string; completed: boolean }[]; weak_topics: string[] }>({ sessions: [], weak_topics: [] });
   const refresh = () => request<typeof history>(`/history?learner=${encodeURIComponent(learner)}`).then(setHistory);
   useEffect(() => { refresh().catch(e => setError(e.message)); }, [learner]);
-  useEffect(() => {
-    if (!session?.deadline || session.done) return;
-    setClock(Date.now());
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [session?.deadline, session?.done]);
   const expired = Boolean(session?.deadline && clock >= session.deadline * 1000);
+  const read = (id: string, signal?: AbortSignal) =>
+    request<Session>(`/sessions/${id}?learner=${encodeURIComponent(learner)}`, undefined, signal);
   useEffect(() => {
-    if (expired && session && !session.done) {
-      request<Session>(`/sessions/${session.id}?learner=${encodeURIComponent(learner)}`)
-        .then(setSession).catch(e => setError(e.message));
-    }
-  }, [expired, session?.id, session?.done, learner]);
+    if (!session || session.done || busy) return;
+    const controller = new AbortController();
+    reader.current = controller;
+    let checking = false;
+    const sync = async () => {
+      if (checking || active.current || document.hidden) return;
+      checking = true;
+      try {
+        const latest = await read(session.id, controller.signal);
+        if (!controller.signal.aborted) { setError(''); display(latest); }
+      } catch {
+        if (!controller.signal.aborted) setError('Reconnect and refresh this session.');
+      } finally { checking = false; }
+    };
+    const timer = session.pending ? window.setInterval(sync, 4000)
+      : session.deadline && !session.retry_grade ? window.setInterval(() => {
+        const now = performance.now() + offset.current;
+        setClock(now);
+        if (now >= session.deadline * 1000) { clearInterval(timer); void sync(); }
+      }, 1000) : undefined;
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('online', sync);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('online', sync);
+    };
+  }, [session, learner, busy]);
   async function run(action: () => Promise<void>) {
+    if (active.current) return;
+    active.current = true;
+    reader.current?.abort();
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { active.current = false; setBusy(false); }
   }
-  function resume(id: string) { run(async () => {
-    setSession(await request<Session>(`/sessions/${id}?learner=${encodeURIComponent(learner)}`));
-    setFeedback(false); setAnswer('');
-  }); }
+  function resume(id: string) { void run(async () => display(await read(id))); }
+  function submit() {
+    if (!session) return;
+    void run(async () => {
+      const body = { learner, index: session.index, answer, confidence, ...session.retry_grade, revision: session.revision ?? 0 };
+      try {
+        const next = await request<Session>(`/sessions/${session.id}/answers`, body);
+        display(next);
+        setFeedback(next.answers.length > 0 && !next.pending && !next.retry_grade);
+      } catch (err) {
+        const next = await read(session.id).catch(() => null);
+        if (next) display(next);
+        if (!next || !(next.pending || next.retry_grade || next.done || next.index > session.index ||
+            next.revision !== session.revision)) throw err;
+      }
+    });
+  }
   return <div className={styles.scroll}><div className={styles.container}>
     <header className={styles.hero}>
       <h2>What would you like to practise?</h2><p>Choose a topic, answer questions, and review the concepts you missed.</p></header>
@@ -82,7 +143,7 @@ export function Coach() {
     <p className="sr-only" role="status">{busy ? 'Working with your local model. This may take a moment.' : 'Ready'}</p>
     {!session ? <>
       <form className={styles.card} onSubmit={e => { e.preventDefault(); run(async () => {
-        setSession(await request<Session>('/sessions', { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined }));
+        display(await request<Session>('/sessions', { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined }));
         setFeedback(false); await refresh();
       }); }}>
         <h3>Study session</h3>
@@ -121,8 +182,12 @@ export function Coach() {
         <button disabled={busy} onClick={() => { setSession(null); setAnswer(''); refresh().catch(e => setError(e.message)); }}>Back to preparation</button></div>
       <p className={styles.grounding}>{session.grounding === 'documents' ? 'Grounded in your documents' : 'General model knowledge · verify important facts'}</p>
       {session.sources.length > 0 && <details><summary>Source material</summary><ul>{session.sources.map((s, i) => <li key={i}>{s.source} · page {s.page}</li>)}</ul></details>}
-      {session.deadline > 0 && !session.done && <p role="timer">Time remaining: {Math.max(0, Math.ceil((session.deadline * 1000 - clock) / 1000))} seconds</p>}
-      {feedback && session.answers.length > 0 ? <div className={styles.reveal}>
+      {session.deadline > 0 && !session.done && !session.pending && !session.retry_grade && <p role="timer">Time remaining: {Math.max(0, Math.ceil((session.deadline * 1000 - clock) / 1000))} seconds</p>}
+      {error && !session.done && <button disabled={busy} onClick={() => resume(session.id)}>Refresh session</button>}
+      {session.pending ? <p role="status">Answer received. Grading is in progress.</p> : session.retry_grade ? <>
+        <p role="status">Your answer is saved. Grading was interrupted and no score was recorded.</p>
+        <button className={styles.primary} disabled={busy} onClick={submit}>Retry grading</button>
+      </> : feedback && session.answers.length > 0 ? <div className={styles.reveal}>
         <h3>Answer feedback · {session.answers[session.answers.length - 1].result.score}/100</h3>
         {session.answers[session.answers.length - 1].result.rubric && <div className={styles.row}>
           <p>Reasoning: {session.answers[session.answers.length - 1].result.rubric!.reasoning}/40</p>
@@ -136,6 +201,7 @@ export function Coach() {
       </div> : session.done && session.summary ? <>
         <h3 className={styles.reveal}>Session results · {session.summary.score}%</h3>
         <p>{session.answers.length} of {session.total} questions answered. Unanswered questions count as zero.</p>
+        {session.summary.missed != null && <p>{session.summary.missed} missed · {session.summary.timed_out} timed out</p>}
         {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
         {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {a.result.score}%</summary>
           {a.citation && <blockquote>{a.citation.quote} · {a.citation.source}, page {a.citation.page}</blockquote>}
@@ -143,20 +209,15 @@ export function Coach() {
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
         <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
-      </> : session.question && <form key={session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); run(async () => {
-        setSession(await request<Session>(`/sessions/${session.id}/answers`, { learner, index: session.index, answer, confidence, ...(session.revision ? { revision: session.revision } : {}) }));
-        setFeedback(true);
-        setAnswer('');
-        setConfidence(3);
-      }); }}>
+      </> : session.question && <form key={session.question.key ?? session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); submit(); }}>
         {session.notice && <p role="status">{session.notice}</p>}
         <p>Question {session.index + 1} / {session.total} · {session.question.topic}</p>
         {session.question.adaptive && <p>A targeted question to reinforce the concept you just missed.</p>}
         <Markdown>{session.question.question}</Markdown>
-        {['mcq', 'true_false'].includes(session.question.type) ? <fieldset><legend>Your answer</legend>
+        {['mcq', 'true_false'].includes(session.question.type) ? <fieldset disabled={busy}><legend>Your answer</legend>
           {Object.entries(session.question.type === 'true_false' ? { True: 'True', False: 'False' } : session.question.options).map(([key, value]) =>
-            <label className={styles.choice} key={key}><input type="radio" name="answer" value={key} required checked={answer === key} onChange={() => setAnswer(key)} />{key}: {value}</label>)}
-        </fieldset> : <label>Your reasoning<textarea required rows={7} maxLength={20000} value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Show assumptions, steps, units, and conclusions." /></label>}
+            <label className={styles.choice} key={key}><input type="radio" name="answer" value={key} required checked={answer === key} onChange={() => edit(key)} />{key}: {value}</label>)}
+        </fieldset> : <label>Your reasoning<textarea disabled={busy} required rows={7} maxLength={20000} value={answer} onChange={e => edit(e.target.value)} placeholder="Show assumptions, steps, units, and conclusions." /></label>}
         <DrawingWorkspace question={session.question.question}
           required={session.question.drawing_required} brief={session.question.drawing_prompt} sessionId={session.id} learner={learner} index={session.index} model={selected} />
         <Select label="Confidence" value={String(confidence)} onChange={value => setConfidence(Number(value))} disabled={busy}

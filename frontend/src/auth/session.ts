@@ -29,5 +29,12 @@ export const session = {
   token: async (): Promise<string | null> => {
     try { return await required().getAccessToken(resource); } catch { return null; }
   },
-  signOut: async () => required().signOut(window.location.origin),
+  signOut: async () => {
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith('coach-draft:')) sessionStorage.removeItem(key);
+      }
+    } catch { /* A storage restriction must never block sign-out. */ }
+    return required().signOut(window.location.origin);
+  },
 };
