@@ -238,3 +238,10 @@ def test_selected_source_filters_before_candidate_limit_and_respects_owner():
             workspace_id.reset(other)
     finally:
         workspace_id.reset(token)
+
+
+def test_configured_benchmark_contract_with_deterministic_vectors():
+    from scripts.technical_retrieval import benchmark
+    report = benchmark()
+    assert report['first'] == report['recalled_at_3'] == report['positives'] == 7
+    assert report['false_matches'] == 0 and report['abstentions'] == report['negatives'] == 3
