@@ -34,3 +34,17 @@ test('scroll work coalesces, pauses while reading and resumes at the live edge',
   reader.changed(jump); reader.cancel(); jest.advanceTimersByTime(32);
   expect(jump).toHaveBeenCalledTimes(3);
 });
+
+test('latest reply appears after dragging away and disappears on a manual jump', () => {
+  const show = jest.fn();
+  const reader = followReader(show);
+  reader.begin();
+  reader.position(260, true);
+  expect(show).toHaveBeenLastCalledWith(true);
+  reader.reset(false);
+  const jump = jest.fn();
+  reader.changed(jump);
+  jest.advanceTimersByTime(32);
+  expect(show).toHaveBeenLastCalledWith(false);
+  expect(jump).toHaveBeenCalledWith(false);
+});

@@ -44,7 +44,8 @@ export function PressableScale({ children, onPress, disabled, style, accessibili
   </Pressable>;
 }
 
-export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange, scrollEvents }: {
+export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', right, scroll = true, scrollRef, onContentSizeChange, scrollEvents, floating }: {
+  floating?: ReactNode;
   children: ReactNode; title?: string; subtitle?: string; eyebrow?: ReactNode; accent?: Accent; right?: ReactNode; scroll?: boolean;
   scrollEvents?: Pick<ScrollViewProps, 'onScroll' | 'onScrollBeginDrag' | 'onScrollEndDrag' | 'onMomentumScrollEnd' | 'scrollEventThrottle'>;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>; onContentSizeChange?: () => void;
@@ -66,6 +67,7 @@ export function Screen({ children, title, subtitle, eyebrow, accent = 'blue', ri
     <LinearGradient pointerEvents="none" colors={[soft, colors.background]} style={[styles.wash, { height: insets.top + 280 }]} />
     {scroll ? <ScrollView {...scrollEvents} ref={scrollRef} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" onContentSizeChange={onContentSizeChange}
       contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>{body}</ScrollView> : body}
+    {floating && <View pointerEvents="box-none" style={[styles.floating, { bottom: insets.bottom + 90 }]}>{floating}</View>}
   </View>;
 }
 
@@ -133,12 +135,12 @@ export function Field({ label, hideLabel, accent = 'blue', ...props }: TextInput
   return <View style={styles.field}>
     {!hideLabel && <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>}
     <View>
-    <TextInput accessibilityLabel={label} placeholderTextColor={colors.textFaint} {...props}
-      onFocus={e => { highlight(1); props.onFocus?.(e); }} onBlur={e => { highlight(0); props.onBlur?.(e); }}
-      style={[styles.input, { color: colors.text, backgroundColor: colors.surface,
-        borderColor: colors.border }, props.style]} />
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.focusRing,
-      { borderColor: accentColors(colors, accent).main }, ring]} />
+      <TextInput accessibilityLabel={label} placeholderTextColor={colors.textFaint} {...props}
+        onFocus={e => { highlight(1); props.onFocus?.(e); }} onBlur={e => { highlight(0); props.onBlur?.(e); }}
+        style={[styles.input, { color: colors.text, backgroundColor: colors.surface,
+          borderColor: colors.border }, props.style]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.focusRing,
+        { borderColor: accentColors(colors, accent).main }, ring]} />
     </View>
   </View>;
 }
@@ -233,6 +235,7 @@ const COLOR_TRANSITION = {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  floating: { position: 'absolute', alignSelf: 'center' },
   wash: { position: 'absolute', top: 0, left: 0, right: 0 },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20, gap: Spacing.three },
   header: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.three, marginBottom: Spacing.one },

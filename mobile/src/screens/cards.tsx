@@ -1,9 +1,9 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, ProgressBar, Screen } from '@/components/ui';
 import { CASCADE } from '@/constants/motion';
@@ -20,6 +20,7 @@ const COVERS: Accent[] = ['green', 'blue', 'amber', 'coral'];
 
 export function Cards() {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ export function Cards() {
       setError(''); setDecks(result.value?.decks ?? []); setOffline(result.offline);
     } catch (e) {
       setError((e as Error).message);
-    }
+    } finally { setLoading(false); }
   }, []);
   useFocusEffect(useCallback(() => { void Promise.resolve().then(load); }, [load]));
 
@@ -67,7 +68,7 @@ export function Cards() {
     </Card>
     <Notice text={notice} />
     <Notice text={error} kind="error" />
-    {decks.length === 0 && !error && <EmptyDecks />}
+    {decks.length === 0 && !error && (loading ? <DeckPlaceholders /> : <EmptyDecks />)}
     <View style={styles.grid}>
       {decks.map((d, i) => <Link key={d.id} href={{ pathname: '/deck/[id]', params: { id: d.id } }} asChild>
         <DeckTile index={i} deck={d} accent={COVERS[i % COVERS.length]} mastered={mastered[d.id] ?? 0} />
@@ -106,6 +107,23 @@ function DeckTile({ deck, accent, mastered, onPress, index }: { index: number; d
       </View>
     </PressableScale>
   </Animated.View>;
+}
+
+function DeckPlaceholders() {
+  const colors = useTheme();
+  const block = { backgroundColor: colors.backgroundElement };
+  return <View accessible accessibilityLabel="Loading decks" accessibilityState={{ busy: true }} style={styles.grid}>
+    {[0, 1].map(i => <View key={i} style={styles.tileSlot}>
+      <View style={[styles.tile, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+        <View style={[styles.cover, block]} />
+        <View style={styles.tileText}>
+          <View style={[block, { borderRadius: 8, height: 18, width: '80%' }]} />
+          <View style={[block, { borderRadius: 6, height: 14, width: '45%' }]} />
+          <View style={[block, { borderRadius: 4, height: 8, marginVertical: 10 }]} />
+        </View>
+      </View>
+    </View>)}
+  </View>;
 }
 
 function EmptyDecks() {

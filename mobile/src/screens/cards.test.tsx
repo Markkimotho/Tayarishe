@@ -93,3 +93,14 @@ test('rapid conflicting taps commit only one card and the next card is face up',
   expect(screen.queryByText('Photosynthesis')).toBeNull();
   expect(JSON.parse((await AsyncStorage.getItem('cache:mastery:d1'))!)).toEqual(['c1']);
 });
+
+test('a slow first load does not tell the learner that their collection is empty', async () => {
+  let respond!: (value: { decks: never[] }) => void;
+  (getJson as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  await render(<Cards />);
+  expect(screen.getByLabelText('Loading decks')).toBeTruthy();
+  expect(screen.queryByText('No decks yet.')).toBeNull();
+  respond({ decks: [] });
+  expect(await screen.findByText('No decks yet.')).toBeTruthy();
+  expect(screen.queryByLabelText('Loading decks')).toBeNull();
+});

@@ -23,7 +23,7 @@ export function answerBuffer(write: (text: string) => void) {
 }
 
 /** Only a user scroll can detach the reader. Content growth alone never does. */
-export function followReader() {
+export function followReader(onDetached?: (detached: boolean) => void) {
   let pinned = true;
   let dragging = false;
   let userScroll = false;
@@ -39,6 +39,7 @@ export function followReader() {
       pinned = true;
       dragging = userScroll = false;
       animateNext = animated;
+      onDetached?.(false);
     },
     begin() {
       cancel();
@@ -50,6 +51,7 @@ export function followReader() {
       if (ended) dragging = false;
       pinned = !dragging && distance <= 48;
       if (pinned) userScroll = false;
+      if (!dragging) onDetached?.(!pinned);
     },
     changed(jump: (animated: boolean) => void) {
       if (!pinned || frame !== undefined) return;
