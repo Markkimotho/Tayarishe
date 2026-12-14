@@ -21,16 +21,16 @@ test('a burst paints the first word promptly and flushes every remaining charact
 
 test('scroll work coalesces, pauses while reading and resumes at the live edge', () => {
   const jump = jest.fn();
-  const reader = followReader(jump);
+  const reader = followReader();
   reader.reset(true);
-  reader.changed(); reader.changed(); jest.advanceTimersByTime(32);
-  reader.changed(); jest.advanceTimersByTime(32);
+  reader.changed(jump); reader.changed(jump); jest.advanceTimersByTime(32);
+  reader.changed(jump); jest.advanceTimersByTime(32);
   expect(jump.mock.calls).toEqual([[true], [false]]);
-  reader.changed(); reader.begin(); reader.position(0); reader.changed();
-  reader.position(220, true); reader.changed(); jest.advanceTimersByTime(32);
+  reader.changed(jump); reader.begin(); reader.position(0); reader.changed(jump);
+  reader.position(220, true); reader.changed(jump); jest.advanceTimersByTime(32);
   expect(jump).toHaveBeenCalledTimes(2);
-  reader.position(12); reader.changed(); jest.advanceTimersByTime(32);
+  reader.position(12); reader.changed(jump); jest.advanceTimersByTime(32);
   expect(jump).toHaveBeenCalledTimes(3);
-  reader.changed(); reader.cancel(); jest.advanceTimersByTime(32);
+  reader.changed(jump); reader.cancel(); jest.advanceTimersByTime(32);
   expect(jump).toHaveBeenCalledTimes(3);
 });

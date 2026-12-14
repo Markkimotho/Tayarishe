@@ -1,13 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type IconName } from '@/components/ui';
-import { EASE_OUT } from '@/constants/motion';
+import { REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,10 +40,9 @@ const MODES: { value: Mode; label: string; icon: IconName; about: string }[] = [
 ];
 type Recent = Pick<Session, 'id' | 'topic' | 'mode'> & { completed: boolean };
 const fetchSession = (id: string) => getJson<Session>(`/api/coach/sessions/${id}?learner=me`);
-const ENTER = FadeInDown.duration(220).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 8 }] });
-
 export function Coach() {
   const colors = useTheme();
+  const reduced = useReducedMotion();
   const [topic, setTopic] = useState('');
   const { profile, workspace } = useProfile();
   const [mode, setMode] = useState<Mode>(() => coachModeFor(profile.goal));   // starts on the learner's goal
@@ -222,7 +221,7 @@ export function Coach() {
       <ProgressBar value={completed / planned} accent="coral" label="Practice progress" />
     </View>}
 
-    {last && <Animated.View key={`fb-${session?.answers.length}`} entering={ENTER}>
+    {last && <Animated.View key={`fb-${session?.answers.length}`} entering={reduced ? undefined : SUBTLE_REVEAL}>
       <Card tone="soft" accent={last.score >= 70 ? 'green' : 'amber'}>
         <View style={styles.scoreRow}>
           <ScoreBadge score={last.score} />
@@ -234,7 +233,7 @@ export function Coach() {
       </Card>
     </Animated.View>}
 
-    {session && !session.done && session.question && <Animated.View key={`q-${session.index}`} entering={ENTER}>
+    {session && !session.done && session.question && <Animated.View key={session.question.key ?? `q-${session.index}`} entering={reduced ? undefined : REVEAL}>
       <Card>
         <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{session.question.question}</Text>
         <FormattedStudy text={questionText(session.question)} label="question" />
@@ -257,7 +256,7 @@ export function Coach() {
       </Card>
     </Animated.View>}
 
-    {session?.done && session.summary && <Card tone="soft" accent={good ? 'green' : 'coral'} style={styles.summary}>
+    {session?.done && session.summary && <Animated.View entering={reduced ? undefined : REVEAL}><Card tone="soft" accent={good ? 'green' : 'coral'} style={styles.summary}>
       <Celebration play={good} />
       <ScoreBadge score={session.summary.score} large />
       <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text>
@@ -296,7 +295,7 @@ export function Coach() {
         setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setSession(null);
       }} />
       <Button disabled={busy} label="Practise again" variant="secondary" accent="coral" icon={{ ios: 'arrow.clockwise', android: 'refresh' }} onPress={() => setSession(null)} />
-    </Card>}
+    </Card></Animated.View>}
   </Screen>;
 }
 

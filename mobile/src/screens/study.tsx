@@ -60,7 +60,8 @@ export function Study() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const reduced = useReducedMotion();
-  const [reader] = useState(() => followReader(animated => scroll.current?.scrollToEnd({ animated })));
+  const [reader] = useState(followReader);
+  const followAnswer = useCallback(() => reader.changed(animated => scroll.current?.scrollToEnd({ animated })), [reader]);
   const buffer = useRef<ReturnType<typeof answerBuffer> | null>(null);
   const scrollEvents = useMemo(() => {
     const position = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>, end = false) =>
@@ -157,7 +158,7 @@ export function Study() {
   const ideas = studyIdeas(mode, profile);
   const goalDone = today >= profile.daily_goal;
 
-  return <Screen title="Study" accent={accent} scrollRef={scroll} scrollEvents={scrollEvents} onContentSizeChange={messages.length ? reader.changed : undefined}
+  return <Screen title="Study" accent={accent} scrollRef={scroll} scrollEvents={scrollEvents} onContentSizeChange={messages.length ? followAnswer : undefined}
     eyebrow={<Text style={[styles.eyebrow, { color: colors.textSecondary }]}>{name ? `${hello}, ${name}` : hello}</Text>}
     right={<Avatar seed={`${workspace}:${profile.avatar_seed}`} name={name} size={46} label={name ? `${name}'s avatar` : 'Your avatar'} />}>
     {messages.length === 0 && <Card style={styles.today}>

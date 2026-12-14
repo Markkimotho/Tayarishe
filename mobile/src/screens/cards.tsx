@@ -1,10 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, ProgressBar, Screen } from '@/components/ui';
+import { CASCADE } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
@@ -68,18 +70,19 @@ export function Cards() {
     {decks.length === 0 && !error && <EmptyDecks />}
     <View style={styles.grid}>
       {decks.map((d, i) => <Link key={d.id} href={{ pathname: '/deck/[id]', params: { id: d.id } }} asChild>
-        <DeckTile deck={d} accent={COVERS[i % COVERS.length]} mastered={mastered[d.id] ?? 0} />
+        <DeckTile index={i} deck={d} accent={COVERS[i % COVERS.length]} mastered={mastered[d.id] ?? 0} />
       </Link>)}
     </View>
   </Screen>;
 }
 
-function DeckTile({ deck, accent, mastered, onPress }: { deck: DeckSummary; accent: Accent; mastered: number; onPress?: () => void }) {
+function DeckTile({ deck, accent, mastered, onPress, index }: { index: number; deck: DeckSummary; accent: Accent; mastered: number; onPress?: () => void }) {
   const colors = useTheme();
   const { main, deep } = accentColors(colors, accent);
   const empty = deck.card_count === 0;
   const status = empty ? 'Empty deck' : mastered === deck.card_count ? 'All mastered' : mastered > 0 ? `${mastered} of ${deck.card_count} mastered` : 'Not started';
-  return <View style={styles.tileSlot}>
+  const reduced = useReducedMotion();
+  return <Animated.View entering={reduced ? undefined : CASCADE[index]} style={styles.tileSlot}>
     <PressableScale onPress={onPress} accessibilityRole="link" accessibilityLabel={`${deck.name}, ${deck.card_count} cards, ${status}`}
       style={[styles.tile, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}>
       <LinearGradient colors={[main, deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cover}>
@@ -102,7 +105,7 @@ function DeckTile({ deck, accent, mastered, onPress }: { deck: DeckSummary; acce
         <Text style={[styles.status, { color: mastered > 0 ? main : colors.textFaint }]}>{status}</Text>
       </View>
     </PressableScale>
-  </View>;
+  </Animated.View>;
 }
 
 function EmptyDecks() {

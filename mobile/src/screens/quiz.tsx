@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
-import { EASE_OUT } from '@/constants/motion';
+import { CASCADE, REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { postJson } from '@/utils/api';
@@ -15,13 +15,9 @@ import { recordStudy } from '@/utils/streak';
 
 interface Question { citation?: { source: string; page: string | number; quote: string }; question: string; options?: Record<string, string>; correct?: string; explanation?: string; source?: string }
 
-// Questions arrive together in reading order: a short, shrinking stagger for the first few
-// (0, 40, 70, 90ms); the rest arrive with the fourth, so the group settles in about 350ms.
-const enterQuestion = (i: number) => FadeInDown.duration(260).delay([0, 40, 70, 90][i] ?? 90).easing(EASE_OUT)
-  .withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] });
-
 export function Quiz() {
   const colors = useTheme();
+  const reduced = useReducedMotion();
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState<'5' | '10'>('5');
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -75,7 +71,7 @@ export function Quiz() {
       <ProgressBar value={answered / questions.length} accent="amber" label="Quiz progress" />
     </View>}
 
-    {questions.map((q, i) => <Animated.View key={`${q.question}-${i}`} entering={enterQuestion(i)}>
+    {questions.map((q, i) => <Animated.View key={`${q.question}-${i}`} entering={reduced ? undefined : CASCADE[Math.min(i, CASCADE.length - 1)]}>
       <Card>
         <View style={styles.qHead}>
           <View style={[styles.number, { backgroundColor: colors.amberSoft }]}><Text style={[styles.numberText, { color: colors.amberDeep }]}>{i + 1}</Text></View>
@@ -85,14 +81,14 @@ export function Quiz() {
         {answers[i] && q.citation && <Body muted>{q.citation.source} · {q.citation.page} · “{q.citation.quote}”</Body>}
         {Object.entries(q.options ?? {}).map(([letter, text]) => <OptionButton key={letter} letter={letter} text={text} accent="amber"
           state={stateOf(q, i, letter)} disabled={!!answers[i]} onPress={() => choose(i, letter)} />)}
-        {answers[i] && <View style={[styles.feedback, { backgroundColor: answers[i] === q.correct ? colors.successSoft : colors.dangerSoft }]}>
+        {answers[i] && <Animated.View entering={reduced ? undefined : SUBTLE_REVEAL} style={[styles.feedback, { backgroundColor: answers[i] === q.correct ? colors.successSoft : colors.dangerSoft }]}>
           <Body>{answers[i] === q.correct ? 'Correct.' : `Not quite: the answer is ${q.correct}.`} {q.explanation ?? ''}</Body>
           <FormattedStudy text={q.explanation ?? ''} label={`explanation ${i + 1}`} />
-        </View>}
+        </Animated.View>}
       </Card>
     </Animated.View>)}
 
-    {finished && <Card tone="soft" accent={ratio >= 0.6 ? 'green' : 'amber'} style={styles.result}>
+    {finished && <Animated.View entering={reduced ? undefined : REVEAL}><Card tone="soft" accent={ratio >= 0.6 ? 'green' : 'amber'} style={styles.result}>
       {/* Silent: the last answer already gave its haptic in this same moment. */}
       <Celebration play={ratio >= 0.6} haptic={false} />
       <View style={[styles.trophy, { backgroundColor: ratio >= 0.6 ? colors.green : colors.amber }]}>
@@ -102,7 +98,7 @@ export function Quiz() {
       <Notice text={`You scored ${score} of ${questions.length}.`} />
       <Body muted center>{ratio === 1 ? 'Perfect. You know this cold.' : ratio >= 0.6 ? 'Nice work. Review the ones you missed and go again.' : 'Every miss is a lesson. Try another round.'}</Body>
       <Button label="New quiz" variant="secondary" accent="amber" onPress={() => { setQuestions([]); setAnswers({}); }} />
-    </Card>}
+    </Card></Animated.View>}
   </Screen>;
 }
 
