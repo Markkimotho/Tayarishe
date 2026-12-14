@@ -245,3 +245,15 @@ def test_configured_benchmark_contract_with_deterministic_vectors():
     report = benchmark()
     assert report['first'] == report['recalled_at_3'] == report['positives'] == 7
     assert report['false_matches'] == 0 and report['abstentions'] == report['negatives'] == 3
+
+
+def test_ocr_preview_matches_exact_workspace_and_chunk():
+    scan = doc('Formula ' * 100, extraction='ocr', ocr_extra='Output')
+    vectorstore.ingest_documents([scan])
+    key = scan.metadata['id']
+    assert vectorstore.ocr_preview(key) == dict(text=scan.page_content[:500], possible_labels='Output')
+    token = workspace_id.set('other-reader')
+    try:
+        assert vectorstore.ocr_preview(key) is None
+    finally:
+        workspace_id.reset(token)

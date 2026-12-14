@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from prometheus_client import Gauge, Counter
 
 from app.config import get_base_settings
@@ -64,8 +65,11 @@ def enqueue(kind, payload):
 def snapshot(row):
     # Expose the original display name only. Paths and scrape prompts stay server-side.
     source = json.loads(row['payload']).get('source') if row['kind'] == 'file' else None
+    result = row['result'].copy()
+    if result.pop('ocr_chunk', None):
+        result['ocr_preview'] = True
     return dict(id=row['id'], source=source, state=row['state'], attempts=row['attempts'],
-                result=row['result'], error=row['error'])
+                result=result, error=row['error'])
 
 
 @router.get('')
@@ -79,6 +83,17 @@ def get_job(job_id: str):
     if not row:
         raise HTTPException(404, 'Job not found')
     return snapshot(row)
+
+
+@router.get('/{job_id}/preview')
+def preview(job_id: str):
+    from app.vectorstore import ocr_preview
+    row = store().get(workspace_id.get(), job_id)
+    key = row['result'].get('ocr_chunk') if row and row['state'] == 'completed' else None
+    data = ocr_preview(key) if key else None
+    if not data:
+        raise HTTPException(404, 'This scan preview is no longer available.')
+    return JSONResponse(data, headers={'Cache-Control': 'private, no-store'})
 
 
 @router.post('/{job_id}/retry')
@@ -164,7 +179,10 @@ def run_once(worker_id='embedded'):
             if not docs:
                 raise UnreadableUpload()
             added = ingest_documents(docs, job=job)
-        store().complete(job['id'], job['run_token'], dict(chunks_added=added), time.time())
+        result = dict(chunks_added=added)
+        if job['kind'] == 'file' and docs[0].metadata.get('extraction') == 'ocr':
+            result['ocr_chunk'] = docs[0].metadata.get('id')
+        store().complete(job['id'], job['run_token'], result, time.time())
         JOB_RESULTS.labels('success').inc()
         if job['kind'] == 'file':
             current = store().get(job['workspace'], job['id'])

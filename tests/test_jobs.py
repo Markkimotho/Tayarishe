@@ -108,3 +108,26 @@ def test_partial_disk_write_rolls_back_the_batch_and_reports_storage_unavailable
     assert response.status_code == 507 and 'private' not in response.text
     assert len(attempts) == 2 and not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))
     assert not client.get('/api/kb/jobs').json()['jobs']
+
+
+def test_scan_preview_is_on_demand_and_unavailable_after_chunk_removal(tmp_path):
+    from unittest.mock import Mock
+    image = tmp_path / 'notes.jpg'
+    image.write_bytes(b'fixture')
+    scan = Document(page_content='Private formula', metadata=dict(id='chunk', extraction='ocr', ocr_extra='Input Output'))
+    job = enqueue('file', dict(path=str(image), source='notes.jpg'))
+    url = f"/api/kb/jobs/{job['id']}/preview"
+    assert client.get(url).status_code == 404
+    with patch('app.extraction.extract', return_value=[scan]), patch('app.vectorstore.ingest_documents', return_value=1):
+        assert run_once()
+    assert get_job(job['id'])['result']['ocr_preview']
+    assert 'Private formula' not in client.get('/api/kb/jobs').text
+    collection = Mock()
+    collection.get.return_value = dict(documents=['Private formula'], metadatas=[scan.metadata])
+    with patch('app.vectorstore.get_vectorstore', return_value=Mock(_collection=collection)):
+        response = client.get(url)
+        assert response.json() == dict(text='Private formula', possible_labels='Input Output')
+        assert 'no-store' in response.headers['cache-control']
+        collection.get.assert_called_once_with(ids=['chunk'], include=['documents', 'metadatas'])
+        collection.get.return_value = dict(documents=[], metadatas=[])
+        assert client.get(url).status_code == 404

@@ -159,6 +159,27 @@ def count_chunks() -> int:
     return store.count() if db.enabled() else store._collection.count()
 
 
+def ocr_preview(key: str) -> dict | None:
+    """Resolve a job's first chunk in the current workspace, never by filename."""
+    store = get_vectorstore()
+    if db.enabled():
+        with db.transaction() as conn:
+            row = conn.execute(
+                'SELECT content, metadata FROM app.chunks WHERE workspace = %s AND collection = %s AND id = %s',
+                (store.workspace, store.collection, key)).fetchone()
+        if not row:
+            return None
+        text, meta = row['content'], row['metadata']
+    else:
+        result = store._collection.get(ids=[key], include=['documents', 'metadatas'])
+        if not result['documents']:
+            return None
+        text, meta = result['documents'][0], result['metadatas'][0]
+    if meta.get('extraction') != 'ocr':
+        return None
+    return dict(text=text[:500], possible_labels=meta.get('ocr_extra', '')[:200])
+
+
 def list_sources() -> list[dict]:
     """Return the distinct sources in the KB with per-source chunk counts.
 
