@@ -505,3 +505,65 @@ def test_interview_probes_follow_the_learners_reasoning(local_runtime, answer, c
     assert expected in data['probe_focus'] and data['student_answer'] == answer
     assert data['dimensions'] == rubric and next_state['question']['probe']
     assert next_state['planned'] == 2 and next_state['base_answered'] == 1
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'postgres'])
+def test_start_retry_has_one_generation_and_replays_current_progress(backend, request, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from app.config import get_base_settings
+
+    if backend == 'postgres':
+        request.getfixturevalue('pg')
+        monkeypatch.setattr(get_base_settings(), 'storage_backend', 'postgres')
+    path = '/api/coach/sessions'
+    body = dict(learner='alice', model='test:7b', topic='Physics', n=2, start_key='a' * 32)
+    arrived, release = Event(), Event()
+
+    def generate(*args):
+        arrived.set()
+        assert release.wait(10)
+        return QUESTIONS
+
+    with patch('app.coach.generate_questions', side_effect=generate) as calls, ThreadPoolExecutor(1) as pool:
+        first = pool.submit(client.post, path, json=body)
+        try:
+            assert arrived.wait(5)
+            assert client.get('/api/coach/history?learner=alice').json()['sessions'] == []
+            assert client.post(path, json=body).status_code == 409
+        finally:
+            release.set()
+        state = first.result().json()
+        assert submit(state).status_code == 200
+        retried = TestClient(app).post(path, json=body).json()
+        assert retried['id'] == state['id'] and retried['index'] == 1
+        assert client.post(path, json=dict(body, topic='Chemistry')).status_code == 409
+        assert calls.call_count == 1
+        assert client.post(path, json=dict(body, learner='bob')).json()['id'] != state['id']
+
+
+def test_generation_failure_releases_start_key():
+    key = 'b' * 32
+    with patch('app.coach.generate_questions', side_effect=ValueError('bad')):
+        assert client.post('/api/coach/sessions', json=dict(learner='alice', topic='Physics', model='test:7b',
+                                                         n=2, start_key=key)).status_code == 502
+    assert start(start_key=key)['id'] == start(start_key=key)['id']
+
+
+def test_superseded_start_cannot_overwrite_retry(monkeypatch):
+    from app import coach
+    clock = Mock(return_value=1000)
+    monkeypatch.setattr(coach, 'time', SimpleNamespace(time=clock))
+    body = dict(learner='alice', model='test:7b', topic='Physics', n=2, start_key='c' * 32)
+    path = '/api/coach/sessions'
+
+    def stale(*args):
+        clock.return_value += coach.START_LEASE_SECONDS + 1
+        with patch('app.coach.generate_questions', return_value=QUESTIONS):
+            assert client.post(path, json=body).status_code == 200
+        return list(reversed(QUESTIONS))
+
+    with patch('app.coach.generate_questions', side_effect=stale):
+        assert client.post(path, json=body).status_code == 409
+    assert client.post(path, json=body).json()['question']['question'] == QUESTIONS[0]['question']
+    assert len(client.get('/api/coach/history?learner=alice').json()['sessions']) == 1

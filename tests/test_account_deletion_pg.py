@@ -15,7 +15,7 @@ from app.workspace import identity_id, workspace_id
 from tests.support.fake_issuer import FakeIssuer
 
 pytestmark = pytest.mark.usefixtures('pg')
-TABLES = ['flashcard_decks', 'coach_sessions', 'drawings', 'ingestion_jobs', 'usage_events', 'chunks', 'learner_profiles']
+TABLES = ['flashcard_decks', 'coach_sessions', 'coach_starts', 'drawings', 'ingestion_jobs', 'usage_events', 'chunks', 'learner_profiles']
 client = TestClient(app)
 
 
@@ -48,6 +48,7 @@ def fill(workspace):
         flashcards.create_deck('Private deck', [dict(front='a', back='b')])
         vectorstore.get_vectorstore().add_documents([Document(page_content='private note', metadata=dict(source='n.pdf', page=1, id='c1'))])
         with coach.connect() as db:
+            assert db.reserve_start('request', 'token', 1000, 600)
             coach.save(db, dict(id='s1', learner='ann', topic='t', mode='recap', answers=[], questions=[]))
         with drawings.connect() as db:
             db.insert('d1', workspace, dict(id='d1', question='q'), b'png')

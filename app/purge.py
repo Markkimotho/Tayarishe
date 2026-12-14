@@ -83,7 +83,8 @@ def _coach(workspace: str) -> int:
     from app import db
     if db.enabled():
         with db.transaction() as conn:
-            return (conn.execute('DELETE FROM app.coach_sessions WHERE workspace = %s', (workspace,)).rowcount
+            return (conn.execute('DELETE FROM app.coach_starts WHERE workspace = %s', (workspace,)).rowcount
+                    + conn.execute('DELETE FROM app.coach_sessions WHERE workspace = %s', (workspace,)).rowcount
                     + conn.execute('DELETE FROM app.drawings WHERE workspace = %s', (workspace,)).rowcount)
     return _remove_tree(Path(get_base_settings().coach_db).parent / 'workspaces' / workspace)
 

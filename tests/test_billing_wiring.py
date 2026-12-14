@@ -315,3 +315,25 @@ def test_only_committed_coach_grade_is_settled(billing, tmp_path, monkeypatch):
     assert client.post(path, json=body).status_code == 409
     assert len(billing.paths('/settle')) == 1 and len(billing.paths('/release')) == 2
     assert billing.available == 1_000_000 - 150
+
+
+def test_only_committed_start_is_settled_after_failed_generation_and_replay(billing, tmp_path, monkeypatch):
+    from app import coach
+
+    monkeypatch.setattr(get_base_settings(), 'coach_db', str(tmp_path / 'sessions.sqlite3'))
+    results = iter([[], [dict(type='free_response', topic='SQL', question=q, answer='Rows', explanation='Use keys.')
+                         for q in ('What is joined?', 'What does a SELECT return?')]])
+
+    def generate(*args):
+        record(usage())
+        return next(results)
+
+    monkeypatch.setattr(coach, 'generate_questions', generate)
+    body = dict(learner='me', start_key='f' * 32, evidence='general', topic='SQL', n=2)
+    path = '/api/coach/sessions'
+    assert client.post(path, json=body).status_code == 502
+    created = client.post(path, json=body)
+    assert created.status_code == 200
+    assert client.post(path, json=body).json()['id'] == created.json()['id']
+    assert len(billing.paths('/settle')) == 1 and len(billing.paths('/release')) == 2
+    assert billing.available == 1_000_000 - 150

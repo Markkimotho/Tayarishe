@@ -1,4 +1,5 @@
 """Persistent local preparation sessions; answers and timers are server-owned."""
+import hashlib
 import json
 import sqlite3
 import time
@@ -29,6 +30,7 @@ router = APIRouter(prefix='/api/coach', tags=['Preparation coach'])
 
 
 class Start(BaseModel):
+    start_key: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_-]{16,80}$')
     source: str | None = Field(default=None, min_length=1, max_length=512)
     profile: PromptProfile = Field(default_factory=PromptProfile)
     learner: str = Field(min_length=1, max_length=100)
@@ -294,6 +296,48 @@ def history(learner: str):
 
 @router.post('/sessions')
 def start(req: Start):
+    if not req.start_key:
+        session = _generate(req)
+        with connect() as db:
+            save(db, session)
+        return public(session)
+
+    # One durable identity per learner and request. No lock is held during inference.
+    key = hashlib.sha256(json.dumps([req.learner, req.start_key]).encode()).hexdigest()
+    fingerprint = hashlib.sha256(json.dumps(req.model_dump(mode='json'), sort_keys=True).encode()).hexdigest()
+    token = uuid.uuid4().hex
+    meter = current_meter()
+    if meter:
+        meter.billable = False
+    with connect() as db:
+        if not db.reserve_start(key, token, time.time(), START_LEASE_SECONDS):
+            raise HTTPException(409, 'Still preparing this session. Check recent sessions or retry shortly.')
+        previous = db.get(key, req.learner, for_update=True)
+        if previous:
+            if previous.get('start_fingerprint') != fingerprint:
+                raise HTTPException(409, 'These settings differ from the original request.')
+            db.release_start(key, token)
+            return public(previous)
+    try:
+        session = _generate(req)
+        session.update(id=key, start_fingerprint=fingerprint)
+        with connect() as db:
+            if not db.release_start(key, token):
+                raise HTTPException(409, 'This request was superseded. Check recent sessions.')
+            save(db, session)
+    except Exception:
+        with connect() as db:
+            db.release_start(key, token)
+        raise
+    if meter:
+        meter.billable = True
+    return public(session)
+
+
+START_LEASE_SECONDS = 600
+
+
+def _generate(req: Start):
     from app import profile as profile_store
     req = req.model_copy(update={'profile': profile_store.tailor(req.profile)})   # pitched to the learner's profile
     if req.source is not None and req.evidence != 'notes':
@@ -350,9 +394,7 @@ def start(req: Start):
                    deadline=now + req.minutes * 60 if req.mode == 'exam' and req.minutes else 0,
                    context=context, material=material, grounding=grounding, sources=[dict(source=d.metadata.get('source', 'unknown'),
                    page=d.metadata.get('page', '?')) for d in docs], followed_up=False)
-    with connect() as db:
-        save(db, session)
-    return public(session)
+    return session
 
 
 @router.get('/sessions/{session_id}')

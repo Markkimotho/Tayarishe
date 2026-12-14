@@ -22,6 +22,14 @@ class SqliteSessions:
         if not self.conn.in_transaction:
             self.conn.execute('BEGIN IMMEDIATE')
 
+    def reserve_start(self, key: str, token: str, now: float, ttl: int) -> bool:
+        self._lock()
+        self.conn.execute('DELETE FROM starts WHERE expires <= ?', (now,))
+        return self.conn.execute('INSERT OR IGNORE INTO starts VALUES (?, ?, ?)', (key, token, now + ttl)).rowcount == 1
+
+    def release_start(self, key: str, token: str) -> bool:
+        return self.conn.execute('DELETE FROM starts WHERE id=? AND token=?', (key, token)).rowcount == 1
+
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
         if for_update:
             self._lock()
@@ -72,6 +80,7 @@ class SqliteDrawings:
 def sqlite_sessions(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=30)
+    conn.execute('CREATE TABLE IF NOT EXISTS starts (id TEXT PRIMARY KEY, token TEXT, expires REAL)')
     conn.execute('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, learner TEXT, body TEXT)')
     return conn
 
@@ -106,6 +115,17 @@ def _personal_workspace() -> bool:
 class PgSessions:
     def __init__(self, conn):
         self.conn = conn
+
+    def reserve_start(self, key: str, token: str, now: float, ttl: int) -> bool:
+        workspace = workspace_id.get()
+        self.conn.execute('DELETE FROM app.coach_starts WHERE workspace=%s AND expires <= %s', (workspace, now))
+        return self.conn.execute(
+            'INSERT INTO app.coach_starts (workspace, id, token, expires) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+            (workspace, key, token, now + ttl)).rowcount == 1
+
+    def release_start(self, key: str, token: str) -> bool:
+        return self.conn.execute('DELETE FROM app.coach_starts WHERE workspace=%s AND id=%s AND token=%s',
+                                 (workspace_id.get(), key, token)).rowcount == 1
 
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
         row = self.conn.execute('SELECT body FROM app.coach_sessions WHERE workspace=%s AND id=%s AND (%s OR learner=%s)' + (' FOR UPDATE' if for_update else ''),
