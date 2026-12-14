@@ -20,6 +20,10 @@ WORKER_HEARTBEAT = Gauge('tayarishe_worker_heartbeat_timestamp', 'Worker heartbe
 JOB_RESULTS = Counter('tayarishe_ingestion_results_total', 'Ingestion outcomes', ['status'])
 
 
+class UnreadableUpload(ValueError):
+    """No text survived extraction."""
+
+
 def store():
     """The queue store for the configured storage backend."""
     return get_store()
@@ -35,7 +39,7 @@ def admit(items):
         store().admit(workspace_id.get(), identity_id.get(), items)
     except QueueFull:
         raise HTTPException(429, 'Workspace ingestion queue is full. Retry later.') from None
-    return [dict(id=key, state='pending') for key, _, _ in items]
+    return [dict(id=key, state='pending', source=payload.get('source')) for key, _, payload in items]
 
 
 def enqueue(kind, payload):
@@ -43,7 +47,9 @@ def enqueue(kind, payload):
 
 
 def snapshot(row):
-    return dict(id=row['id'], state=row['state'], attempts=row['attempts'],
+    # Expose the original display name only. Paths and scrape prompts stay server-side.
+    source = json.loads(row['payload']).get('source') if row['kind'] == 'file' else None
+    return dict(id=row['id'], source=source, state=row['state'], attempts=row['attempts'],
                 result=row['result'], error=row['error'])
 
 
@@ -135,7 +141,7 @@ def run_once(worker_id='embedded'):
         with job_scope(job['workspace'], 'kb_upload' if job['kind'] == 'file' else 'kb_scrape'):
             docs = extract(payload['path'], source_name=payload['source']) if job['kind'] == 'file' else search_and_scrape(**payload)
             if not docs:
-                raise ValueError('No readable content')
+                raise UnreadableUpload()
             added = ingest_documents(docs, job=job)
         store().complete(job['id'], job['run_token'], dict(chunks_added=added), time.time())
         JOB_RESULTS.labels('success').inc()
@@ -149,6 +155,9 @@ def run_once(worker_id='embedded'):
     except Exception as exc:
         # Raw parser/provider exceptions can contain private document fragments.
         message = exc.detail if getattr(exc, 'status_code', None) == 402 else 'Ingestion failed. Check readiness or retry with another file.'
+        if isinstance(exc, UnreadableUpload):
+            message = ('No readable text found. Try a clear, upright photo or a searchable PDF.'
+                       if job['kind'] == 'file' else 'No readable web content found. Try a different topic.')
         store().fail(job['id'], job['run_token'], message, time.time())
         JOB_RESULTS.labels('error').inc()
         logging.getLogger('app.jobs').error('ingestion_failed', extra={'error_type': type(exc).__name__})
