@@ -72,7 +72,8 @@ jobs:
       - run: docker logs prep-smoke
         if: failure()
   deterministic:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 ships the v16 client required by the restore rehearsal.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16
