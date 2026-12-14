@@ -80,3 +80,9 @@ test('discard a superseded token lookup before the request is sent', async () =>
   await expect(getJson('/api/profile')).rejects.toThrow('Sign-in changed');
   expect(signedOut).not.toHaveBeenCalled();
 });
+
+test('a stream consumer failure is not mislabeled as a disconnect', async () => {
+  global.fetch = jest.fn(async () => streamingResponse(['data: {"type":"token","text":"a"}\n\n'])) as unknown as typeof fetch;
+  const fault = new Error('render fault');
+  await expect(stream('/stream', {}, () => { throw fault; })).rejects.toBe(fault);
+});

@@ -81,16 +81,16 @@ export async function stream(path: string, body: unknown, onEvent: (event: Strea
     if (frame.type === 'done') finished = true;
     onEvent(frame as StreamEvent);
   });
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (scope !== scoped('')) throw new Error('Sign-in changed.');
-      if (done && !finished) throw new Error('Missing completion event');
-      if (done) break;
-      push(decoder.decode(value, { stream: true }));
-    }
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error;
-    throw new ApiError('The connection dropped before the answer finished. Check your connection and try again.', 0);
+  const disconnected = () => new ApiError('The connection dropped before the answer finished. Check your connection and try again.', 0);
+  for (;;) {
+    const { done, value } = await reader.read().catch(error => {
+      if (error?.name === 'AbortError') throw error;
+      throw disconnected();
+    });
+    if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
+    if (signal?.aborted) return;
+    if (done && !finished) throw disconnected();
+    if (done) break;
+    push(decoder.decode(value, { stream: true }));
   }
 }

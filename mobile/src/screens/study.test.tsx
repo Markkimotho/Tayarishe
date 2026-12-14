@@ -57,3 +57,52 @@ test('adding notes uploads a file and says what happens next', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Add notes (PDF or photo)' }));
   expect(await screen.findByText(/being read/)).toBeTruthy();
 });
+
+test('switching stops the old request, drains its pending tokens and isolates drafts and late frames', async () => {
+  mockStream.mockImplementationOnce(async (_p, _b, emit) => {
+    emit({ type: 'token', text: 'First' });
+    emit({ type: 'token', text: ' part' });
+    return new Promise(() => {});
+  });
+  await render(<Study />);
+  const tab = (name: string) => fireEvent.press(screen.getByRole('tab', { name }));
+  const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Old question');
+  await press('Send');
+  const [, body, late, signal] = mockStream.mock.calls[0];
+  await tab('Tutor');
+  expect(signal.aborted).toBe(true);
+  late({ type: 'token', text: 'Late' });
+  expect(screen.queryByText('First part')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Tutor draft');
+  await tab('My notes');
+  expect(screen.getByText('First part')).toBeTruthy();
+  expect(screen.getByText('Stopped · incomplete reply')).toBeTruthy();
+  expect(screen.getByLabelText('Your question').props.value).toBe('');
+  await press('Edit and retry');
+  expect(screen.getByLabelText('Your question').props.value).toBe('Old question');
+  expect(mockStream).toHaveBeenCalledTimes(1);
+  await tab('Tutor');
+  expect(screen.getByLabelText('Your question').props.value).toBe('Tutor draft');
+  await tab('My notes');
+  await press('New conversation');
+  expect(screen.queryByText('First part')).toBeNull();
+  mockStream.mockResolvedValueOnce(undefined);
+  await press('Send');
+  expect(mockStream.mock.calls[1][1].session_id).not.toBe(body.session_id);
+});
+
+test('an error followed by done retains the failure and never replaces a new draft', async () => {
+  mockStream.mockImplementationOnce(async (_p, _b, emit) => {
+    emit({ type: 'token', text: 'Fragment' });
+    emit({ type: 'error', message: 'Provider unavailable' });
+    emit({ type: 'done' });
+  });
+  await render(<Study />);
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'Original');
+  await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText('Failed · incomplete reply')).toBeTruthy();
+  expect(screen.getByText('Fragment')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Your question'), 'New draft');
+  expect(screen.queryByRole('button', { name: 'Edit and retry' })).toBeNull();
+});

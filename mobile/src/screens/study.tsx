@@ -19,7 +19,7 @@ import { studyIdeas } from '@/utils/suggestions';
 import { pickAndUpload, type Job } from '@/utils/upload';
 
 type Mode = 'notes' | 'tutor' | 'code';
-interface Message { role: 'you' | 'pal'; text: string; sources?: string[] }
+interface Message { role: 'you' | 'pal'; text: string; sources?: string[]; incomplete?: 'Stopped' | 'Failed' | 'Interrupted' }
 
 const MODES: Record<Mode, { label: string; icon: IconName; path: string; body: (text: string, thread: string) => object; hint: string }> = {
   notes: { label: 'My notes', icon: { ios: 'doc.text.fill', android: 'description' }, path: '/api/chat/stream',
@@ -44,9 +44,15 @@ export function Study() {
   const accent = profile.accent;
   const name = profile.display_name.trim();
   const [mode, setMode] = useState<Mode>('notes');
-  const [threads] = useState<Record<Mode, string>>({ notes: newThread(), tutor: newThread(), code: newThread() });
-  const [messages, setMessages] = useState<Message[]>([]);
-  const histories = useRef<Partial<Record<Mode, Message[]>>>({});
+  const [threads, setThreads] = useState<Record<Mode, string>>(() => ({ notes: newThread(), tutor: newThread(), code: newThread() }));
+  const [histories, setHistories] = useState<Record<Mode, Message[]>>({ notes: [], tutor: [], code: [] });
+  const messages = histories[mode];
+  // Each queued update belongs to the originating conversation, even across a tab change.
+  const setMessages = (change: (rows: Message[]) => Message[]) =>
+    setHistories(all => ({ ...all, [mode]: change(all[mode]) }));
+  const appendToLast = (change: (m: Message) => Message) =>
+    setMessages(rows => rows.length ? [...rows.slice(0, -1), change(rows[rows.length - 1])] : rows);
+  const drafts = useRef<Partial<Record<Mode, string>>>({});
   const [job, setJob] = useState<Job | null>(null);
   const [uploading, setUploading] = useState(false);
   const indexing = job?.state === 'running' || job?.state === 'pending';
@@ -109,6 +115,16 @@ export function Study() {
     return () => { live = false; clearTimeout(timer); };
   }, [job, indexing]);
 
+  const stop = () => {
+    if (!abort.current) return;
+    abort.current.abort();
+    abort.current = null;
+    buffer.current?.finish();
+    buffer.current = null;
+    appendToLast(m => ({ ...m, incomplete: 'Stopped' }));
+    setBusy(false);
+  };
+
   const send = async (override?: string) => {
     const text = (override ?? input).trim();
     if (!text || busy || abort.current) return;
@@ -117,14 +133,13 @@ export function Study() {
     setInput(''); setError(''); setBusy(true);
     setMessages(m => [...m, { role: 'you', text }, { role: 'pal', text: '' }]);
     let failed = false, received = false;
-    const appendToLast = (change: (m: Message) => Message) => setMessages(all => [...all.slice(0, -1), change(all[all.length - 1])]);
     const controller = new AbortController();
     abort.current = controller;
     const chunks = answerBuffer(chunk => appendToLast(m => ({ ...m, text: m.text + chunk })));
     buffer.current = chunks;
     try {
       await stream(MODES[mode].path, MODES[mode].body(text, threads[mode]), event => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || failed) return;
         if (event.type === 'token' && event.text.trim()) received = true;
         if (event.type === 'token') chunks.push(event.text);
         if (event.type === 'sources') appendToLast(m => ({ ...m, sources: event.sources.map(s => s.source) }));
@@ -132,9 +147,16 @@ export function Study() {
       }, controller.signal);
       if (controller.signal.aborted) return;
       if (received && !failed) recordStudy().then(refreshProgress).catch(() => undefined);
-      else if (!failed) setError('No answer was returned. Try again.');
+      else {
+        appendToLast(m => ({ ...m, incomplete: 'Failed' }));
+        if (!failed) setError('No answer was returned. Try again.');
+      }
     } catch (e) {
-      if (!controller.signal.aborted && (e as Error).name !== 'AbortError') setError((e as Error).message);
+      if (!controller.signal.aborted) {
+        const reason = received && !failed ? 'Interrupted' : 'Failed';
+        appendToLast(m => ({ ...m, incomplete: reason }));
+        if (!failed) setError((e as Error).message);
+      }
     } finally {
       if (abort.current === controller) {
         chunks.finish();
@@ -181,7 +203,21 @@ export function Study() {
       </View>
     </Card>}
     <Segmented accent={accent} options={(Object.keys(MODES) as Mode[]).map(m => ({ value: m, label: MODES[m].label, icon: MODES[m].icon }))} value={mode}
-      onChange={m => { if (busy) return; reader.reset(false); histories.current[mode] = messages; setMode(m); setMessages(histories.current[m] ?? []); setError(''); }} />
+      onChange={m => {
+        if (m === mode) return;
+        stop();
+        reader.reset(false);
+        drafts.current[mode] = input;
+        setInput(drafts.current[m] ?? '');
+        setMode(m);
+        setError('');
+      }} />
+    {!!messages.length && !busy && <Button label="New conversation" variant="ghost" compact accent={accent} onPress={() => {
+      reader.reset(false);
+      setThreads(all => ({ ...all, [mode]: newThread() }));
+      setMessages(() => []);
+      setError('');
+    }} />}
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
       <View style={[styles.emptyIcon, { backgroundColor: colors[accent] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
@@ -201,7 +237,10 @@ export function Study() {
           <View style={[styles.avatar, { backgroundColor: colors.brand }]}><View style={[styles.avatarInner, { backgroundColor: colors.mint }]} /></View>
           <View style={[styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {m.text ? <AnswerMarkdown text={m.text} dark={dark} />
-              : busy && i === messages.length - 1 ? <Typing color={colors[accent]} /> : <Body muted>…</Body>}
+              : busy && i === messages.length - 1 ? <Typing color={colors[accent]} /> : null}
+            {m.incomplete && <Body muted>{m.incomplete} · incomplete reply</Body>}
+            {m.incomplete && i === messages.length - 1 && !busy && !input && <Button variant="secondary" compact
+              label="Edit and retry" onPress={() => setInput(messages[i - 1].text)} />}
             {!!m.sources?.length && <View style={styles.sources}>
               <Icon name={{ ios: 'doc.text', android: 'description' }} size={13} color={colors.textSecondary} />
               <Text style={[styles.sourcesText, { color: colors.textSecondary }]}>Sources: {m.sources.join(', ')}</Text>
@@ -232,7 +271,7 @@ export function Study() {
           placeholder="Ask anything…" style={styles.composerInput} />
       </View>
       {busy
-        ? <SendButton label="Stop" icon={{ ios: 'stop.fill', android: 'stop' }} color={colors.coral} onPress={() => abort.current?.abort()} />
+        ? <SendButton label="Stop" icon={{ ios: 'stop.fill', android: 'stop' }} color={colors.coral} onPress={stop} />
         : <SendButton label="Send" icon={{ ios: 'arrow.up', android: 'arrow_upward' }} color={colors[accent]} disabled={!input.trim()} onPress={() => void send()} />}
     </View>
   </Screen>;
