@@ -107,3 +107,19 @@ def test_oidc_issuer_must_be_a_plain_https_or_http_origin_url():
 
 def test_production_with_oidc_is_allowed_without_static_tokens():
     make(auth_mode='oidc', oidc_issuer='https://id.example/oidc', oidc_audience='a', production=True, cors_origins=['https://app.example'])
+
+
+def test_scrape_credential_grants_only_metrics_reads(issuer, tmp_path, monkeypatch):
+    secret = tmp_path / 'metrics'
+    secret.write_text('a' * 48 + '\n')
+    configured = Settings(metrics_token_file=str(secret))
+    assert 'a' * 48 not in repr(configured)
+    monkeypatch.setattr(get_base_settings(), 'metrics_token_digest', configured.metrics_token_digest)
+    headers = bearer('a' * 48)
+    assert client.get('/metrics', headers=headers).status_code == 200
+    assert client.get('/metrics', headers=bearer('b' * 48)).status_code == 401
+    assert client.get('/api/profile', headers=headers).status_code == 401
+    assert client.get('/metrics', headers=bearer(issuer.sign(sub='alice'))).status_code == 403
+    secret.write_text('short')
+    with pytest.raises(ValidationError):
+        Settings(metrics_token_file=str(secret))

@@ -74,6 +74,10 @@ class WorkspaceAuth:
         if settings.auth_enabled and protected and scope['method'] != 'OPTIONS':
             header = headers.get(b'authorization', b'').decode('latin-1')
             raw = header[7:] if header.startswith('Bearer ') else ''
+            # A scrape credential never establishes a workspace principal.
+            if (path == '/metrics' and scope['method'] == 'GET' and raw and settings.metrics_token_digest
+                    and hmac.compare_digest(hashlib.sha256(raw.encode()).hexdigest(), settings.metrics_token_digest)):
+                return await self.app(scope, bounded_receive, send)
             if settings.auth_mode == 'oidc':
                 principal, digest = None, ''
                 try:

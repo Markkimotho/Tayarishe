@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = Field(default=SecretStr(""), repr=False)
 
     # Accounts: "tokens" = static workspace keys (self-hosted); "oidc" = signed-in learners (hosted).
+    metrics_token_file: str = ""
+    metrics_token_digest: str = Field(default="", exclude=True, repr=False)
     auth_mode: Literal["tokens", "oidc"] = "tokens"
     oidc_issuer: str = ""
     oidc_audience: str = ""
@@ -123,6 +125,12 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def validate_security(self):
         import re
+        if self.metrics_token_file:
+            credential = Path(self.metrics_token_file).read_bytes().strip()
+            if len(credential) < 32 or any(c < 33 or c > 126 for c in credential):
+                raise ValueError('Use a dedicated metrics credential of at least 32 printable characters')
+            import hashlib
+            self.metrics_token_digest = hashlib.sha256(credential).hexdigest()
         if self.production and not (self.auth_enabled or self.auth_mode == 'oidc'):
             raise ValueError('PRODUCTION requires AUTH_ENABLED=true')
         from urllib.parse import urlsplit

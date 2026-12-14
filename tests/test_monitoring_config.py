@@ -44,3 +44,17 @@ def test_dashboard_billing_panels_use_exported_metrics_only():
 def test_prometheus_scrapes_billing():
     config = yaml.safe_load((ROOT / 'monitoring' / 'prometheus.yml').read_text())
     assert 'billing:8100' in [t for j in config['scrape_configs'] if j['job_name'] == 'billing' for s in j['static_configs'] for t in s['targets']]
+
+
+def test_hosted_scrape_secret_and_incident_notifications_are_wired():
+    config = yaml.safe_load((ROOT / 'monitoring' / 'prometheus.hosted.yml').read_text())
+    compose = yaml.safe_load((ROOT / 'docker-compose.alerts.yml').read_text())['services']
+    receiver = yaml.safe_load((ROOT / 'monitoring' / 'alertmanager.yml').read_text())
+    jobs = {job['job_name']: job for job in config['scrape_configs']}
+    assert jobs['tayarishe-web']['authorization']['credentials_file'] == '/run/secrets/study_metrics'
+    assert 'authorization' not in jobs['billing']
+    assert compose['web']['secrets'] == compose['prometheus']['secrets'] == ['study_metrics']
+    assert config['alerting']['alertmanagers'][0]['static_configs'][0]['targets'] == ['alertmanager:9093']
+    assert receiver['route']['receiver'] == receiver['receivers'][0]['name']
+    assert receiver['receivers'][0]['webhook_configs'][0] == dict(
+        url_file='/run/secrets/incident_webhook', send_resolved=True)

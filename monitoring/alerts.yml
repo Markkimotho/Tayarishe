@@ -27,6 +27,18 @@ groups:
         for: 5m
         annotations:
           summary: API server errors exceed five percent
+      - alert: ClientErrorBurst
+        expr: sum by (kind) (increase(tayarishe_frontend_errors_total[10m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated client errors. Check the affected screen and release.
+      - alert: ScrapeNotificationFailure
+        expr: increase(prometheus_notifications_errors_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot deliver notifications. Check the Alertmanager receiver.
       - alert: SlowInference
         expr: histogram_quantile(0.95, sum by (le) (rate(tayarishe_llm_request_duration_seconds_bucket[10m]))) > 120
         for: 10m
@@ -45,7 +57,7 @@ groups:
   - name: billing
     rules:
       - alert: BillingUnavailable
-        expr: up{job="billing"} == 0
+        expr: up{job="billing"} == 0 or absent(up{job="billing"})
         for: 2m
         labels:
           severity: critical
