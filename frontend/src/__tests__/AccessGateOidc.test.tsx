@@ -79,3 +79,14 @@ it('explains when the sign-in service is not configured instead of looping', asy
   render(<AccessGate><div>Private study</div></AccessGate>);
   expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in is not set up yet');
 });
+
+it('retries discovery without asking for a workspace key or promising a fixed credit award', async () => {
+  const request = server(() => json(status));
+  request.mockResolvedValueOnce(json({}, 503));
+  render(<AccessGate><div>Private study</div></AccessGate>);
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(screen.queryByLabelText('Workspace access key')).toBeNull();
+  await userEvent.click(retry);
+  expect(await screen.findByRole('button', { name: 'Sign in or create an account' })).toBeEnabled();
+  expect(screen.queryByText(/500 free credits/)).toBeNull();
+});
