@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
+import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type IconName } from '@/components/ui';
@@ -195,6 +196,7 @@ export function Coach() {
           <Text accessibilityRole="header" style={[styles.scoreTitle, { color: colors.text }]}>{`Score ${last.score}/100`}</Text>
         </View>
         <Body>{last.feedback}</Body>
+        <FormattedStudy text={[last.feedback, last.hint].filter(Boolean).join('\n\n')} label="feedback" />
         {last.hint && <Body muted>{last.hint}</Body>}
       </Card>
     </Animated.View>}
@@ -202,6 +204,7 @@ export function Coach() {
     {session && !session.done && session.question && <Animated.View key={`q-${session.index}`} entering={ENTER}>
       <Card>
         <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{session.question.question}</Text>
+        <FormattedStudy text={questionText(session.question)} label="question" />
         <Body>Confidence</Body>
         <Segmented options={[{value: '1', label: 'Low'}, {value: '3', label: 'Medium'}, {value: '5', label: 'High'}]} value={confidence} onChange={setConfidence} />
         {session.question.type === 'true_false' ? ['True', 'False'].map(text =>
@@ -225,6 +228,7 @@ export function Coach() {
       {session.answers.map((a, i) => <View key={i} style={styles.actions}>
         <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
         <Body>Your answer · {a.answer}</Body>
+        <FormattedStudy label={`review ${i + 1}`} text={[a.question, a.answer, a.result.feedback, a.reference_text, a.explanation, a.result.hint].filter(Boolean).join('\n\n')} />
         <Body>{a.result.feedback}</Body>
         {a.citation && <Body muted>{a.citation.source} · {a.citation.page} · “{a.citation.quote}”</Body>}
         {a.reference && <Body>Reference · {a.reference_text ?? a.reference}</Body>}

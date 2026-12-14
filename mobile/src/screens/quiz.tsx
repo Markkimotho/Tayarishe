@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
+import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
@@ -80,11 +81,13 @@ export function Quiz() {
           <View style={[styles.number, { backgroundColor: colors.amberSoft }]}><Text style={[styles.numberText, { color: colors.amberDeep }]}>{i + 1}</Text></View>
           <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{q.question}</Text>
         </View>
+        <FormattedStudy text={questionText(q)} label={`question ${i + 1}`} />
         {answers[i] && q.citation && <Body muted>{q.citation.source} · {q.citation.page} · “{q.citation.quote}”</Body>}
         {Object.entries(q.options ?? {}).map(([letter, text]) => <OptionButton key={letter} letter={letter} text={text} accent="amber"
           state={stateOf(q, i, letter)} disabled={!!answers[i]} onPress={() => choose(i, letter)} />)}
         {answers[i] && <View style={[styles.feedback, { backgroundColor: answers[i] === q.correct ? colors.successSoft : colors.dangerSoft }]}>
           <Body>{answers[i] === q.correct ? 'Correct.' : `Not quite: the answer is ${q.correct}.`} {q.explanation ?? ''}</Body>
+          <FormattedStudy text={q.explanation ?? ''} label={`explanation ${i + 1}`} />
         </View>}
       </Card>
     </Animated.View>)}
