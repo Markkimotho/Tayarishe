@@ -131,3 +131,40 @@ test('reuses the start key after timeout and changes it when the learner changes
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test.each([[5, 2], [10, 5], [20, 10]])('a %i minute diagnostic reserves correction time and adjusts the pace', async (budget, total) => {
+  const server = { id: 'plan', mode: 'exam', index: 0, total, done: false, answers: [], server_time: 1000,
+    deadline: 1000 + budget * 48, revision_plan: { average_seconds: null, review_seconds: budget * 12 },
+    question: question('Explain the tradeoff.') };
+  (postJson as jest.Mock).mockResolvedValueOnce(server)
+    .mockResolvedValueOnce({ ...server, index: 1, server_time: 1200, question: question('What if memory halves?'),
+      revision_plan: { average_seconds: 200, review_seconds: budget * 12 } });
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Worker pools');
+  await fireEvent.press(screen.getByRole('tab', { name: 'Exam' }));
+  await fireEvent.press(screen.getByRole('tab', { name: budget + ' min' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(postJson).toHaveBeenLastCalledWith('/api/coach/sessions', expect.objectContaining({
+    minutes: budget * 0.8, revision_minutes: budget, n: total,
+  }));
+  expect(await screen.findByText(/seconds per remaining question/)).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Your answer'), 'Compare CPU and I/O.');
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit answer' }));
+  expect(await screen.findByText(/averaged 200 seconds/)).toBeTruthy();
+  expect(screen.queryByText(/Overall/)).toBeNull();
+});
+
+test('returning to a finished diagnostic separates untested material from priority corrections', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce({ sessions: [{ id: 'past', completed: true, topic: 'SQL', mode: 'exam' }] })
+    .mockResolvedValueOnce({ id: 'past', mode: 'exam', index: 1, total: 2, done: true, deadline: 1000,
+      revision_plan: { average_seconds: 45, review_seconds: 60 },
+      answers: [{ question: 'Join?', topic: 'Joins', result: { feedback: 'Check nulls.', score: 0 } }],
+      summary: { score: 0, next_actions: [], topics: [
+        { topic: 'Joins', attempts: 1, score: 0, unanswered: 0 },
+        { topic: 'Indexes', attempts: 0, score: 0, unanswered: 1 }] } });
+  await render(<Coach />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Results · SQL · exam' }));
+  expect(await screen.findByText(/Correct first · Joins/)).toBeTruthy();
+  expect(screen.getByText(/Still untested · Indexes/)).toBeTruthy();
+  expect(screen.queryByText('Indexes · 0/100 · 1 unanswered')).toBeNull();
+});

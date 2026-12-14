@@ -24,13 +24,32 @@ import { coachModeFor } from '@/utils/suggestions';
 type Mode = 'recap' | 'exam' | 'interview' | 'review';
 interface Question { key?: string; probe?: boolean; type: string; question: string; options?: Record<string, string> }
 interface Dimensions { reasoning: number; accuracy: number; clarity: number }
-interface Answer { confidence?: number; citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { rubric?: Dimensions; key_missed?: string[]; score: number; feedback: string; hint?: string } }
+interface Answer { topic?: string; confidence?: number; citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { rubric?: Dimensions; key_missed?: string[]; score: number; feedback: string; hint?: string } }
 interface Session {
   topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
+  revision_plan?: { average_seconds: number | null; review_seconds: number } | null;
   revision?: number; server_time?: number; planned?: number; base_answered?: number;
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
   notice?: string; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
-  summary: { attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+  summary: { attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; attempts?: number; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+}
+
+function RevisionReview({ session }: { session: Session }) {
+  if (!session.revision_plan || !session.summary) return null;
+  const topics = session.summary.topics ?? [];
+  const untested = topics.filter(t => t.attempts === 0).map(t => t.topic);
+  const partial = topics.filter(t => t.attempts && t.unanswered).map(t => t.topic);
+  const corrections = session.answers.filter(a => a.result.score < 70 && a.topic).sort((a, b) =>
+    Number((b.confidence ?? 0) >= 4) - Number((a.confidence ?? 0) >= 4) || a.result.score - b.result.score);
+  const minutes = session.revision_plan.review_seconds / 60;
+  const targets = Array.from(new Set(corrections.map(a => a.topic))).slice(0, minutes);
+  return <Card>
+    <Body>{minutes} {minutes === 1 ? 'minute' : 'minutes'} for corrections · {session.index} of {session.total} attempted</Body>
+    {targets.length > 0 && <Body>Correct first · {targets.join(', ')}. Explain the fix from memory, then compare with the reference.</Body>}
+    {partial.length > 0 && <Body>Partly covered · {partial.join(', ')}</Body>}
+    {untested.length > 0 && <Body>Still untested · {untested.join(', ')}</Body>}
+    <Body muted>This sample covers only the questions you tried. Check your understanding on fresh questions before judging readiness.</Body>
+  </Card>;
 }
 
 const LEARNER = 'me';   // each signed-in account is its own private workspace
@@ -155,6 +174,7 @@ export function Coach() {
     const body = {
       learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
       ...(mode === 'exam' ? { question_type: format } : {}),
+      ...(mode === 'exam' && budget ? { revision_minutes: Number(budget) } : {}),
       minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
       ...(evidence === 'notes' && source ? { source } : {}),
     };
@@ -195,6 +215,8 @@ export function Coach() {
   const interview = session?.mode === 'interview' && !!session.planned;
   const completed = interview ? (session.base_answered ?? session.index) : (session?.index ?? 0);
   const planned = interview ? session.planned! : (session?.total ?? 1);
+  const pace = session ? Math.floor(remaining / Math.max(1, session.total - session.index)) : 0;
+  const average = session?.revision_plan?.average_seconds;
   const about = MODES.find(m => m.value === mode)!;
   const good = (session?.summary?.score ?? 0) >= 70;
 
@@ -211,9 +233,9 @@ export function Coach() {
       <Segmented options={[{ value: 'notes', label: 'My notes' }, { value: 'general', label: 'General knowledge' }]} value={evidence} onChange={setEvidence} />
       {evidence === 'notes' && <NoteSource source={source} onChange={setSource} disabled={busy} />}
       {mode === 'exam' && <>
-        <Body>Revision budget including review</Body>
+        <Body>Quick diagnostic with time for corrections</Body>
         <Segmented options={['5', '10', '20'].map(value => ({ value, label: value + ' min' }))} value={budget} onChange={sprint} />
-        {budget && <Body>{count} questions · {minutes} minutes to answer · {Number(budget) - Number(minutes)} minutes for corrections. Generation time is extra.</Body>}
+        {budget && <Body>{count} questions · {minutes} minutes to answer · {Number(budget) - Number(minutes)} minutes for corrections. Generation and grading take extra time.</Body>}
       </>}
       <Body>Questions</Body>
       <Segmented options={['2', '5', '10'].map(value => ({ value, label: value }))} value={count} onChange={value => { if (budget) setMinutes(budget); setBudget(''); setCount(value); }} />
@@ -237,6 +259,13 @@ export function Coach() {
       <Body>{session.grounding === 'documents' ? 'From your notes' : 'General knowledge'}</Body>
       {session.sources?.map((s, i) => <Body key={i} muted>{s.source} · {s.page}</Body>)}
       {!!deadline && !session.done && !session.pending && !session.retry_grade && <Body>{remaining} seconds left · Marks shown at the end</Body>}
+      {!!session.revision_plan && !session.done && !session.pending && !session.retry_grade && remaining > 0 &&
+        <Body muted>About {pace} seconds per remaining question · {session.revision_plan.review_seconds / 60} min for corrections.
+          {average != null && ` You averaged ${average} seconds.`}
+          {average != null && average > pace && (session.total - session.index > 1
+            ? ' Skip a hard question and return after the shorter ones.'
+            : ' Give your conclusion first, then use the remaining time to explain it.')}
+        </Body>}
       {session.pending && <Body>Answer received. Grading is in progress.</Body>}
       {session.retry_grade && <>
         <Body>Grading was interrupted. Your answer is saved and has no score yet.</Body>
@@ -296,7 +325,8 @@ export function Coach() {
         <Body>Average written marks</Body>
         <Body>Reasoning {session.summary.dimensions.reasoning}/40 · Accuracy {session.summary.dimensions.accuracy}/40 · Clarity {session.summary.dimensions.clarity}/20</Body>
       </Card>}
-      {session.summary.topics?.map(t => <Body key={t.topic}>{t.topic} · {t.score}/100 · {t.unanswered} unanswered</Body>)}
+      <RevisionReview session={session} />
+      {session.summary.topics?.filter(t => !session.revision_plan || t.attempts !== 0).map(t => <Body key={t.topic}>{t.topic} · {t.score}/100 · {t.unanswered} unanswered</Body>)}
       {session.answers.map((a, i) => <View key={i} style={styles.actions}>
         <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
         <Body>Your answer · {a.answer}</Body>
