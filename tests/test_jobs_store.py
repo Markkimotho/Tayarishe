@@ -212,3 +212,35 @@ def test_cleanup_preserves_active_files_and_expires_stale_retries(backend):
     assert jobs.cleanup_staging(later) == 0
     assert active.exists() and not failed.exists() and not orphan.exists()
     assert not jobs.store().retry(workspace_id.get(), old['id'])
+
+
+def test_concurrent_admission_and_superseded_lease(backend):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.jobs_store import publication, QueueFull
+    store = jobs.store()
+    for index in range(19):
+        jobs.enqueue('scrape', {'topic': str(index)})
+    workspace = workspace_id.get()
+    barrier = threading.Barrier(2)
+
+    def reserve(key):
+        barrier.wait(timeout=5)
+        try:
+            store.admit(workspace, 'learner', [(key, 'scrape', {'topic': key})])
+            return True
+        except QueueFull:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(reserve, ('first', 'second'))) == 1
+    assert store.count_open(workspace) == 20
+    store.purge(workspace)
+    jobs.enqueue('scrape', {'topic': 'retry'})
+    old = jobs.claim()
+    store.expire_lease(old['id'])
+    new = jobs.claim()
+    assert old['id'] == new['id'] and old['run_token'] != new['run_token']
+    with publication(old) as current:
+        assert not current
+    with publication(new) as current:
+        assert current
