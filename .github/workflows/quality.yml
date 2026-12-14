@@ -31,6 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: npx expo-doctor
       - run: npx expo export --platform ios --platform android --output-dir dist
+      - run: node scripts/check-math.mjs
       - run: node scripts/check-export.cjs
   billing:
     runs-on: ubuntu-latest
