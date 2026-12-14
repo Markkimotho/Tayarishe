@@ -567,3 +567,38 @@ def test_superseded_start_cannot_overwrite_retry(monkeypatch):
         assert client.post(path, json=body).status_code == 409
     assert client.post(path, json=body).json()['question']['question'] == QUESTIONS[0]['question']
     assert len(client.get('/api/coach/history?learner=alice').json()['sessions']) == 1
+
+
+def test_weak_topics_merge_alternate_labels_without_crossing_course_or_complexity():
+    from app.coach import _weak_topics
+
+    def attempt(subject, concept, mark):
+        return dict(mode='recap', subject=subject, topic=subject,
+                    answers=[dict(topic=concept, result=dict(score=mark))])
+
+    sessions = [attempt(' ML ', '  Decision   trees ', 100) for _ in range(5)] + [
+        attempt('Machine Learning', 'decision trees', 0),
+        attempt('machine learning', 'O(n²)', 0),
+        attempt('ML', 'O(n)', 100),
+        attempt('Physics', 'Energy', 0),
+        attempt('C++', 'Ownership', 20),
+        attempt('C#', 'CLR', 20),
+        attempt('C', 'Pointers', 0)]
+    assert _weak_topics(sessions, 0, 'machine  learning') == ['O(n²)']
+    assert _weak_topics(sessions, 0, 'C plus plus') == ['Ownership']
+    assert _weak_topics(sessions, 0, 'C sharp') == ['CLR']
+    assert _weak_topics(sessions, 0, 'AI') == []
+    assert _weak_topics([], 0, 'ML') == []
+
+
+def test_review_with_selected_notes_only_counts_cited_misses_from_that_source():
+    from app.coach import _weak_topics
+
+    session = dict(mode='exam', topic='SQL', finished=True, deadline=0,
+                   questions=[{}, {}, {}, dict(topic='Indexes', citation=dict(source='a.pdf')),
+                              dict(topic='Locks', citation=dict(source='b.pdf'))],
+                   answers=[dict(topic='Joins', citation=dict(source='a.pdf'), result=dict(score=0)),
+                            dict(topic='Keys', citation=dict(source='b.pdf'), result=dict(score=0)),
+                            dict(topic='Views', result=dict(score=0))])
+    assert set(_weak_topics([session], 1, 'Structured Query Language', source='a.pdf')) == {'Indexes', 'Joins'}
+    assert _weak_topics([session], 1, 'SQL', source='A.pdf') == []

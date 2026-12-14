@@ -259,30 +259,51 @@ def _recent(db, learner):
     return sessions, now
 
 
-def weak_topics(db, learner: str, topic: str = "") -> list[str]:
-    return _weak_topics(*_recent(db, learner), topic)
+# Match whole labels only. Punctuation and exponents distinguish technical topics.
+_TOPIC_ALIASES = {
+    'artificial intelligence': 'ai', 'machine learning': 'ml',
+    'structured query language': 'sql', 'c plus plus': 'c++', 'c sharp': 'c#',
+}
 
 
-def _weak_topics(sessions, now, topic=""):
+def _topic_key(label: str) -> str:
+    key = ' '.join(label.casefold().split())
+    return _TOPIC_ALIASES.get(key, key)
+
+
+def weak_topics(db, learner: str, topic: str = "", source: str | None = None) -> list[str]:
+    return _weak_topics(*_recent(db, learner), topic, source)
+
+
+def _weak_topics(sessions, now, topic="", source=None):
     totals = {}
-    # Both stores return recently updated sessions first, including older
-    # records without a timestamp or a topic on each generated question.
+    labels = {}
+    subject = _topic_key(topic)
+
+    def record(item, fallback, score):
+        if source is not None and (item.get('citation') or {}).get('source') != source:
+            return
+        label = ' '.join((item.get('topic') or fallback).split())
+        key = _topic_key(label)
+        labels.setdefault(key, label)
+        scores = totals.setdefault(key, [])
+        if len(scores) < 5:
+            scores.append(score)
+
+    # Both stores return recently updated sessions first. Keep the newest
+    # spelling for display and never expose marks from an active exam.
     for session in sessions:
         if session['mode'] == 'exam' and not _done(session, now):
             continue
-        if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
+        if subject and _topic_key(session.get('subject', session['topic'])) != subject:
             continue
         if session['mode'] == 'exam':
             for question in session['questions'][len(session['answers']):]:
-                scores = totals.setdefault(question.get('topic', session['topic']), [])
-                if len(scores) < 5:
-                    scores.append(0)
+                record(question, session['topic'], 0)
         for answer in reversed(session['answers']):
-            scores = totals.setdefault(answer['topic'], [])
-            if len(scores) < 5:
-                scores.append(answer['result']['score'])
-    return sorted((t for t, scores in totals.items() if scores and sum(scores) / len(scores) < 70),
-                  key=lambda t: sum(totals[t]) / len(totals[t]))[:5]
+            record(answer, session['topic'], answer['result']['score'])
+    averages = {key: sum(scores) / len(scores) for key, scores in totals.items()}
+    return [labels[key] for key in sorted(averages, key=averages.get) if averages[key] < 70][:5]
 
 
 @router.get('/history')
@@ -344,7 +365,7 @@ def _generate(req: Start):
         raise HTTPException(422, 'Use notes-only practice with a selected source.')
     model = require_model(req.model)
     with connect() as db:
-        weak = weak_topics(db, req.learner, req.topic) if req.mode == 'review' else []
+        weak = weak_topics(db, req.learner, req.topic, req.source) if req.mode == 'review' else []
     focus = ', '.join(weak) if weak else req.topic.strip()
     try:
         candidates = [] if req.evidence == 'general' else get_retriever(top_k=8, source=req.source).invoke(focus)
