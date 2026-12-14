@@ -96,6 +96,13 @@ jobs:
       - run: npm ci && npm test && npm run build
         working-directory: frontend
       - run: test -s frontend/dist/index.html && python -m pytest tests -q
+      - name: Use PostgreSQL 16 archive tools with the PostgreSQL 16 service
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - name: Restore isolated pgvector and billing archives and reconcile balances
         run: python -m scripts.restore_drill
       - run: python -m scripts.quality_gate --report quality-report.json
