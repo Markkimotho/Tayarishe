@@ -192,10 +192,13 @@ def summary(session: dict) -> dict:
         concepts = ', '.join(entry['missed'][:3]) or entry['topic']
         if entry['overconfident']:
             actions.append(f"Recheck {concepts}. You were confident in a missed answer. Explain the correction without notes.")
-        elif entry['attempts']:
-            actions.append(f"Review {concepts}, then practise {entry['topic']} again.")
         else:
-            actions.append(f"Try {entry['topic']} untimed before repeating the exam.")
+            actions.append(f"Review {concepts}, then practise {entry['topic']} again.")
+    if session.get('mode') == 'interview' and session['answers']:
+        # Give a concrete practice target even when the mean hides an individual gap.
+        minimum = min(session['answers'], key=lambda a: a['result']['score'])
+        if minimum['result']['score'] < 85 and minimum['result'].get('hint'):
+            actions.insert(0, f"Try again on {minimum['topic']}. {minimum['result']['hint']}")
     if unanswered:
         actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
     elif not actions and len(session['answers']) >= 3 and all(a['result']['score'] >= 80 for a in session['answers']):
@@ -427,6 +430,26 @@ def answer(session_id: str, req: Answer):
     return public(session)
 
 
+def _probe_focus(result: dict, confidence: int) -> str:
+    """Choose a teaching move using the rubric, without changing the grade."""
+    if result['score'] < 70 and confidence >= 4:
+        return 'Ask for a counterexample that tests the most confident unsupported claim.'
+    if result.get('key_missed'):
+        return 'Ask for a worked example of the first missed concept.'
+    marks = result.get('rubric')
+    if not marks:
+        return 'Ask which assumption would change the conclusion.'
+    caps = {'reasoning': 40, 'accuracy': 40, 'clarity': 20}
+    weakest = min(caps, key=lambda key: marks[key] / caps[key])
+    if marks[weakest] >= 0.85 * caps[weakest]:
+        return 'Change one constraint and ask whether the tradeoff still holds.'
+    return {
+        'reasoning': 'Ask for the causal steps connecting the stated assumption to the conclusion.',
+        'accuracy': 'Ask for a small numerical example or execution trace to check the disputed claim.',
+        'clarity': 'Ask for a precise prediction with an explicit assumption and observable outcome.',
+    }[weakest]
+
+
 def _grade(session: dict, req: Answer, submitted_at: float):
     index = req.index
     q = session['questions'][index]
@@ -468,6 +491,8 @@ def _grade(session: dict, req: Answer, submitted_at: float):
                       feedback=a['result']['feedback'][:500]) for a in session['answers'][-4:-1]]
         prompt = render_prompt('interview_followup' if probe else 'adaptive_question',
             profile=profile, question=q['question'], student_answer=req.answer, prior_turns=prior,
+            probe_focus=_probe_focus(result, req.confidence) if probe else None,
+            dimensions=result.get('rubric'), reference=q['answer'][:2000],
             topic=q['topic'], misconceptions=result.get('key_missed', []), feedback=result['feedback'],
             confidence=req.confidence, expected_type=expected, context=session.get('context', ''),
             evidence_mode='documents' if session.get('context') else 'general', schema=schema)

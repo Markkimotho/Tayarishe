@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-PROMPT_VERSION = 'study-v4'
+PROMPT_VERSION = 'study-v5'
 
 
 class PromptProfile(BaseModel):
@@ -129,6 +129,9 @@ TASKS = {
         'Do not require an unasked derivation, balanced equation, proof or extra example when the submitted answer already gives '
         'the correct result and sufficient justification. Learner level changes feedback, not the requirements of the question. '
         'Accept equivalent wording, valid alternative derivations, notation and justified rounding. '
+        'For system design distinguish a predicted outcome from a mechanism and accept justified alternative designs. '
+        'When asked for throughput, check workload, bottleneck and units. For SQL consider nulls and row multiplicity. '
+        'For complexity identify input size, operation cost and case. Do not reward irrelevant terminology. '
         'For numerical answers check method, units, signs and precision; give partial credit for valid work. '
         'Do not penalise style or language fluency unless meaning is obscured or language is the assessed objective. '
         'Reasoning 0–40: method, justification and assumptions. Accuracy 0–40: correct claims/calculation and units when relevant. '
@@ -162,6 +165,10 @@ TASKS = {
         'Cite only supplied source labels/pages. Keep to about 350 words unless the learner explicitly requests more.', ('concept', 'context')),
     'interview_followup': Task(
         'Ask one technical follow-up based on the actual question, submitted answer and grading feedback. Use prior_turns to avoid repeating resolved gaps. '
+        'Follow probe_focus. Anchor it in a specific claim from student_answer. Never reveal the reference. '
+        'When relevant, test a worker pool by changing CPU saturation, blocking I/O, memory per process or storage contention. '
+        'For an overloaded queue ask what happens at capacity. For SQL or complexity choose a small counterexample. '
+        'If the answer is irrelevant, simplify the original scenario and ask for its first reasoning step. '
         'Target a specific gap, assumption, boundary case or design tradeoff; do not repeat the original question or assert an error not demonstrated. '
         'Use the same topic and learner level. Ask one question, not a multi-part interrogation. '
         'Provide a defensible reference answer and explanation for later grading without including them in question text.',

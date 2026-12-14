@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class Rubric(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
     reasoning: int = Field(ge=0, le=40)
     accuracy: int = Field(ge=0, le=40)
     clarity: int = Field(ge=0, le=20)

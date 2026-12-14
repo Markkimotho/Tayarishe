@@ -477,3 +477,31 @@ def test_selected_source_never_falls_back_to_another_file_or_general(local_runti
     retrieval.assert_called_once_with(top_k=8, source='selected.pdf')
     assert client.post('/api/coach/sessions', json=dict(payload, evidence='general')).status_code == 422
     llm.assert_not_called()
+
+
+@pytest.mark.parametrize('answer,confidence,marks,expected', [
+    ('Twice the workers always doubles throughput.', 5, (5, 0, 15), 'counterexample'),
+    ('Four CPU cores limit runnable work, but I/O may overlap.', 3, (38, 38, 19), 'Change one constraint'),
+    ('Memory grows.', 3, (8, 25, 16), 'causal steps'),
+    ('A full queue always drops jobs.', 3, (28, 5, 15), 'execution trace'),
+    ('It depends on all that stuff.', 3, (30, 30, 4), 'precise prediction'),
+])
+def test_interview_probes_follow_the_learners_reasoning(local_runtime, answer, confidence, marks, expected):
+    llm, _ = local_runtime
+    question = dict(QUESTIONS[1], question='How will eight processes perform on four cores?',
+                    topic='Worker pools', answer='CPU and I/O limits differ.', explanation='Check the bottleneck.')
+    llm.return_value.invoke.side_effect = [
+        SimpleNamespace(content=json.dumps([question, dict(question, question='What limits queue growth?')])),
+        SimpleNamespace(content=json.dumps(dict(question, question='How would you measure the limiting resource?')))]
+    state = client.post('/api/coach/sessions', json=dict(mode='interview', topic='Systems', learner='me',
+                        model='test:7b', n=2)).json()
+    rubric = dict(zip(('reasoning', 'accuracy', 'clarity'), marks))
+    with patch('app.coach.validate_answer', return_value=dict(score=sum(marks), rubric=rubric,
+               feedback='State your workload.', hint='Compare CPU time and blocked time.')):
+        next_state = client.post(f"/api/coach/sessions/{state['id']}/answers", json=dict(
+            index=0, learner='me', answer=answer, confidence=confidence)).json()
+    prompt = llm.return_value.invoke.call_args.args[0][0].content
+    data = json.loads(prompt.split('<task_data>')[1].split('</task_data>')[0])
+    assert expected in data['probe_focus'] and data['student_answer'] == answer
+    assert data['dimensions'] == rubric and next_state['question']['probe']
+    assert next_state['planned'] == 2 and next_state['base_answered'] == 1

@@ -34,3 +34,14 @@ def test_explicit_abstention_is_distinct_from_provider_failure():
         assert validate_answer('How many?', 'two', 'four', require_rubric=True)['abstained']
         model.invoke.return_value.content = 'Provider error'
         assert not validate_answer('How many?', 'two', 'four', require_rubric=True).get('abstained')
+
+
+def test_rubric_rejects_boolean_or_invented_dimensions():
+    import json
+    for invalid in [dict(reasoning=True, accuracy=40, clarity=20),
+                    dict(reasoning=40, accuracy=25, clarity=15, bonus=10)]:
+        with patch('app.quiz._get_llm') as model:
+            model.return_value.invoke.return_value.content = json.dumps(
+                dict(gradable=True, score=90, feedback='Correct', rubric=invalid))
+            result = validate_answer('Explain', 'Reference', 'My method', require_rubric=True)
+        assert result['feedback'].startswith('Could not grade answer:')
