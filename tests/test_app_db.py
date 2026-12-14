@@ -67,3 +67,27 @@ def test_postgres_storage_needs_a_database_url():
         Settings(_env_file=None, storage_backend='postgres')
     s = Settings(_env_file=None, storage_backend='postgres', database_url='postgresql://u:p@db:5432/app')
     assert 'p@db' not in repr(s)             # the password never appears in logs or reprs
+
+
+def test_cold_start_publishes_one_ready_pool(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from time import sleep
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(db, '_pool', None)
+    candidate = MagicMock()
+    def create(*args, **kwargs):
+        sleep(.02)
+        return candidate
+    factory = MagicMock(side_effect=create, check_connection=None)
+    monkeypatch.setattr(db, 'ConnectionPool', factory)
+    barrier = Barrier(12)
+    def request(_):
+        barrier.wait(timeout=5)
+        return db._ensure()
+    with ThreadPoolExecutor(max_workers=12) as workers:
+        assert all(pool is candidate for pool in workers.map(request, range(12)))
+    factory.assert_called_once()
+    candidate.wait.assert_called_once()
+    candidate.close.assert_not_called()
