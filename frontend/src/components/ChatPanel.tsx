@@ -1,5 +1,6 @@
 import {
-  useEffect,
+  memo,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -8,6 +9,8 @@ import {
 import type { ChatMessage } from "../api/types";
 import { MessageBubble } from "./MessageBubble";
 import styles from "./ChatPanel.module.css";
+
+const Bubble = memo(MessageBubble);
 
 interface Props {
   messages: ChatMessage[];
@@ -33,15 +36,29 @@ export function ChatPanel({
   const [text, setText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const pinned = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
+  const jump = () => {
+    pinned.current = true;
+    setShowLatest(false);
     const el = scrollRef.current;
-    // scrollTo is unavailable in jsdom; guard so tests and SSR don't crash.
     el?.scrollTo?.({ top: el.scrollHeight });
+  };
+  useLayoutEffect(() => {
+    if (!messages.length) {
+      pinned.current = true;
+      setShowLatest(false);
+    } else if (pinned.current) {
+      const el = scrollRef.current;
+      el?.scrollTo?.({ top: el.scrollHeight });
+    }
   }, [messages]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim() || streaming) return;
+    pinned.current = true;
+    setShowLatest(false);
     onSend(text);
     setText("");
   };
@@ -49,18 +66,28 @@ export function ChatPanel({
   return (
     <div className={styles.panel}>
       <span className="sr-only" role="status">{streaming ? "Generating response" : messages.length ? "Response ready" : "Ready for your question"}</span>
-      <div className={styles.scroll} ref={scrollRef}>
+      <div className={styles.scroll} ref={scrollRef} role="region" aria-label="Conversation"
+        onScroll={({ currentTarget: el }) => {
+          const nearEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 48;
+          if (nearEnd !== pinned.current) {
+            pinned.current = nearEnd;
+            setShowLatest(!nearEnd);
+          }
+        }}>
         {messages.length === 0 && empty ? (
           <div className={styles.emptyWrap}>{empty}</div>
         ) : (
           <div className={styles.messages}>
             {messages.map((m, i) => (
-              <MessageBubble key={i} message={m} />
+              <Bubble key={i} message={m} />
             ))}
           </div>
         )}
       </div>
 
+      {showLatest && messages.length > 0 && <div className={styles.jumpBar}>
+        <button type="button" onClick={jump}>Latest reply ↓</button>
+      </div>}
       <form className={styles.composer} onSubmit={submit}>
         {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
         <div className={styles.inputRow}>
