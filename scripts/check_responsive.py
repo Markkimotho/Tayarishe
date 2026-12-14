@@ -23,6 +23,8 @@ def main():
             path = route.request.url.split('/api/', 1)[1]
             body = {'health': dict(online=False, model_count=0),
                     'auth/status': dict(enabled=False),
+                    'auth/me': dict(workspace='responsive-test'),
+                    'profile': dict(onboarded=True),
                     'models': dict(supported=['glm4:9b', 'deepseek-r1:7b'], installed=[]),
                     'kb/count': dict(count=0), 'kb/sources': dict(sources=[]), 'kb/jobs': dict(jobs=[]),
                     'flashcards': dict(decks=[])}.get(path, dict(sessions=[], weak_topics=[]))
@@ -36,6 +38,7 @@ def main():
             for route in ('prepare', 'quiz', 'agent', 'code', 'chat', 'flashcards', 'guide'):
                 page.goto(f'{base}/{route}')
                 page.get_by_role('main').wait_for()
+                assert page.url == f'{base}/{route}', (route, page.url)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, route)
                 small = page.evaluate('''() => [...document.querySelectorAll('button')].filter(e =>
                     e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0 &&
