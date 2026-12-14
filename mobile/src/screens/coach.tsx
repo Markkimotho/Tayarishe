@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
@@ -149,12 +150,20 @@ export function Coach() {
     setCount(time === '5' ? '2' : time === '10' ? '5' : '10');
     setMinutes(String(Math.floor(Number(time) * 0.8)));
   };
-  const start = () => run(() => postJson<Session>('/api/coach/sessions', {
-    learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
-    ...(mode === 'exam' ? { question_type: format } : {}),
-    minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
-    ...(evidence === 'notes' && source ? { source } : {}),
-  }));
+  const pendingStart = useRef<{ signature: string; key: string } | null>(null);
+  const start = () => run(async () => {
+    const body = {
+      learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
+      ...(mode === 'exam' ? { question_type: format } : {}),
+      minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
+      ...(evidence === 'notes' && source ? { source } : {}),
+    };
+    const signature = JSON.stringify(body);
+    if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: randomUUID() };
+    const next = await postJson<Session>('/api/coach/sessions', { ...body, start_key: pendingStart.current.key });
+    pendingStart.current = null;
+    return next;
+  });
   const submit = (text: string) => run(async () => {
     const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: session!.retry_grade?.confidence ?? Number(confidence) });
     const graded = next.answers[next.answers.length - 1]?.result;

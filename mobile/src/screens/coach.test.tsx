@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { getJson, postJson } from '@/utils/api';
 import { Coach } from './coach';
 
+jest.mock('expo-crypto', () => ({ randomUUID: jest.requireActual('node:crypto').randomUUID }));
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text testID="formatted">{text}</Text>; }; });
 jest.mock('@/utils/api', () => ({ getJson: jest.fn(async (path: string) => { if (path.includes('/history')) return { sessions: [] }; throw new Error('offline'); }), postJson: jest.fn() }));
 
@@ -19,7 +20,7 @@ test('practise: start, answer, read feedback, finish with a summary', async () =
   await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Algorithms');
   await fireEvent.press(screen.getByRole('tab', { name: 'Recap' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
-  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions', { learner: 'me', topic: 'Algorithms', mode: 'recap', n: 5, evidence: 'notes', supports_drawing: false, difficulty: 'medium', minutes: 0 });
+  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions', { start_key: expect.stringMatching(/^[a-zA-Z0-9_-]{16,80}$/), learner: 'me', topic: 'Algorithms', mode: 'recap', n: 5, evidence: 'notes', supports_drawing: false, difficulty: 'medium', minutes: 0 });
   await fireEvent.press(await screen.findByRole('button', { name: 'B. O(log n)' }));
   expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions/s1/answers', { learner: 'me', answer: 'B', index: 0, confidence: 3 });
   expect(await screen.findByText('Exactly right.')).toBeTruthy();
@@ -111,4 +112,22 @@ test('selects only indexed notes and excludes the selection from general practic
   await fireEvent.press(screen.getByText('General knowledge'));
   await fireEvent.press(screen.getByText('Start practice'));
   expect((postJson as jest.Mock).mock.calls.at(-1)[1].source).toBeUndefined();
+});
+
+test('reuses the start key after timeout and changes it when the learner changes settings', async () => {
+  const mock = postJson as jest.Mock;
+  mock.mockClear().mockRejectedValue(new Error('Timed out'));
+  await render(<Coach />);
+  const edit = (s: string) => fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), s);
+  const start = () => fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  await edit('Worker pools');
+  await start();
+  await start();
+  await edit('SQL');
+  await start();
+  const keys = mock.mock.calls.map(([, body]) => body.start_key);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
 });

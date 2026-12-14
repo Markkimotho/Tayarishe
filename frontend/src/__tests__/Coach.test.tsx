@@ -89,3 +89,23 @@ it('reconciles a lost grade and restores the saved submission after reopening', 
   expect(sent).toHaveLength(2);
   expect(JSON.parse(sent[1][1].body)).toMatchObject({ answer: 'Joule', index: 0, revision: 1, confidence: 3 });
 });
+
+it('retries lost starts with the original key until the settings change', async () => {
+  fetchMock.mockImplementation(async (_url, init) => {
+    if (init?.method === 'POST') throw new Error('Offline');
+    return { ok: true, json: async () => ({ sessions: [], weak_topics: [] }) };
+  });
+  setup();
+  const topic = screen.getByLabelText('Topic, subject, or syllabus focus');
+  const start = () => userEvent.click(screen.getByRole('button', { name: 'Start preparation' }));
+  await userEvent.type(topic, 'SQL');
+  await start();
+  await start();
+  await userEvent.type(topic, ' joins');
+  await start();
+  const keys = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(init.body).start_key);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[2]).not.toBe(keys[0]);
+});

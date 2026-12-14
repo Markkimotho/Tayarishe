@@ -52,6 +52,7 @@ export function Coach() {
   const [clock, setClock] = useState(0);
   const offset = useRef(0);
   const active = useRef(false);
+  const pendingStart = useRef<{ signature: string; key: string } | null>(null);
   const reader = useRef<AbortController | null>(null);
   const draftKey = (s: Session) => `coach-draft:${learner}:${s.id}:${s.question?.key ?? s.index}`;
   function edit(text: string) {
@@ -143,7 +144,11 @@ export function Coach() {
     <p className="sr-only" role="status">{busy ? 'Working with your local model. This may take a moment.' : 'Ready'}</p>
     {!session ? <>
       <form className={styles.card} onSubmit={e => { e.preventDefault(); run(async () => {
-        display(await request<Session>('/sessions', { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined }));
+        const body = { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined };
+        const signature = JSON.stringify(body);
+        if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: crypto.randomUUID() };
+        display(await request<Session>('/sessions', { ...body, start_key: pendingStart.current.key }));
+        pendingStart.current = null;
         setFeedback(false); await refresh();
       }); }}>
         <h3>Study session</h3>
