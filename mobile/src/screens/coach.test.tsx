@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { postJson } from '@/utils/api';
+import { getJson, postJson } from '@/utils/api';
 import { Coach } from './coach';
 
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text testID="formatted">{text}</Text>; }; });
@@ -68,4 +68,29 @@ test('an exam defers a question and submits the next answer with the new revisio
   expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions/timed/answers', expect.objectContaining({ revision: 1, answer: 'A' }));
   expect(await screen.findByText('Explain locks.')).toBeTruthy();
   expect(screen.queryByText('Skip and revisit')).toBeNull();
+});
+
+test('lost response reconciles with a pending grade and retries only the accepted answer', async () => {
+  const state = { id: 'slow', topic: 'Concurrency', mode: 'exam', index: 0, revision: 2, total: 2,
+    deadline: 1060, server_time: 1059, grounding: 'documents', sources: [], answers: [], done: false,
+    summary: null, question: { type: 'free_response', key: 'q1', question: 'Explain locking.', options: {} } };
+  (postJson as jest.Mock).mockResolvedValueOnce(state).mockRejectedValueOnce(new Error('Disconnected'))
+    .mockResolvedValueOnce({ ...state, deadline: 1401, server_time: 1400, index: 1,
+      question: { ...state.question, key: 'q2', question: 'Explain backpressure.' } });
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Workers');
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  await fireEvent.changeText(await screen.findByLabelText('Your answer'), 'Serialize writers');
+  (getJson as jest.Mock).mockResolvedValueOnce({ ...state, server_time: 1061, pending: true })
+    .mockResolvedValueOnce({ ...state, server_time: 1399, retry_grade: { answer: 'Serialize writers', confidence: 3 } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit answer' }));
+  expect(await screen.findByText(/Grading is in progress/)).toBeTruthy();
+  expect(screen.queryByText('Finish exam early')).toBeNull();
+  expect(screen.queryByText('Submit answer')).toBeNull();
+  await fireEvent.press(screen.getByText('Refresh session'));
+  await fireEvent.press(await screen.findByText('Retry grading'));
+  expect(postJson).toHaveBeenLastCalledWith('/api/coach/sessions/slow/answers',
+    { learner: 'me', answer: 'Serialize writers', confidence: 3, revision: 2, index: 0 });
+  expect(await screen.findByText('Explain backpressure.')).toBeTruthy();
+  expect(screen.queryByDisplayValue('Serialize writers')).toBeNull();
 });

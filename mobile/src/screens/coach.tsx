@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
@@ -27,8 +27,8 @@ interface Session {
   topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
   revision?: number; server_time?: number; planned?: number; base_answered?: number;
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
-  notice?: string;
-  summary: { dimensions?: Dimensions; topics?: { topic: string; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+  notice?: string; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
+  summary: { attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
 }
 
 const LEARNER = 'me';   // each signed-in account is its own private workspace
@@ -59,9 +59,11 @@ export function Coach() {
   const [count, setCount] = useState('5');
   const [confidence, setConfidence] = useState('3');
   const [format, setFormat] = useState('mixed');
+  const inFlight = useRef(false);
+  const generation = useRef(0);
   const [offset, setOffset] = useState(0);
   const [difficulty, setDifficulty] = useState('medium');
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => performance.now());
   const draft = (s: Session) => scoped(`draft:${workspace}:${s.id}:${s.question?.key ?? s.index}`);
 
   useEffect(() => {
@@ -73,58 +75,69 @@ export function Coach() {
     return () => { live = false; };
   }, [session]);
 
-  const display = async (next: Session) => {
-    const saved = !next.done && workspace ? await AsyncStorage.getItem(draft(next)).catch(() => null) : null;
-    if (session && (session.index !== next.index || next.done)) {
+  const display = async (next: Session, version: number) => {
+    const moved = !session || next.id !== session.id || next.index !== session.index ||
+      next.revision !== session.revision || next.done;
+    const saved = moved && !next.done && workspace ? await AsyncStorage.getItem(draft(next)).catch(() => null) : null;
+    if (generation.current !== version) return;
+    if (session && session.id === next.id && (session.index < next.index || next.done)) {
       void AsyncStorage.removeItem(draft(session)).catch(() => undefined);
     }
-    setOffset(() => next.server_time ? next.server_time * 1000 - Date.now() : 0);
-    setNow(() => Date.now()); setConfidence('3'); setAnswer(saved ?? ''); setSession(next);
+    const at = performance.now();
+    setOffset((next.server_time ? next.server_time * 1000 : Date.now()) - at);
+    setNow(at);
+    if (moved) { setConfidence('3'); setAnswer(saved ?? ''); }
+    setSession(next);
   };
   const run = async (work: () => Promise<Session>) => {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const version = ++generation.current;
     setBusy(true); setError('');
-    try { await display(await work()); }
+    try { await display(await work(), version); }
     catch (e) {
       setError((e as Error).message);
       if (session) {
         try {
           const latest = await fetchSession(session.id);
-          if (latest.id === session.id && (latest.done || latest.index > session.index || latest.revision !== session.revision)) { await display(latest); setError(''); }
+          if (latest.id === session.id) {
+            await display(latest, version);
+            if (latest.done || latest.pending || latest.retry_grade || latest.index > session.index ||
+                latest.revision !== session.revision) setError('');
+          }
         } catch { /* Keep the local answer until reconnect. */ }
       }
-    } finally { setBusy(false); }
+    } finally { inFlight.current = false; setBusy(false); }
   };
   const deadline = session?.deadline ?? 0;
   const remaining = Math.max(0, Math.ceil(deadline - (now + offset) / 1000));
+  const acceptRefresh = useEffectEvent(display);
   useEffect(() => {
-    if (!deadline || !session || session.done || busy) return;
+    if (!session || session.done || busy) return;
     let live = true;
     let checking = false;
+    const version = generation.current;
     const sync = async () => {
-      if (checking) return;
+      if (checking || inFlight.current) return;
       checking = true;
       try {
         const latest = await fetchSession(session.id);
-        if (!live) return;
-        if (latest.done || latest.index !== session.index || latest.revision !== session.revision) {
-          setSession(latest); setAnswer(''); setConfidence('3');
-        }
-        const at = Date.now();
-        if (latest.server_time) setOffset(latest.server_time * 1000 - at);
-        setNow(at);
-        setError('');
+        if (!live || version !== generation.current || latest.id !== session.id) return;
+        await acceptRefresh(latest, version);
+        if (version === generation.current) setError('');
       } catch {
-        if (live) setError('Reconnect and open this session to see results.');
+        if (live && version === generation.current) setError('Reconnect and refresh this session.');
       } finally { checking = false; }
     };
-    const timer = setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() + offset >= deadline * 1000) {
-        clearInterval(timer);
-        void sync();
-      }
-    }, 1000);
+    const timer = session.pending ? setInterval(() => void sync(), 4000)
+      : deadline && !session.retry_grade ? setInterval(() => {
+        const at = performance.now();
+        setNow(at);
+        if (at + offset >= deadline * 1000) {
+          clearInterval(timer);
+          void sync();
+        }
+      }, 1000) : undefined;
     const listener = AppState.addEventListener('change', state => { if (state === 'active') void sync(); });
     return () => { live = false; clearInterval(timer); listener.remove(); };
   }, [deadline, session, busy, offset]);
@@ -140,7 +153,7 @@ export function Coach() {
     minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
   }));
   const submit = (text: string) => run(async () => {
-    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: Number(confidence) });
+    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: session!.retry_grade?.confidence ?? Number(confidence) });
     const graded = next.answers[next.answers.length - 1]?.result;
     if (graded && graded.score >= 70 && !next.done) haptics.success();
     recordStudy().catch(() => undefined);
@@ -210,8 +223,15 @@ export function Coach() {
     {session && <Card>
       <Body>{session.grounding === 'documents' ? 'From your notes' : 'General knowledge'}</Body>
       {session.sources?.map((s, i) => <Body key={i} muted>{s.source} · {s.page}</Body>)}
-      {!!deadline && !session.done && <Body>{remaining} seconds left · Marks shown at the end</Body>}
-      <Button label="Practice history" variant="secondary" disabled={busy} onPress={() => { setError(''); setSession(null); }} />
+      {!!deadline && !session.done && !session.pending && !session.retry_grade && <Body>{remaining} seconds left · Marks shown at the end</Body>}
+      {session.pending && <Body>Answer received. Grading is in progress.</Body>}
+      {session.retry_grade && <>
+        <Body>Grading was interrupted. Your answer is saved and has no score yet.</Body>
+        <Button label="Retry grading" busy={busy} onPress={() => void submit(session.retry_grade!.answer)} />
+      </>}
+      {!session.done && (session.pending || !!error) &&
+        <Button label="Refresh session" disabled={busy} variant="secondary" onPress={() => void run(() => fetchSession(session.id))} />}
+      <Button label="Practice history" variant="secondary" disabled={busy} onPress={() => { generation.current++; setError(''); setAnswer(''); setSession(null); }} />
     </Card>}
     {!!session?.notice && <Notice text={session.notice} />}
     <Notice text={error} kind="error" />
@@ -233,16 +253,14 @@ export function Coach() {
       </Card>
     </Animated.View>}
 
-    {session && !session.done && session.question && <Animated.View key={session.question.key ?? `q-${session.index}`} entering={reduced ? undefined : REVEAL}>
+    {session && !session.done && !session.pending && !session.retry_grade && session.question && <Animated.View key={session.question.key ?? `q-${session.index}`} entering={reduced ? undefined : REVEAL}>
       <Card>
         <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{session.question.question}</Text>
         <FormattedStudy text={questionText(session.question)} label="question" />
         <Body>Confidence</Body>
         <Segmented options={[{value: '1', label: 'Low'}, {value: '3', label: 'Medium'}, {value: '5', label: 'High'}]} value={confidence} onChange={setConfidence} />
-        {session.question.type === 'true_false' ? ['True', 'False'].map(text =>
-          <Button key={text} label={text} disabled={busy} onPress={() => void submit(text)} />)
-          : session.question.type === 'mcq' ? Object.entries(session.question.options ?? {}).map(([letter, text]) =>
-          <OptionButton key={letter} letter={letter} text={text} accent="coral" disabled={busy} onPress={() => void submit(letter)} />) : <>
+        {session.question.type === 'true_false' || session.question.type === 'mcq'
+          ? <ChoiceAnswers question={session.question} busy={busy} onSelect={submit} /> : <>
           <Field label="Your answer" accent="coral" value={answer} editable={!busy} onChangeText={text => {
             setAnswer(text);
             if (workspace) void AsyncStorage.setItem(draft(session), text).catch(() => setError('Could not save this draft.'));
@@ -260,6 +278,7 @@ export function Coach() {
       <Celebration play={good} />
       <ScoreBadge score={session.summary.score} large />
       <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text>
+      {session.summary.attempted != null && <Body>{session.summary.attempted} attempted · {session.summary.missed} missed · {session.summary.unanswered} unanswered · {session.summary.timed_out} timed out</Body>}
       {session.summary.dimensions && <Card>
         <Body>Average written marks</Body>
         <Body>Reasoning {session.summary.dimensions.reasoning}/40 · Accuracy {session.summary.dimensions.accuracy}/40 · Clarity {session.summary.dimensions.clarity}/20</Body>
@@ -325,3 +344,15 @@ const styles = StyleSheet.create({
   badge: { borderWidth: 4, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontFamily: Fonts.display },
 });
+
+
+function ChoiceAnswers({ question, busy, onSelect }: {
+  question: Question; busy: boolean; onSelect: (text: string) => void;
+}) {
+  if (question.type === 'true_false') return <>{['True', 'False'].map(text =>
+    <Button key={text} label={text} disabled={busy} onPress={() => onSelect(text)} />)}</>;
+  const choices = Object.entries(question.options ?? {});
+  if (!choices.length) return <Notice kind="error" text="Options are missing. Reopen the session from practice history." />;
+  return <>{choices.map(([letter, text]) =>
+    <OptionButton key={letter} letter={letter} text={text} accent="coral" disabled={busy} onPress={() => onSelect(letter)} />)}</>;
+}
