@@ -16,7 +16,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    onSignedOut(() => { setNotice('Your session ended. Sign in again to continue.'); setState('signed-out'); });
+    onSignedOut(() => {
+      void session.signOut().catch(() => undefined);
+      void clearCache().catch(() => undefined);
+      void endPurchases().catch(() => undefined);
+      setNotice('Your session ended. Sign in again to continue.'); setState('signed-out'); });
     session.accessToken().then(token => setState(token ? 'signed-in' : 'signed-out')).catch(() => setState('signed-out'));
     return () => onSignedOut(null);
   }, []);
@@ -24,16 +28,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async () => {
     setError('');
     try {
-      if (await session.signIn()) { setNotice(''); setState('signed-in'); }
+      if (await session.signIn() && await session.accessToken()) { await clearCache().catch(() => undefined); setNotice(''); setState('signed-in'); }
     } catch (e) {
       setError((e as Error).message || 'Could not reach the sign-in page. Please retry.');
     }
   }, []);
 
   const signOut = useCallback(async () => {
-    await endPurchases();
-    await session.signOut();
-    await clearCache();                    // a shared phone must not keep the last learner's cards
+    await Promise.allSettled([endPurchases(), session.signOut(), clearCache()]);                    // a shared phone must not keep the last learner's cards
     setNotice('');
     setState('signed-out');
   }, []);

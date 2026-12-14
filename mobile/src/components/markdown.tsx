@@ -3,7 +3,7 @@
  * Study answers contain Markdown and maths. This is an Expo DOM component: it runs the same
  * react-markdown + KaTeX renderer as the web app inside a native web view.
  */
-import 'katex/dist/katex.min.css';
+import './katex.generated.css';
 import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';

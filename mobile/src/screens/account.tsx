@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -15,6 +15,7 @@ import { buy, purchasesAvailable, startPurchases, storePrices } from '@/utils/pu
 
 interface Balance { available_credits: number; reserved_credits: number; starter_credits: number }
 interface Pack { id: string; price: string; credits: number; available: boolean; product_id?: string | null }
+interface Page { entries: Entry[]; next_before_id?: number | null }
 interface Entry { id: number; when: string; label: string; credits: number }
 
 const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
@@ -27,6 +28,9 @@ export function Account() {
   const [balance, setBalance] = useState<Balance | null>(null);
   const [packs, setPacks] = useState<Pack[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
+  const waitingFor = useRef<{ after: number; amount: number } | null>(null);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -37,14 +41,33 @@ export function Account() {
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(async () => {
-    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<{ entries: Entry[] }>('/api/billing/history')]);
-    setBalance(b); setHistory(h.entries);
+    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<Page>('/api/billing/history')]);
+    setBalance(b); setHistory(h.entries); setCursor(h.next_before_id ?? null);
+    const expected = waitingFor.current;
+    if (expected && h.entries.some(row => row.id > expected.after && row.label === 'Credits purchased' && row.credits === expected.amount)) {
+      waitingFor.current = null;
+      haptics.success(); setPending(false); setNotice('Your credit history shows the new top-up.');
+    }
+    return h.entries;
+
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    void refresh().catch(e => setError(e.message));
+  }, [refresh]));
+
+  const more = async () => {
+    if (cursor == null) return;
+    try {
+      const page = await getJson<Page>(`/api/billing/history?before_id=${cursor}`);
+      setHistory(old => [...old, ...page.entries.filter(entry => !old.some(e => e.id === entry.id))]);
+      setCursor(page.next_before_id ?? null);
+    } catch (e) { setError((e as Error).message); }
+  };
 
   useEffect(() => {
     (async () => {
       try {
-        await refresh();
         const p = await getJson<{ packs: Pack[] }>('/api/billing/packs?channel=store');
         setPacks(p.packs);
         const me = await getJson<{ workspace: string }>('/api/auth/me');
@@ -56,20 +79,30 @@ export function Account() {
       }
     })();
     return () => { if (polling.current) clearTimeout(polling.current); };
-  }, [refresh]);
+  }, []);
 
   const purchase = async (pack: Pack) => {
     setError(''); setNotice(''); setBuying(pack.id);
     try {
       if ((await buy(pack.product_id!)) === 'purchased') {
-        haptics.success();
-        setNotice('Purchase complete. Your credits appear within a few seconds.');
+        setPending(true);
+        setNotice('Store purchase received. Checking for your credits. Please do not buy again.');
+        waitingFor.current = { after: history[0]?.id ?? 0, amount: pack.credits };
         let tries = 0;
-        const poll = () => { tries += 1; void refresh().catch(() => undefined); if (tries < 5) polling.current = setTimeout(poll, 2000); };
-        poll();
+        const poll = async () => {
+          await refresh().catch(() => undefined);
+          if (!waitingFor.current) return;
+          if (++tries < 6) polling.current = setTimeout(poll, 3000);
+          else setNotice('Credits are still pending. Keep your receipt and check history before buying again.');
+        };
+        void poll();
       }
     } catch (e) {
       setError((e as Error).message);
+      if ((e as Error).message.includes('Payment status is uncertain')) {
+        waitingFor.current = { after: history[0]?.id ?? 0, amount: pack.credits };
+        setPending(true);
+      }
     } finally {
       setBuying('');
     }
@@ -102,7 +135,8 @@ export function Account() {
           <Text style={styles.balance}>{number(balance.available_credits)}</Text>
           {balance.starter_credits > 0 && <Text style={styles.heroNote}>{`${number(balance.starter_credits)} of these are free starter credits, usable with open models.`}</Text>}
         </> : <ActivityIndicator color="#ffffff" style={styles.loading} />}
-        <Text style={styles.heroNote}>A typical quiz uses about 14 credits.</Text>
+        {balance && balance.reserved_credits > 0 && <Text style={styles.heroNote}>{number(balance.reserved_credits)} credits held for work in progress.</Text>}
+        <Text style={styles.heroNote}>Cost varies by model and study activity.</Text>
       </LinearGradient>
     </View>
 
@@ -115,7 +149,7 @@ export function Account() {
           const label = buying === p.id ? 'Opening the store…' : `${number(p.credits)} credits for ${price}`;
           const accent = (['blue', 'amber', 'green', 'coral'] as const)[i % 4];
           return <View key={p.id} style={styles.packSlot}>
-            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || buying !== ''} onPress={() => void purchase(p)}
+            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !balance} onPress={() => void purchase(p)}
               style={[styles.pack, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }, (!p.available || !p.product_id) && styles.dim]}>
               <View style={[styles.packIcon, { backgroundColor: colors[`${accent}Soft`] }]}>
                 {buying === p.id ? <ActivityIndicator color={colors[accent]} /> : <Icon name={{ ios: 'bolt.fill', android: 'bolt' }} size={18} color={colors[accent]} />}
@@ -141,13 +175,15 @@ export function Account() {
       </View>)}
     </Card>
 
+    {cursor != null && <Button label="Older activity" variant="secondary" onPress={() => void more()} />}
+    <Button label="Refresh balance" variant="secondary" onPress={() => void refresh().catch(e => setError(e.message))} />
     <Button label="Sign out" variant="secondary" icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }} onPress={() => void signOut()} />
 
     <Card style={[styles.danger, { borderColor: colors.dangerSoft }]}>
       <Text accessibilityRole="header" style={[styles.dangerTitle, { color: colors.danger }]}>Delete account</Text>
       {!confirming ? <Button label="Delete my account" variant="danger" icon={{ ios: 'trash', android: 'delete' }} onPress={() => setConfirming(true)} /> : <>
         <Body>{`This permanently deletes your notes, documents, decks and practice history, and closes your sign-in.${
-          balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ''}`}</Body>
+          balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ' Any remaining credits will be lost. Check your balance and pending purchases first.'}`}</Body>
         <Field label="Type DELETE to confirm" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} />
         <Button label="Permanently delete my account" variant="danger" busy={deleting} disabled={typed !== 'DELETE'} onPress={() => void remove()} />
         <Button label="Cancel" variant="ghost" compact onPress={() => { setConfirming(false); setTyped(''); }} />

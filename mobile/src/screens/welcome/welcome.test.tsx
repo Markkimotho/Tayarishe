@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
+import { SLIDES, Welcome } from '.';
 
 const mockSignIn = jest.fn(async () => undefined);
 let mockSession = { signIn: mockSignIn, notice: '', error: '' };
 jest.mock('@/hooks/use-session', () => ({ useSession: () => mockSession }));
 let mockParams: { slide?: string } = {};
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams }));
-import * as Haptics from 'expo-haptics';
-import { SLIDES, Welcome } from '.';
 
 beforeEach(() => { jest.clearAllMocks(); mockParams = {}; mockSession = { signIn: mockSignIn, notice: '', error: '' }; });
 

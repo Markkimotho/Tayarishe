@@ -1,3 +1,5 @@
+import * as session from './session';
+
 const mockStore: Record<string, string> = {};
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async (k: string) => mockStore[k] ?? null),
@@ -18,8 +20,6 @@ jest.mock('expo-auth-session', () => ({
   makeRedirectUri: () => 'tayarishe://auth/callback',
   Prompt: { Consent: 'consent' },
 }));
-
-import * as session from './session';
 
 const status = { enabled: true, mode: 'oidc', native: { endpoint: 'https://auth.example.com', client_id: 'native-app', resource: 'https://api.example.com' } };
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
@@ -76,4 +76,13 @@ test('signing out revokes the refresh token and clears the keychain even if revo
 test('explains when the server has no native sign-in configured', async () => {
   global.fetch = jest.fn(async () => ok({ ...status, native: { ...status.native, client_id: '' } })) as unknown as typeof fetch;
   await expect(session.signIn()).rejects.toThrow('Sign-in is not set up');
+});
+
+test('requests share a rotating refresh token and recover after a transient outage', async () => {
+  mockStore['tayarishe.tokens'] = JSON.stringify({ accessToken: 'old', refreshToken: 'rt', expiresAt: 1 });
+  mockAuth.refreshAsync.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ accessToken: 'new', refreshToken: 'rt-2' });
+  await expect(session.accessToken()).rejects.toThrow('offline');
+  expect(JSON.parse(mockStore['tayarishe.tokens']).refreshToken).toBe('rt');
+  expect(await Promise.all([session.accessToken(), session.accessToken()])).toEqual(['new', 'new']);
+  expect(mockAuth.refreshAsync).toHaveBeenCalledTimes(2);
 });

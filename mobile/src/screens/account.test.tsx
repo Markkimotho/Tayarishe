@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { deleteRequest, getJson } from '@/utils/api';
+import { buy, purchasesAvailable, startPurchases } from '@/utils/purchases';
+import { Account } from './account';
 
 const mockSignOut = jest.fn(async () => undefined);
 jest.mock('@/hooks/use-session', () => ({ useSession: () => ({ signOut: mockSignOut }) }));
 jest.mock('@/utils/api', () => ({ getJson: jest.fn(), deleteRequest: jest.fn() }));
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('expo-router', () => ({ useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]), router: { push: (...args: unknown[]) => mockPush(...args) } }));
 let mockProfile: Record<string, unknown> | null = null;
 jest.mock('@/hooks/use-profile', () => {
   const actual = jest.requireActual('@/hooks/use-profile');
@@ -14,9 +17,6 @@ jest.mock('@/utils/purchases', () => ({
   purchasesAvailable: jest.fn(() => true), startPurchases: jest.fn(async () => true),
   storePrices: jest.fn(async () => ({ credits_5000: 'KES 650.00' })), buy: jest.fn(),
 }));
-import { deleteRequest, getJson } from '@/utils/api';
-import { buy, purchasesAvailable, startPurchases } from '@/utils/purchases';
-import { Account } from './account';
 
 const api = getJson as jest.Mock;
 beforeEach(() => {
@@ -39,15 +39,15 @@ test('shows the balance, history and store packs in the local price, tied to thi
   expect(startPurchases).toHaveBeenCalledWith('u-abc');
 });
 
-test('a completed purchase refreshes the balance; a cancelled one changes nothing', async () => {
+test('an unconfirmed store payment refreshes history and prevents a second payment', async () => {
   (buy as jest.Mock).mockResolvedValueOnce('purchased').mockResolvedValueOnce('cancelled');
   await render(<Account />);
   await fireEvent.press(await screen.findByRole('button', { name: '5,000 credits for KES 650.00' }));
-  expect(await screen.findByText(/Purchase complete/)).toBeTruthy();
+  expect(await screen.findByText(/Store purchase received/)).toBeTruthy();
   expect(buy).toHaveBeenCalledWith('credits_5000');
   await waitFor(() => expect(api.mock.calls.filter(c => c[0] === '/api/billing/balance').length).toBeGreaterThan(1));
   await fireEvent.press(screen.getByRole('button', { name: '5,000 credits for KES 650.00' }));
-  await waitFor(() => expect(buy).toHaveBeenCalledTimes(2));
+  expect(buy).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

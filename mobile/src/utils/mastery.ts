@@ -5,7 +5,8 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const key = (deckId: string) => `cache:mastery:${deckId}`;
+import { scoped } from './scope';
+const key = (deckId: string) => scoped(`mastery:${deckId}`);
 
 async function read(deckId: string): Promise<Set<string>> {
   try {
@@ -21,9 +22,10 @@ export async function knownCards(deckId: string): Promise<Set<string>> {
 }
 
 export async function recordAnswer(deckId: string, cardId: string, known: boolean): Promise<void> {
+  const storageKey = key(deckId);
   const ids = await read(deckId);
   if (known) ids.add(cardId); else ids.delete(cardId);
-  await AsyncStorage.setItem(key(deckId), JSON.stringify([...ids]));
+  await AsyncStorage.setItem(storageKey, JSON.stringify([...ids]));
 }
 
 /** Mastered cards per deck, capped at the deck's size (cards may have been deleted since). */

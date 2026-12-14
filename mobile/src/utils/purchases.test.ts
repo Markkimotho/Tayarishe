@@ -1,9 +1,9 @@
+import { buy, endPurchases, resetPurchasesForTests, startPurchases, storePrices } from './purchases';
 jest.mock('react-native-purchases', () => ({ __esModule: true, PRODUCT_CATEGORY: { NON_SUBSCRIPTION: 'NON_SUBSCRIPTION' },
   default: { configure: jest.fn(), logIn: jest.fn(async () => ({})), logOut: jest.fn(async () => ({})), getProducts: jest.fn(), purchaseStoreProduct: jest.fn() } }));
 jest.mock('react-native', () => ({ Platform: { select: (o: Record<string, string>) => o.ios } }));
 
 process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY = 'appl_public_key';
-import { buy, endPurchases, resetPurchasesForTests, startPurchases, storePrices } from './purchases';
 
 const mockPurchases = jest.requireMock('react-native-purchases').default;
 
@@ -33,7 +33,7 @@ test('buying: purchased, cancelled, or a readable failure', async () => {
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: true });
   expect(await buy('credits_5000')).toBe('cancelled');
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: false, code: '2' });
-  await expect(buy('credits_5000')).rejects.toThrow('You have not been charged');
+  await expect(buy('credits_5000')).rejects.toThrow('Payment status is uncertain');
   mockPurchases.getProducts.mockResolvedValue([]);
   await expect(buy('credits_missing')).rejects.toThrow('not available in your store');
 });

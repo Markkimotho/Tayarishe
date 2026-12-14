@@ -11,11 +11,11 @@ import { Fonts, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
-import { stream } from '@/utils/api';
+import { getJson, postJson, stream } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
 import { currentStreak, recordStudy, todayCount } from '@/utils/streak';
 import { studyIdeas } from '@/utils/suggestions';
-import { pickAndUpload } from '@/utils/upload';
+import { pickAndUpload, type Job } from '@/utils/upload';
 
 type Mode = 'notes' | 'tutor' | 'code';
 interface Message { role: 'you' | 'pal'; text: string; sources?: string[] }
@@ -41,6 +41,10 @@ export function Study() {
   const [mode, setMode] = useState<Mode>('notes');
   const [threads] = useState<Record<Mode, string>>({ notes: newThread(), tutor: newThread(), code: newThread() });
   const [messages, setMessages] = useState<Message[]>([]);
+  const histories = useRef<Partial<Record<Mode, Message[]>>>({});
+  const [job, setJob] = useState<Job | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const indexing = job?.state === 'running' || job?.state === 'pending';
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,20 +61,52 @@ export function Study() {
   useEffect(() => { refreshProgress(); }, [refreshProgress]);
   const hello = useMemo(() => greeting(new Date().getHours()), []);
 
+  useEffect(() => {
+    let live = true;
+    getJson<{ jobs: Job[] }>('/api/kb/jobs').then(data => {
+      if (live) setJob(current => current ?? data.jobs.find(j => j.state !== 'completed') ?? null);
+    }).catch(() => undefined);
+    return () => { live = false; abort.current?.abort(); };
+  }, []);
+  useEffect(() => {
+    if (!job || !indexing) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const next = await getJson<Job>(`/api/kb/jobs/${job.id}`);
+        if (!live) return;
+        setJob(next); setNotice('');
+        if (next.state === 'completed') haptics.success();
+      } catch (e) {
+        if (!live) return;
+        if ((e as { status?: number }).status === 404) { setJob(null); setNotice('This upload was removed.'); return; }
+        setNotice('Indexing status unavailable. Checking again shortly.');
+        timer = setTimeout(check, 10000);
+      }
+    };
+    timer = setTimeout(check, 3000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [job, indexing]);
+
   const send = async (override?: string) => {
     const text = (override ?? input).trim();
     if (!text || busy) return;
+    if (mode === 'notes' && (uploading || indexing)) { setNotice('Wait for indexing to finish before asking about this file.'); return; }
     setInput(''); setError(''); setBusy(true);
     setMessages(m => [...m, { role: 'you', text }, { role: 'pal', text: '' }]);
-    recordStudy().then(refreshProgress).catch(() => undefined);
+    let failed = false, received = false;
     const appendToLast = (change: (m: Message) => Message) => setMessages(all => [...all.slice(0, -1), change(all[all.length - 1])]);
     abort.current = new AbortController();
     try {
       await stream(MODES[mode].path, MODES[mode].body(text, threads[mode]), event => {
+        if (event.type === 'token' && event.text.trim()) received = true;
         if (event.type === 'token') appendToLast(m => ({ ...m, text: m.text + event.text }));
         if (event.type === 'sources') appendToLast(m => ({ ...m, sources: event.sources.map(s => s.source) }));
-        if (event.type === 'error') setError(event.message);
+        if (event.type === 'error') { failed = true; setError(event.message); }
       }, abort.current.signal);
+      if (received && !failed) recordStudy().then(refreshProgress).catch(() => undefined);
+      else if (!failed) setError('No answer was returned. Try again.');
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
     } finally {
@@ -80,13 +116,13 @@ export function Study() {
   };
 
   const upload = async () => {
-    setError(''); setNotice('');
+    setError(''); setNotice(''); setUploading(true);
     try {
       const queued = await pickAndUpload();
-      if (queued) { haptics.success(); setNotice('Your file is being read. It will be searchable in a minute.'); }
+      if (queued) setJob(queued);
     } catch (e) {
       setError((e as Error).message);
-    }
+    } finally { setUploading(false); }
   };
 
   const followAnswer = useCallback(() => { if (messages.length) scroll.current?.scrollToEnd({ animated: true }); }, [messages.length]);
@@ -109,7 +145,7 @@ export function Study() {
       </View>
     </Card>}
     <Segmented accent={accent} options={(Object.keys(MODES) as Mode[]).map(m => ({ value: m, label: MODES[m].label, icon: MODES[m].icon }))} value={mode}
-      onChange={m => { setMode(m); setMessages([]); setError(''); }} />
+      onChange={m => { if (busy) return; histories.current[mode] = messages; setMode(m); setMessages(histories.current[m] ?? []); setError(''); }} />
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
       <View style={[styles.emptyIcon, { backgroundColor: colors[accent] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
@@ -121,7 +157,7 @@ export function Study() {
           <Text style={[styles.ideaText, { color: colors.text }]}>{idea}</Text>
         </PressableScale>)}
       </View>
-      {mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="secondary" accent={accent} icon={{ ios: 'plus.circle.fill', android: 'add_circle' }} onPress={() => void upload()} />}
+      {mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="secondary" accent={accent} icon={{ ios: 'plus.circle.fill', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
     </Card> : messages.map((m, i) => <Animated.View key={i} entering={ENTER_BUBBLE}>
       {m.role === 'you'
         ? <View style={[styles.mine, { backgroundColor: colors[accent] }]}><Text style={styles.mineText}>{m.text}</Text></View>
@@ -139,8 +175,20 @@ export function Study() {
     </Animated.View>)}
 
     <Notice text={notice} />
+    {mode === 'notes' && job && <Card>
+      {indexing && <Body>{job.state === 'pending' ? 'Queued for indexing.' : 'Your file is being read.'}</Body>}
+      {job.state === 'completed' && <Body>Indexed · {job.result?.chunks_added ?? 0} new chunks. You can ask questions now.</Body>}
+      {job.state === 'failed' && <>
+        <Notice kind="error" text={job.error || 'Indexing failed.'} />
+        <Button label="Retry indexing" busy={uploading} onPress={() => {
+          setUploading(true);
+          postJson<Job>(`/api/kb/jobs/${job.id}/retry`, {}).then(setJob)
+            .catch(e => setError(e.message)).finally(() => setUploading(false));
+        }} />
+      </>}
+    </Card>}
     <Notice text={error} kind="error" />
-    {messages.length > 0 && mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="ghost" accent={accent} compact icon={{ ios: 'plus.circle', android: 'add_circle' }} onPress={() => void upload()} />}
+    {messages.length > 0 && mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="ghost" accent={accent} compact icon={{ ios: 'plus.circle', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
 
     <View style={[styles.composer, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]}>
       <View style={styles.flex}>

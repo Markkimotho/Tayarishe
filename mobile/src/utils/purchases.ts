@@ -43,6 +43,6 @@ export async function buy(productId: string): Promise<'purchased' | 'cancelled'>
     return 'purchased';
   } catch (error) {
     if ((error as { userCancelled?: boolean | null }).userCancelled) return 'cancelled';
-    throw new Error('The store could not complete the purchase. You have not been charged; please retry.');
+    throw new Error('Payment status is uncertain. Check your store receipt and credit history before buying again.');
   }
 }

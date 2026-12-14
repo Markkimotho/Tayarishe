@@ -56,7 +56,7 @@ npx eas-cli@latest build --profile production --platform all
 npx eas-cli@latest submit --platform ios   # and android
 ```
 
-Set `EXPO_PUBLIC_API_URL` per profile in `eas.json`. Bundle id and package are
+Set `EXPO_PUBLIC_API_URL` in each named EAS environment. Preview and production require a live HTTPS origin. Use the matching environment and release channel for updates. Bundle id and package are
 `app.tayarishe` until the domain is chosen (issue #29). Store submission needs the selling
 entity (Apple organisation account, D-U-N-S) and the domain (issue #29).
 

@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-
-jest.mock('@/components/markdown', () => { const { Text } = require('react-native'); return ({ text }: { text: string }) => <Text>{text}</Text>; });
-jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => 1) }));
-jest.mock('@/utils/api', () => ({ stream: jest.fn() }));
 import { stream } from '@/utils/api';
 import { Study } from './study';
+
+jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text>{text}</Text>; }; });
+jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => ({ id: 'one', state: 'running' })) }));
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(async () => ({ jobs: [] })), stream: jest.fn() }));
 
 const mockStream = stream as jest.Mock;
 beforeEach(() => jest.clearAllMocks());

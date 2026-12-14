@@ -1,14 +1,12 @@
 /**
  * The signed-in learner's profile (server: /api/profile), shared with every screen.
  *
- * Loaded once after sign-in and cached on the phone (`cache:profile`, cleared on sign-out) so the
- * app opens personalised offline. Saving is optimistic: the app changes at once and rolls back if
- * the server refuses. If the profile cannot be loaded at all (offline, first launch), the learner
- * still gets the app with defaults; setup is offered again next time.
+ * Cached under the current login. Navigation changes only after the server confirms setup.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { scoped } from '@/utils/scope';
 import type { Accent } from '@/constants/theme';
 import { getJson, putJson } from '@/utils/api';
 
@@ -22,7 +20,7 @@ export const DEFAULT_PROFILE: Profile = {
   display_name: '', avatar_seed: '', accent: 'blue', goal: 'understand', subjects: [], level: 'intermediate',
   exam_context: '', language: 'English', daily_goal: 10, onboarded: false,
 };
-const CACHE = 'cache:profile';
+
 
 type Status = 'loading' | 'ready' | 'unavailable';
 interface ProfileValue {
@@ -38,6 +36,7 @@ function only(raw: Record<string, unknown>): Profile {
 }
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
+  const [cacheKey] = useState(() => scoped('profile'));
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [status, setStatus] = useState<Status>('loading');
   const [workspace, setWorkspace] = useState('');
@@ -45,7 +44,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const cachedRaw = await AsyncStorage.getItem(CACHE).catch(() => null);
+      const cachedRaw = await AsyncStorage.getItem(cacheKey).catch(() => null);
       // A cached, set-up profile opens the app at once. A cached profile that is not set up yet waits
       // for the server, which may know better (set up on another device): no setup screen by mistake.
       let cached: Profile | null = null;
@@ -55,28 +54,28 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         const [fresh, me] = await Promise.all([getJson<Record<string, unknown>>('/api/profile'), getJson<{ workspace: string }>('/api/auth/me')]);
         if (!live) return;
         setProfile(only(fresh)); setWorkspace(me.workspace); setStatus('ready');
-        await AsyncStorage.setItem(CACHE, JSON.stringify(only(fresh))).catch(() => undefined);
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(only(fresh))).catch(() => undefined);
       } catch {
         if (live) setStatus(cached ? 'ready' : 'unavailable');
       }
     })();
     return () => { live = false; };
-  }, []);
+  }, [cacheKey]);
 
   const save = useCallback(async (changes: Partial<Profile>) => {
     const before = profile;
     const next = { ...profile, ...changes };
-    setProfile(next);
+
     try {
       const stored = await putJson<Record<string, unknown>>('/api/profile', next);
       const clean = only(stored);
       setProfile(clean);
-      await AsyncStorage.setItem(CACHE, JSON.stringify(clean)).catch(() => undefined);
+      await AsyncStorage.setItem(cacheKey, JSON.stringify(clean)).catch(() => undefined);
     } catch (e) {
       setProfile(before);
       throw e;
     }
-  }, [profile]);
+  }, [profile, cacheKey]);
 
   const value = useMemo(() => ({ profile, status, workspace, save }), [profile, status, workspace, save]);
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

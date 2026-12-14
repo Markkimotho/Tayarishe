@@ -1,17 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
-
-jest.mock('@/utils/api', () => ({ getJson: jest.fn(), putJson: jest.fn() }));
 import { getJson, putJson } from '@/utils/api';
 import { DEFAULT_PROFILE, ProfileProvider, useAccent, useProfile } from './use-profile';
+
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(), putJson: jest.fn() }));
 
 const SERVER = { ...DEFAULT_PROFILE, display_name: 'Amani', accent: 'green', onboarded: true, updated_at: 'x' };
 let exposed: ReturnType<typeof useProfile>;
 function Probe() {
-  exposed = useProfile();
+  const value = useProfile();
+  useEffect(() => { exposed = value; }, [value]);
   const accent = useAccent();
-  return <Text>{`${exposed.status}|${exposed.profile.display_name}|${accent}`}</Text>;
+  return <Text>{`${value.status}|${value.profile.display_name}|${accent}`}</Text>;
 }
 
 beforeEach(async () => { jest.clearAllMocks(); await AsyncStorage.clear(); });

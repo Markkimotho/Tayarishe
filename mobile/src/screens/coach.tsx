@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
@@ -9,17 +10,19 @@ import { EASE_OUT } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
-import { postJson } from '@/utils/api';
+import { getJson, postJson } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
+import { scoped } from '@/utils/scope';
 import { recordStudy } from '@/utils/streak';
 import { coachModeFor } from '@/utils/suggestions';
 
-type Mode = 'recap' | 'exam' | 'interview';
+type Mode = 'recap' | 'exam' | 'interview' | 'review';
 interface Question { type: string; question: string; options?: Record<string, string> }
-interface Answer { result: { score: number; feedback: string; hint?: string } }
+interface Answer { question?: string; answer?: string; reference?: string; explanation?: string; result: { score: number; feedback: string; hint?: string } }
 interface Session {
+  topic: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
-  summary: { score: number; next_actions: string[] } | null;
+  summary: { unanswered?: number; score: number; next_actions: string[] } | null;
 }
 
 const LEARNER = 'me';   // each signed-in account is its own private workspace
@@ -27,33 +30,89 @@ const MODES: { value: Mode; label: string; icon: IconName; about: string }[] = [
   { value: 'recap', label: 'Recap', icon: { ios: 'arrow.counterclockwise', android: 'history' }, about: 'Quick questions to lock in what you studied.' },
   { value: 'exam', label: 'Exam', icon: { ios: 'doc.text.fill', android: 'description' }, about: 'Exam-style questions, scored the way a marker would.' },
   { value: 'interview', label: 'Interview', icon: { ios: 'person.2.fill', android: 'groups' }, about: 'Answer out loud in your head, then type it. Get interviewer feedback.' },
+  { value: 'review', label: 'Review', icon: { ios: 'book.fill', android: 'book' }, about: 'Revisit weaker areas from this subject.' },
 ];
+type Recent = Pick<Session, 'id' | 'topic' | 'mode'> & { completed: boolean };
+const fetchSession = (id: string) => getJson<Session>(`/api/coach/sessions/${id}?learner=me`);
 const ENTER = FadeInDown.duration(220).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 8 }] });
 
 export function Coach() {
   const colors = useTheme();
   const [topic, setTopic] = useState('');
-  const { profile } = useProfile();
+  const { profile, workspace } = useProfile();
   const [mode, setMode] = useState<Mode>(() => coachModeFor(profile.goal));   // starts on the learner's goal
   const [session, setSession] = useState<Session | null>(null);
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const run = async (work: () => Promise<Session>) => {
-    setBusy(true); setError('');
-    try { setSession(await work()); setAnswer(''); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  const [recent, setRecent] = useState<Recent[]>([]);
+  const [evidence, setEvidence] = useState<'notes' | 'general'>('notes');
+  const [minutes, setMinutes] = useState('10');
+  const [count, setCount] = useState('5');
+  const [confidence, setConfidence] = useState('3');
+  const [difficulty, setDifficulty] = useState('medium');
+  const [now, setNow] = useState(() => Date.now());
+  const draft = (s: Session) => scoped(`draft:${workspace}:${s.id}:${s.index}`);
+
+  useEffect(() => {
+    if (session) return;
+    let live = true;
+    getJson<{ sessions: Recent[] }>('/api/coach/history?learner=me')
+      .then(data => { if (live) setRecent(data.sessions); })
+      .catch(() => { if (live) setError('Could not load practice history.'); });
+    return () => { live = false; };
+  }, [session]);
+
+  const display = async (next: Session) => {
+    const saved = !next.done && workspace ? await AsyncStorage.getItem(draft(next)).catch(() => null) : null;
+    if (session && (session.index !== next.index || next.done)) {
+      void AsyncStorage.removeItem(draft(session)).catch(() => undefined);
+    }
+    setNow(() => Date.now()); setConfidence('3'); setAnswer(saved ?? ''); setSession(next);
   };
-  const start = () => run(() => postJson<Session>('/api/coach/sessions', { learner: LEARNER, topic: topic.trim(), mode, n: 5 }));
+  const run = async (work: () => Promise<Session>) => {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await display(await work()); }
+    catch (e) {
+      setError((e as Error).message);
+      if (session) {
+        try {
+          const latest = await fetchSession(session.id);
+          if (latest.id === session.id && (latest.done || latest.index > session.index)) { await display(latest); setError(''); }
+        } catch { /* Keep the local answer until reconnect. */ }
+      }
+    } finally { setBusy(false); }
+  };
+  const deadline = session?.deadline ?? 0;
+  const remaining = Math.max(0, Math.ceil(deadline - now / 1000));
+  useEffect(() => {
+    if (!deadline || !session || session.done || busy) return;
+    let live = true;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() < deadline * 1000) return;
+      clearInterval(timer);
+      fetchSession(session.id).then(latest => { if (live) setSession(latest); })
+        .catch(() => { if (live) setError('Reconnect and open this session to see results.'); });
+    }, 1000);
+    return () => { live = false; clearInterval(timer); };
+  }, [deadline, session, busy]);
+
+  const start = () => run(() => postJson<Session>('/api/coach/sessions', {
+    learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
+    minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
+  }));
   const submit = (text: string) => run(async () => {
-    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, confidence: 3 });
+    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, confidence: Number(confidence) });
     const graded = next.answers[next.answers.length - 1]?.result;
     if (graded && graded.score >= 70 && !next.done) haptics.success();
     recordStudy().catch(() => undefined);
     return next;
   });
 
-  const last = session?.answers[session.answers.length - 1]?.result;
+  const last = session?.done ? undefined : session?.answers[session.answers.length - 1]?.result;
   const about = MODES.find(m => m.value === mode)!;
   const good = (session?.summary?.score ?? 0) >= 70;
 
@@ -61,13 +120,31 @@ export function Coach() {
     {!session && <Card>
       <Field label="What are you preparing for?" accent="coral" value={topic} onChangeText={setTopic} placeholder="Data structures interview" />
       <TopicChips value={topic} onPick={setTopic} accent="coral" />
-      <Segmented accent="coral" options={MODES.map(m => ({ value: m.value, label: m.label, icon: m.icon }))} value={mode} onChange={setMode} />
+      <Segmented accent="coral" options={MODES.map(m => ({ value: m.value, label: m.label }))} value={mode} onChange={setMode} />
       <View style={[styles.about, { backgroundColor: colors.coralSoft }]}>
         <Icon name={about.icon} size={18} color={colors.coralDeep} />
         <Text style={[styles.aboutText, { color: colors.text }]}>{about.about}</Text>
       </View>
+      <Body>Question source</Body>
+      <Segmented options={[{ value: 'notes', label: 'My notes' }, { value: 'general', label: 'General knowledge' }]} value={evidence} onChange={setEvidence} />
+      <Body>Questions</Body>
+      <Segmented options={['2', '5', '10'].map(value => ({ value, label: value }))} value={count} onChange={setCount} />
+      <Segmented options={['easy', 'medium', 'hard'].map(value => ({ value, label: value }))} value={difficulty} onChange={setDifficulty} />
+      {mode === 'exam' && <>
+        <Body>Minutes to answer. Feedback appears at the end.</Body>
+        <Segmented options={['5', '10', '20'].map(value => ({ value, label: value }))} value={minutes} onChange={setMinutes} />
+      </>}
       <Button label={busy ? 'Preparing questions…' : 'Start practice'} accent="coral" icon={{ ios: 'play.fill', android: 'play_arrow' }}
         busy={busy} disabled={!topic.trim()} onPress={() => void start()} />
+    </Card>}
+    {!session && recent.map(item => <Button key={item.id} variant="secondary" disabled={busy}
+      label={`${item.completed ? 'Results' : 'Resume'} · ${item.topic} · ${item.mode}`}
+      onPress={() => void run(() => fetchSession(item.id))} />)}
+    {session && <Card>
+      <Body>{session.grounding === 'documents' ? 'From your notes' : 'General knowledge'}</Body>
+      {session.sources?.map((s, i) => <Body key={i} muted>{s.source} · {s.page}</Body>)}
+      {!!deadline && !session.done && <Body>{remaining} seconds left · Marks shown at the end</Body>}
+      <Button label="Practice history" variant="secondary" disabled={busy} onPress={() => { setError(''); setSession(null); }} />
     </Card>}
     <Notice text={error} kind="error" />
 
@@ -90,9 +167,16 @@ export function Coach() {
     {session && !session.done && session.question && <Animated.View key={`q-${session.index}`} entering={ENTER}>
       <Card>
         <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{session.question.question}</Text>
-        {session.question.options ? Object.entries(session.question.options).map(([letter, text]) =>
+        <Body>Confidence</Body>
+        <Segmented options={[{value: '1', label: 'Low'}, {value: '3', label: 'Medium'}, {value: '5', label: 'High'}]} value={confidence} onChange={setConfidence} />
+        {session.question.type === 'true_false' ? ['True', 'False'].map(text =>
+          <Button key={text} label={text} disabled={busy} onPress={() => void submit(text)} />)
+          : session.question.type === 'mcq' ? Object.entries(session.question.options ?? {}).map(([letter, text]) =>
           <OptionButton key={letter} letter={letter} text={text} accent="coral" disabled={busy} onPress={() => void submit(letter)} />) : <>
-          <Field label="Your answer" accent="coral" value={answer} onChangeText={setAnswer} multiline style={styles.answer} />
+          <Field label="Your answer" accent="coral" value={answer} editable={!busy} onChangeText={text => {
+            setAnswer(text);
+            if (workspace) void AsyncStorage.setItem(draft(session), text).catch(() => setError('Could not save this draft.'));
+          }} multiline style={styles.answer} />
           <Button label="Submit answer" accent="coral" icon={{ ios: 'paperplane.fill', android: 'send' }} busy={busy} disabled={!answer.trim()} onPress={() => void submit(answer.trim())} />
         </>}
       </Card>
@@ -102,6 +186,14 @@ export function Coach() {
       <Celebration play={good} />
       <ScoreBadge score={session.summary.score} large />
       <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text>
+      {session.answers.map((a, i) => <View key={i} style={styles.actions}>
+        <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
+        <Body>Your answer · {a.answer}</Body>
+        <Body>{a.result.feedback}</Body>
+        {a.reference && <Body>Reference · {a.reference}</Body>}
+        {a.explanation && <Body>{a.explanation}</Body>}
+        {a.result.hint && <Body muted>{a.result.hint}</Body>}
+      </View>)}
       <View style={styles.actions}>
         <Text style={[styles.actionsTitle, { color: colors.textSecondary }]}>What to do next</Text>
         {session.summary.next_actions.map((a, i) => <Body key={i}>{`• ${a}`}</Body>)}

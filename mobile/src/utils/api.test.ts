@@ -1,6 +1,6 @@
-jest.mock('./session', () => ({ accessToken: jest.fn(async () => 'jwt-1') }));
 import * as session from './session';
 import { ApiError, getJson, onSignedOut, postJson, stream } from './api';
+jest.mock('./session', () => ({ accessToken: jest.fn(async () => 'jwt-1') }));
 
 const response = (status: number, body: unknown) => ({ ok: status < 400, status, statusText: 'x', json: async () => body });
 
@@ -51,4 +51,9 @@ test('a dropped connection mid-stream is a clear error after the partial answer'
   const events: unknown[] = [];
   await expect(stream('/api/chat/stream', { question: 'q' }, e => events.push(e))).rejects.toThrow('The connection dropped');
   expect(events).toEqual([{ type: 'token', text: 'Partial' }]);
+});
+
+test('a clean EOF before the done event still rejects', async () => {
+  global.fetch = jest.fn(async () => streamingResponse(['data: {"type":"token","text":"half"}\n\n'])) as unknown as typeof fetch;
+  await expect(stream('/stream', {}, () => {})).rejects.toThrow('connection dropped');
 });

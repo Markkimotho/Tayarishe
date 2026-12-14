@@ -96,8 +96,12 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
   label: string; onPress: () => void; variant?: Variant; accent?: Accent; icon?: IconName; disabled?: boolean; busy?: boolean; compact?: boolean;
 }) {
   const colors = useTheme();
-  const { main, deep, soft } = accentColors(colors, accent);
-  const foreground = variant === 'primary' ? '#ffffff' : variant === 'danger' ? colors.danger : variant === 'ghost' ? colors.text : main;
+  const { deep, soft } = accentColors(colors, accent);
+  const fill: Record<Accent, [string, string]> = {
+    blue: ['#1755a8', '#153e83'], green: ['#11674c', '#07513a'],
+    amber: ['#894900', '#713700'], coral: ['#aa3540', '#882636'],
+  };
+  const foreground = variant === 'primary' ? '#ffffff' : variant === 'danger' ? colors.danger : colors.text;
   const inner = busy ? <ActivityIndicator color={foreground} /> : <>
     {icon && <Icon name={icon} size={18} color={foreground} />}
     <Text style={[styles.buttonText, { color: foreground }]}>{label}</Text>
@@ -108,7 +112,7 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
     {variant === 'primary'
       // The shadow sits on a solid layer under the gradient so iOS can rasterise it cheaply.
       ? <View style={[styles.primaryShadow, { shadowColor: deep, backgroundColor: deep, borderRadius: Radius.md }]}>
-        <LinearGradient colors={[main, deep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
+        <LinearGradient colors={fill[accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
       </View>
       : <View style={[shape, { backgroundColor: variant === 'secondary' ? soft : variant === 'danger' ? colors.dangerSoft : 'transparent' }]}>{inner}</View>}
   </PressableScale>;

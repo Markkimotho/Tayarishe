@@ -4,14 +4,23 @@
  * for our API resource; a refresh token keeps the learner signed in.
  */
 import * as AuthSession from 'expo-auth-session';
+import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
+import { setScope } from './scope';
 import { API_URL, APP_SCHEME } from '@/constants/config';
 
 interface NativeConfig { endpoint: string; client_id: string; resource: string }
-interface Stored { accessToken: string; refreshToken?: string; expiresAt: number }
+interface Stored { scope?: string; accessToken: string; refreshToken?: string; expiresAt: number }
 
 const KEY = 'tayarishe.tokens';
+let active: Promise<string | null> | null = null;
+let generation = 0;
+function invalidate() {
+  generation++;
+  active = null;
+  setScope('signed-out');
+}
 const EARLY = 60_000;              // refresh a minute before expiry
 let config: NativeConfig | null = null;
 let discovery: AuthSession.DiscoveryDocument | null = null;
@@ -29,8 +38,8 @@ async function setup(): Promise<{ config: NativeConfig; discovery: AuthSession.D
   return { config, discovery };
 }
 
-async function save(tokens: { accessToken: string; refreshToken?: string; expiresIn?: number }, previousRefresh?: string) {
-  const stored: Stored = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken ?? previousRefresh,
+async function save(tokens: { accessToken: string; refreshToken?: string; expiresIn?: number }, previousRefresh?: string, scope = randomUUID()) {
+  const stored: Stored = { scope, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken ?? previousRefresh,
     expiresAt: Date.now() + (tokens.expiresIn ?? 3600) * 1000 };
   await SecureStore.setItemAsync(KEY, JSON.stringify(stored));
 }
@@ -55,29 +64,50 @@ export async function signIn(): Promise<boolean> {
     clientId: c.client_id, code: result.params.code, redirectUri: redirectUri(),
     extraParams: { code_verifier: request.codeVerifier ?? '', resource: c.resource },
   }, d);
+  invalidate();
   await save(tokens);
   return true;
 }
 
 /** A valid access token, refreshed if needed, or null when the learner must sign in again. */
-export async function accessToken(): Promise<string | null> {
+export function accessToken(): Promise<string | null> {
+  if (!active) {
+    const epoch = generation;
+    active = readToken(epoch).finally(() => { if (generation === epoch) active = null; });
+  }
+  return active;
+}
+
+async function readToken(epoch: number): Promise<string | null> {
   const stored = await load();
-  if (!stored) return null;
+  if (!stored || epoch !== generation) return null;
+  if (!stored.scope) {
+    stored.scope = randomUUID();
+    await SecureStore.setItemAsync(KEY, JSON.stringify(stored));
+    if (epoch !== generation) return null;
+  }
+  setScope(stored.scope);
   if (stored.expiresAt - EARLY > Date.now()) return stored.accessToken;
   if (!stored.refreshToken) { await SecureStore.deleteItemAsync(KEY); return null; }
   try {
     const { config: c, discovery: d } = await setup();
     const fresh = await AuthSession.refreshAsync({ clientId: c.client_id, refreshToken: stored.refreshToken, extraParams: { resource: c.resource } }, d);
-    await save(fresh, stored.refreshToken);
+    if (epoch !== generation) return null;
+    await save(fresh, stored.refreshToken, stored.scope);
     return fresh.accessToken;
-  } catch {
+  } catch (error) {
+    if (epoch !== generation) return null;
+    if ((error as { code?: string }).code !== 'invalid_grant' && (error as Error).message !== 'invalid_grant') throw error;
+    invalidate();
     await SecureStore.deleteItemAsync(KEY);
     return null;
   }
 }
 
 export async function signOut(): Promise<void> {
+  invalidate();
   const stored = await load();
+  await SecureStore.deleteItemAsync(KEY);
   try {
     if (stored?.refreshToken) {
       const { config: c, discovery: d } = await setup();
@@ -85,7 +115,5 @@ export async function signOut(): Promise<void> {
     }
   } catch {
     /* offline or already revoked: still sign out locally */
-  } finally {
-    await SecureStore.deleteItemAsync(KEY);
   }
 }

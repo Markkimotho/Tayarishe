@@ -29,9 +29,12 @@ export function Quiz() {
   const [error, setError] = useState('');
 
   const generate = async () => {
-    setBusy(true); setError(''); setQuestions([]); setAnswers({});
+    setBusy(true); setError('');
     try {
-      setQuestions(await postJson<Question[]>('/api/quiz/generate', { topic: topic.trim(), n: Number(count), question_type: 'mcq' }));
+      const next = await postJson<Question[]>('/api/quiz/generate', { topic: topic.trim(), n: Number(count), question_type: 'mcq' });
+      if (!next.length) throw new Error('No questions returned. Check your notes and try again.');
+      setQuestions(next); setAnswers({});
+      if (next.length < Number(count)) setError(`Only ${next.length} of ${count} questions were ready.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {

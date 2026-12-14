@@ -29,7 +29,6 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
   const [results, setResults] = useState<Record<string, Answer>>({});
   const [flipped, setFlipped] = useState(startFlipped);
   const [leaving, setLeaving] = useState<Answer | undefined>();
-  const [pending, setPending] = useState<Answer | null>(null);
 
   useEffect(() => {
     cached(`deck:${id}`, () => getJson<Deck>(`/api/flashcards/${encodeURIComponent(id)}`))
@@ -56,10 +55,7 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
     setFlipped(false);
     setPosition(p => p + 1);
   };
-  // Buttons: first tell the top card which side to leave on, then answer on the next render,
-  // so its exit animation already points the right way when it unmounts.
-  const press = (a: Answer) => { setLeaving(a); setPending(a); };
-  useEffect(() => { if (pending) { setPending(null); answer(pending); } });   // eslint-disable-line react-hooks/exhaustive-deps
+  const press = (a: Answer) => { setLeaving(a); answer(a); };
 
   if (error) return <Screen title="Deck" accent="green"><Notice text={error} kind="error" /></Screen>;
   if (!deck) return <Screen title="Deck" accent="green"><Body muted>Loading…</Body></Screen>;

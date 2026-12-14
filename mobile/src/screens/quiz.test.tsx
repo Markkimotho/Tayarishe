@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-
-jest.mock('@/utils/api', () => ({ postJson: jest.fn() }));
 import { postJson } from '@/utils/api';
 import { Quiz } from './quiz';
+
+jest.mock('@/utils/api', () => ({ postJson: jest.fn() }));
 
 test('make a quiz, answer it, see the score', async () => {
   (postJson as jest.Mock).mockResolvedValue([
@@ -21,7 +21,7 @@ test('make a quiz, answer it, see the score', async () => {
 });
 
 test('right and wrong answers each get their own haptic, and a good score celebrates', async () => {
-  const Haptics = require('expo-haptics');
+  const Haptics = jest.requireMock('expo-haptics');
   jest.clearAllMocks();
   (postJson as jest.Mock).mockResolvedValue([
     { question: 'Unit of force?', options: { A: 'Newton', B: 'Joule' }, correct: 'A' },

@@ -1,6 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Link } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
+import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -22,6 +21,7 @@ export function Cards() {
   const [offline, setOffline] = useState(false);
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [mastered, setMastered] = useState<Record<string, number>>({});
 
@@ -36,14 +36,18 @@ export function Cards() {
       setError((e as Error).message);
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   const generate = async () => {
     setBusy(true); setError('');
     try {
-      await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), n: 10 });
+      const deck = await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), n: 10 });
+      if (!deck?.cards?.length) throw new Error('No cards returned. Check your notes and try again.');
+      const next = [{ id: deck.id, name: deck.name, card_count: deck.cards.length }, ...decks.filter(d => d.id !== deck.id)];
+      setDecks(next);
+      await Promise.all([cached(`deck:${deck.id}`, async () => deck), cached('decks', async () => ({ decks: next }))]);
+      setNotice(deck.cards.length < 10 ? `Created ${deck.cards.length} of 10 cards.` : '');
       setTopic('');
-      await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -59,6 +63,7 @@ export function Cards() {
       <Button label="Make 10 cards" accent="green" icon={{ ios: 'rectangle.stack.badge.plus', android: 'library_add' }}
         busy={busy} disabled={!topic.trim() || offline} onPress={() => void generate()} />
     </Card>
+    <Notice text={notice} />
     <Notice text={error} kind="error" />
     {decks.length === 0 && !error && <EmptyDecks />}
     <View style={styles.grid}>

@@ -1,15 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-
-jest.mock('expo-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => children,
-  useFocusEffect: (effect: () => void) => { require('react').useEffect(() => effect(), [effect]); },
-}));
-jest.mock('@/utils/api', () => ({ getJson: jest.fn(), postJson: jest.fn() }));
 import { getJson } from '@/utils/api';
 import { Cards } from './cards';
 import { DeckStudy } from './deck';
+
+jest.mock('expo-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => children,
+  useFocusEffect: (effect: () => void) => { jest.requireActual('react').useEffect(() => effect(), [effect]); },
+}));
+jest.mock('@/utils/api', () => ({ getJson: jest.fn(), postJson: jest.fn() }));
 
 const deck = { id: 'd1', name: 'Biology', cards: [{ id: 'c1', front: 'What makes ATP?', back: 'Mitochondria' }, { id: 'c2', front: 'Plant energy?', back: 'Photosynthesis' }] };
 beforeEach(async () => { jest.clearAllMocks(); await AsyncStorage.clear(); });
@@ -70,4 +70,14 @@ test('deck tiles show how much of each deck is mastered', async () => {
   expect(await screen.findByText('1 of 2 mastered')).toBeTruthy();
   expect(screen.getByText('Empty deck')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Biology, 2 cards, 1 of 2 mastered' })).toBeTruthy();
+});
+
+test('a newly generated deck is cached before the first open', async () => {
+  (getJson as jest.Mock).mockResolvedValue({ decks: [] });
+  jest.requireMock('@/utils/api').postJson.mockResolvedValue(deck);
+  await render(<Cards />);
+  await fireEvent.changeText(screen.getByLabelText('Make a deck from your notes about…'), 'Cells');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make 10 cards' }));
+  expect(await screen.findByText('Biology')).toBeTruthy();
+  expect(JSON.parse((await AsyncStorage.getItem('cache:deck:d1'))!)).toEqual(deck);
 });

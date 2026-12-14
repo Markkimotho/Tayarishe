@@ -2,6 +2,7 @@
 import { fetch as streamingFetch } from 'expo/fetch';
 
 import { API_URL } from '@/constants/config';
+import { scoped } from './scope';
 import { accessToken } from './session';
 import { createSseParser } from './sse';
 
@@ -36,9 +37,18 @@ async function failure(response: { status: number; statusText?: string; json: ()
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await authorised();
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw await failure(response);
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  const scope = scoped('');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const response = await fetch(`${API_URL}${path}`, { ...init, signal: init.signal ?? controller.signal,
+      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } });
+    if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
+    if (!response.ok) throw await failure(response);
+    const result = response.status === 204 ? undefined : await response.json();
+    if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
+    return result as T;
+  } finally { clearTimeout(timeout); }
 }
 
 export const getJson = <T>(path: string) => request<T>(path);
@@ -54,17 +64,25 @@ export type StreamEvent = { type: 'token'; text: string } | { type: 'sources'; s
 /** POST and read a Server-Sent Events answer as it arrives. A dropped connection rejects after the partial answer. */
 export async function stream(path: string, body: unknown, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<void> {
   const token = await authorised();
+  const scope = scoped('');
   const response = await streamingFetch(`${API_URL}${path}`, {
     method: 'POST', signal, body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${token}` },
   });
+  if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
   if (!response.ok) throw await failure(response as unknown as Response);
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
-  const push = createSseParser(frame => onEvent(frame as StreamEvent));
+  let finished = false;
+  const push = createSseParser(frame => {
+    if (frame.type === 'done') finished = true;
+    onEvent(frame as StreamEvent);
+  });
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (scope !== scoped('')) throw new Error('Sign-in changed.');
+      if (done && !finished) throw new Error('Missing completion event');
       if (done) break;
       push(decoder.decode(value, { stream: true }));
     }
