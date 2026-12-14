@@ -94,3 +94,21 @@ test('lost response reconciles with a pending grade and retries only the accepte
   expect(await screen.findByText('Explain backpressure.')).toBeTruthy();
   expect(screen.queryByDisplayValue('Serialize writers')).toBeNull();
 });
+
+test('selects only indexed notes and excludes the selection from general practice', async () => {
+  await render(<Coach />);
+  (getJson as jest.Mock).mockResolvedValueOnce({ sources: [
+    { source: 'workers.pdf', chunks: 3 }, { source: 'blank.pdf', chunks: 0 },
+  ] });
+  await fireEvent.press(screen.getByText('Choose notes'));
+  expect(screen.queryByText('blank.pdf')).toBeNull();
+  await fireEvent.press(await screen.findByText('workers.pdf'));
+  expect(screen.getByText('Only notes named workers.pdf')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Workers');
+  (postJson as jest.Mock).mockRejectedValueOnce(new Error('No matches')).mockRejectedValueOnce(new Error('Busy'));
+  await fireEvent.press(screen.getByText('Start practice'));
+  expect(postJson).toHaveBeenLastCalledWith('/api/coach/sessions', expect.objectContaining({ source: 'workers.pdf', evidence: 'notes' }));
+  await fireEvent.press(screen.getByText('General knowledge'));
+  await fireEvent.press(screen.getByText('Start practice'));
+  expect((postJson as jest.Mock).mock.calls.at(-1)[1].source).toBeUndefined();
+});

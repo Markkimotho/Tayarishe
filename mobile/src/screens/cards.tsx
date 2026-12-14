@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, ProgressBar, Screen } from '@/components/ui';
 import { CASCADE } from '@/constants/motion';
@@ -22,6 +23,7 @@ export function Cards() {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  const [source, setSource] = useState('');
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -44,7 +46,7 @@ export function Cards() {
   const generate = async () => {
     setBusy(true); setError('');
     try {
-      const deck = await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), n: 10 });
+      const deck = await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), ...(source ? { source } : {}), n: 10 });
       if (!deck?.cards?.length) throw new Error('No cards returned. Check your notes and try again.');
       const next = [{ id: deck.id, name: deck.name, card_count: deck.cards.length }, ...decks.filter(d => d.id !== deck.id)];
       setDecks(next);
@@ -63,6 +65,7 @@ export function Cards() {
     <Card>
       <Field label="Make a deck from your notes about…" accent="green" value={topic} onChangeText={setTopic} placeholder="Cell biology" />
       <TopicChips value={topic} onPick={setTopic} accent="green" />
+      <NoteSource source={source} onChange={setSource} disabled={busy} />
       <Button label="Make 10 cards" accent="green" icon={{ ios: 'rectangle.stack.badge.plus', android: 'library_add' }}
         busy={busy} disabled={!topic.trim() || offline} onPress={() => void generate()} />
     </Card>

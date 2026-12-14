@@ -4,6 +4,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
+import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
 import { CASCADE, REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
@@ -18,6 +19,7 @@ interface Question { citation?: { source: string; page: string | number; quote: 
 export function Quiz() {
   const colors = useTheme();
   const reduced = useReducedMotion();
+  const [source, setSource] = useState('');
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState<'5' | '10'>('5');
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -28,7 +30,7 @@ export function Quiz() {
   const generate = async () => {
     setBusy(true); setError('');
     try {
-      const next = await postJson<Question[]>('/api/quiz/generate', { topic: topic.trim(), n: Number(count), question_type: 'mcq' });
+      const next = await postJson<Question[]>('/api/quiz/generate', { topic: topic.trim(), ...(source ? { source } : {}), n: Number(count), question_type: 'mcq' });
       if (!next.length) throw new Error('No questions returned. Check your notes and try again.');
       setQuestions(next); setAnswers({});
       if (next.length < Number(count)) setError(`Only ${next.length} of ${count} questions were ready.`);
@@ -60,6 +62,7 @@ export function Quiz() {
     <Card>
       <Field label="Topic" accent="amber" value={topic} onChangeText={setTopic} placeholder="Photosynthesis, SQL joins, …" />
       <TopicChips value={topic} onPick={setTopic} accent="amber" />
+      <NoteSource source={source} onChange={setSource} disabled={busy} />
       <Segmented accent="amber" options={[{ value: '5', label: '5 questions' }, { value: '10', label: '10 questions' }]} value={count} onChange={setCount} />
       <Button label={busy ? 'Writing your quiz…' : 'Make a quiz'} accent="amber" icon={{ ios: 'wand.and.stars', android: 'auto_fix_high' }}
         busy={busy} disabled={!topic.trim()} onPress={() => void generate()} />

@@ -5,6 +5,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
+import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type IconName } from '@/components/ui';
 import { REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
@@ -43,6 +44,7 @@ const fetchSession = (id: string) => getJson<Session>(`/api/coach/sessions/${id}
 export function Coach() {
   const colors = useTheme();
   const reduced = useReducedMotion();
+  const [source, setSource] = useState('');
   const [topic, setTopic] = useState('');
   const { profile, workspace } = useProfile();
   const [mode, setMode] = useState<Mode>(() => coachModeFor(profile.goal));   // starts on the learner's goal
@@ -151,6 +153,7 @@ export function Coach() {
     learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
     ...(mode === 'exam' ? { question_type: format } : {}),
     minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
+    ...(evidence === 'notes' && source ? { source } : {}),
   }));
   const submit = (text: string) => run(async () => {
     const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: session!.retry_grade?.confidence ?? Number(confidence) });
@@ -197,6 +200,7 @@ export function Coach() {
       </View>
       <Body>Question source</Body>
       <Segmented options={[{ value: 'notes', label: 'My notes' }, { value: 'general', label: 'General knowledge' }]} value={evidence} onChange={setEvidence} />
+      {evidence === 'notes' && <NoteSource source={source} onChange={setSource} disabled={busy} />}
       {mode === 'exam' && <>
         <Body>Revision budget including review</Body>
         <Segmented options={['5', '10', '20'].map(value => ({ value, label: value + ' min' }))} value={budget} onChange={sprint} />
