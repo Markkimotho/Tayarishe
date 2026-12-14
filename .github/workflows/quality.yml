@@ -96,6 +96,8 @@ jobs:
       - run: npm ci && npm test && npm run build
         working-directory: frontend
       - run: test -s frontend/dist/index.html && python -m pytest tests -q
+      - name: Restore isolated pgvector and billing archives and reconcile balances
+        run: python -m scripts.restore_drill
       - run: python -m scripts.quality_gate --report quality-report.json
       - uses: actions/upload-artifact@v4
         if: always()
