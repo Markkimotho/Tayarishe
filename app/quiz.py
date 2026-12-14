@@ -33,7 +33,7 @@ class Rubric(BaseModel):
 class WrittenEvaluation(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     gradable: bool = Field(default=True, strict=True)
-    score: int = Field(ge=0, le=100)
+    score: int = Field(ge=0, le=100, strict=True)
     feedback: str = Field(min_length=1)
     key_missed: list[str] = []
     hint: str = ''

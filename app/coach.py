@@ -68,6 +68,8 @@ class Question(BaseModel):
         normalize_requirement(self)
         if self.drawing_required and self.type in ('mcq', 'true_false'):
             raise ValueError('Drawing tasks require a written-answer question')
+        if self.type != 'mcq' and self.options:
+            raise ValueError('Only multiple choice questions can include choices')
         if self.type == 'mcq' and (set(self.options) != set('ABCD') or self.answer not in self.options):
             raise ValueError('MCQ requires four options and a matching answer')
         if not all(x.strip() for x in (self.question, self.topic, self.answer)):
@@ -108,6 +110,8 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
     if required_type != 'mixed':
         properties = schema['$defs']['Question']['properties']
         properties['type']['enum'] = [required_type]
+        if required_type != 'mcq':
+            properties['options'] = dict(type='object', additionalProperties=False)
         if required_type == 'mcq':
             properties['answer']['enum'] = list('ABCD')
             properties['options'] = dict(type='object', properties={key: {'type': 'string'} for key in 'ABCD'},
@@ -509,23 +513,30 @@ def answer(session_id: str, req: Answer):
     return public(session)
 
 
-def _probe_focus(result: dict, confidence: int) -> str:
-    """Choose a teaching move using the rubric, without changing the grade."""
+def _interview_guidance(result: dict, confidence: int) -> tuple[str, str]:
+    """Pair the interviewer prompt with a learner action if no hint was supplied."""
     if result['score'] < 70 and confidence >= 4:
-        return 'Ask for a counterexample that tests the most confident unsupported claim.'
+        return ('Ask for a counterexample that tests the most confident unsupported claim.',
+                'Try to break your claim with a counterexample. State when your conclusion would change.')
     if result.get('key_missed'):
-        return 'Ask for a worked example of the first missed concept.'
+        return ('Ask for a worked example of the first missed concept.',
+                f"Work through one small example of {result['key_missed'][0]}. Predict the outcome before checking it.")
     marks = result.get('rubric')
     if not marks:
-        return 'Ask which assumption would change the conclusion.'
+        return ('Ask which assumption would change the conclusion.',
+                'State one assumption and explain what changes if it fails.')
     caps = {'reasoning': 40, 'accuracy': 40, 'clarity': 20}
     weakest = min(caps, key=lambda key: marks[key] / caps[key])
     if marks[weakest] >= 0.85 * caps[weakest]:
-        return 'Change one constraint and ask whether the tradeoff still holds.'
+        return ('Change one constraint and ask whether the tradeoff still holds.',
+                'Change one constraint. Explain whether your original tradeoff still holds and how to verify it.')
     return {
-        'reasoning': 'Ask for the causal steps connecting the stated assumption to the conclusion.',
-        'accuracy': 'Ask for a small numerical example or execution trace to check the disputed claim.',
-        'clarity': 'Ask for a precise prediction with an explicit assumption and observable outcome.',
+        'reasoning': ('Ask for the causal steps connecting the stated assumption to the conclusion.',
+                      'Show the causal steps from your assumption to your conclusion. Justify each step.'),
+        'accuracy': ('Ask for a small numerical example or execution trace to check the disputed claim.',
+                     'Check your claim with a small numerical example or execution trace. Compare it with your prediction.'),
+        'clarity': ('Ask for a precise prediction with an explicit assumption and observable outcome.',
+                    'Give one sentence naming your assumption, prediction and the observable outcome that would test it.'),
     }[weakest]
 
 
@@ -544,7 +555,12 @@ def _grade(session: dict, req: Answer, submitted_at: float):
     if result['feedback'].startswith('Could not grade answer:'):
         raise HTTPException(502, 'Grading unavailable. No score recorded. Retry your answer.')
     result['score'] = max(0, min(100, int(result['score'])))
-    result['hint'] = result.get('hint') or f"Compare your reasoning with: {q['explanation'] or q['answer']}"
+    focus = None
+    if session['mode'] == 'interview':
+        focus, fallback = _interview_guidance(result, req.confidence)
+        result['hint'] = (result.get('hint') or '').strip() or fallback
+    else:
+        result['hint'] = result.get('hint') or f"Compare your reasoning with: {q['explanation'] or q['answer']}"
     session['answers'].append(dict(question=q['question'], topic=q['topic'],
         answer=req.answer, confidence=req.confidence, seconds=round(submitted_at - session['last_answer']),
         question_type=q['type'], grounding=session['grounding'],
@@ -562,6 +578,8 @@ def _grade(session: dict, req: Answer, submitted_at: float):
         expected = 'free_response' if probe else session['questions'][index + 1]['type']
         schema = Question.model_json_schema()
         schema['properties']['type']['enum'] = [expected]
+        if expected != 'mcq':
+            schema['properties']['options'] = dict(type='object', additionalProperties=False)
         if session.get('material'):
             evidence.require_quote(schema)
         if not session.get('supports_drawing', True):
@@ -570,7 +588,7 @@ def _grade(session: dict, req: Answer, submitted_at: float):
                       feedback=a['result']['feedback'][:500]) for a in session['answers'][-4:-1]]
         prompt = render_prompt('interview_followup' if probe else 'adaptive_question',
             profile=profile, question=q['question'], student_answer=req.answer, prior_turns=prior,
-            probe_focus=_probe_focus(result, req.confidence) if probe else None,
+            probe_focus=focus if probe else None,
             dimensions=result.get('rubric'), reference=q['answer'][:2000],
             topic=q['topic'], misconceptions=result.get('key_missed', []), feedback=result['feedback'],
             confidence=req.confidence, expected_type=expected, context=session.get('context', ''),

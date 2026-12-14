@@ -641,3 +641,36 @@ def test_inconsistent_revision_budget_fails_before_generation(local_runtime):
                              mode=mode, minutes=5, revision_minutes=5))
         assert result.status_code == 422
     llm.assert_not_called()
+
+
+@pytest.mark.parametrize('marks,confidence,action', [
+    ((5, 10, 12), 5, 'counterexample'),
+    ((10, 30, 14), 2, 'causal steps'),
+    ((35, 8, 14), 2, 'execution trace'),
+    ((35, 36, 4), 2, 'observable outcome'),
+    ((40, 36, 19), 4, 'constraint'),
+])
+def test_interview_missing_hint_gives_a_dimension_specific_retry(local_runtime, marks, confidence, action):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    llm.return_value.invoke.return_value.content = json.dumps(dict(QUESTIONS[1], question='What if volume doubles?'))
+    rubric = dict(zip(('reasoning', 'accuracy', 'clarity'), marks))
+    with patch('app.coach.validate_answer', return_value=dict(score=sum(marks), rubric=rubric,
+               feedback='Check your assumptions.', hint='   ')):
+        result = client.post(f"/api/coach/sessions/{session['id']}/answers", json=dict(
+            index=0, learner='alice', answer='At fixed temperature and pressure.', confidence=confidence)).json()
+    assert action in result['answers'][0]['result']['hint']
+    assert result['answers'][0]['result']['score'] == sum(marks)
+    assert 'PV=nRT' not in result['answers'][0]['result']['hint']
+
+
+def test_interview_probe_cannot_smuggle_answers_in_choices(local_runtime):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    llm.return_value.invoke.return_value.content = json.dumps(dict(
+        QUESTIONS[1], question='What if volume doubles?', options={'A': 'The secret reference'}))
+    with patch('app.coach.validate_answer', return_value=dict(score=45, feedback='Check temperature.')):
+        result = submit(session, 'The pressure changes.').json()
+    assert len(result['answers']) == 1 and result['answers'][0]['result']['score'] == 45
+    assert result['total'] == 2 and 'original set' in result['notice']
+    assert 'secret reference' not in str(result)

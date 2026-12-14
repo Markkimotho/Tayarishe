@@ -45,3 +45,11 @@ def test_rubric_rejects_boolean_or_invented_dimensions():
                 dict(gradable=True, score=90, feedback='Correct', rubric=invalid))
             result = validate_answer('Explain', 'Reference', 'My method', require_rubric=True)
         assert result['feedback'].startswith('Could not grade answer:')
+
+
+def test_provider_cannot_turn_boolean_score_into_one_point():
+    model = Mock()
+    with patch('app.quiz._get_llm', return_value=model):
+        model.invoke.return_value.content = '{"score":true,"feedback":"Unclear"}'
+        result = validate_answer('Explain', 'Reference', 'My answer')
+        assert result['feedback'].startswith('Could not grade answer:')
