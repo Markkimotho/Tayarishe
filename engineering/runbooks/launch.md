@@ -2,7 +2,7 @@
 
 **Hold the public rollout.** This checklist covers the implementation branch for #58 and #81. A green local run is evidence for the code paths below. Keep each issue open until its remaining acceptance criteria have been verified on the release candidate.
 
-The [readiness scorecard](scorecard.md) gives the evidence and the outstanding checks for each target.
+The [readiness scorecard](scorecard.md) and [acceptance audit](acceptance.md) give the evidence and the outstanding checks for each target.
 
 ## Configuration before a release build
 
@@ -19,12 +19,12 @@ The checks validate configuration shape. Also open all three public links signed
 
 | Issues | Implemented on this branch | Still required |
 | --- | --- | --- |
-| #35 #38 #39 | Written and true/false controls, upload status and retry, recent sessions, per-question drafts and answer reconciliation | Interrupt each stage on both phones. Check multiple outstanding uploads, slow requests and process death before a response. |
-| #36 #47 #49 | The clients start in notes mode. Retrieval failures stop generation. Short technical terms are recognized. Notes-mode Coach, generated quizzes and decks validate exact excerpts against bounded passages. | Test relevance, OCR errors, ambiguous names, competing sources, selection by document and whether the cited passage actually supports the answer. Older clients can still use the compatibility mode. |
+| #35 #38 #39 | Typed controls, per-file status and retry, recent sessions, per-question drafts and replay protection for starts and grades | Interrupt each stage on both phones. Check multiple outstanding uploads, slow requests and process death before a response. |
+| #36 #47 #49 | The clients start in notes mode. Retrieval failures stop generation. Mobile Coach, Quiz and Cards can restrict practice to an indexed filename before ranking. Files with identical names still share that filter. Short technical terms are recognized. Notes-mode Coach, generated quizzes and decks validate exact excerpts against bounded passages. | Test relevance, OCR errors, ambiguous names, competing sources, selection by document and whether the cited passage actually supports the answer. Older clients can still use the compatibility mode. |
 | #37 #45 #46 | Empty results become errors. Validate options and rationale, require rubric dimensions for written exam and interview grading and check all four modes in the gateway smoke test. | Run the configured aliases. Have a subject reviewer compare keys, scores and feedback to reference answers. Measure abstentions and false passes separately. |
 | #41 #42 #43 #44 | Server clock synchronization, deferred exam feedback, skip and revisit, early submission, topic scores, and two interview probes at most | Check device clock skew, full exam navigation, weak-topic remediation and follow-up relevance under varied reasoning. |
 | #48 #52 #80 | Mobile requests text-answerable questions. File picker filters formats and checks size. Metro embeds KaTeX WOFF2 fonts from the installed package into the Study DOM CSS. CI verifies every face in the export. | Check offline glyphs, scaling, code and long equations on real hardware. Try the formatted question view in Coach and Quiz and return to a draft. Verify camera capture, rotated photos, extraction previews and diagram support. Keep the KaTeX license and font attribution with distribution notices. |
-| #50 #53 #54 | Track conversations independently, abort on unmount, detect early EOF, count successful answers and cache new decks immediately | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
+| #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
 Use a disposable staging account with indexed notes on Newton's second law. Confirm the upload succeeded first. The gateway smoke test writes study sessions and consumes credits. Record deployed versions, selected models, timings, costs and sanitized results. Keep tokens out of logs. Check the release aliases using a configured model environment. An empty release alias list must fail.
@@ -87,6 +87,12 @@ RUN_NETWORK_READS=1 python -m pytest -s tests/test_network_reads.py
 6. Record elapsed time, unrecovered records, oldest pending job, discrepancies and corrective actions. Keep traffic paused if identity or payment state is inconsistent. Require an independent reviewer to sign off on the measured results.
 
 For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
+
+## Interrupted session creation
+
+Apply migration `005_coach_starts` before enabling the updated clients. A start request can include a random `start_key` of 16 to 80 letters, digits, underscores or hyphens. Reuse it only for the identical submitted settings. On a retry during generation the server returns 409. A later replay returns the current session, including any progress already saved. Changing settings requires a new key. Existing clients without a key retain the previous behavior.
+
+A workspace-scoped lease expires after ten minutes. The next start cleans expired leases. Only the current token can atomically publish a session and remove the lease. A retry after expiry may incur another provider call. The fake ledger test verifies one eligible settlement across failure, success and replay. A temporary hold can still block a replay before it reaches the route. Clients keep the key in memory, so after losing the process check recent sessions first. Persistent recovery before the first response remains open.
 
 ## Interrupted Coach grading
 

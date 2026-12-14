@@ -1,34 +1,34 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed against [the tested implementation](https://github.com/Markkimotho/Tayarishe/commit/4b1e2bf5ee555f6c16c2e7e7d9ed026c3f16b349) on PR #82. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 9f1d185](https://github.com/Markkimotho/Tayarishe/commit/9f1d1852bd38ef88ac277fc59d1ddd901926c845) on PR #82. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
-The numbers are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. This rubric is new, so score changes from the original audit cannot be interpreted as measured improvements. A release blocker takes precedence over any score.
+The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
 ## Study and AI
 
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
-| Technical interview preparation | 7/10 | 3+3+1+0 | Written answers, bounded probes, previous turns, four scripted systems topics and dimension scores | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
-| Exam simulation | 7/10 | 3+3+1+0 | Timers, answer-order checks, defer and revisit, late submissions, withheld marks, early finish and skipped items | Test interruption during grading, offline resume, expiry and device clock changes on signed builds. |
-| Adaptive learning | 5/10 | 2+2+1+0 | Subject filter, latest five attempts per topic within 100 recent sessions, targeted prompts, correction cards | Connect standalone quiz misses, resolve topic aliases and measure improvement on fresh questions. |
-| Document grounding | 7/10 | 2+3+2+0 | PDF ingestion through pgvector, technical term filtering, exact quote checks | Check production embeddings, explicit document selection, OCR noise, contradictory sources and whether passages support conclusions. |
-| AI grading | 6/10 | 2+3+1+0 | Rubric totals, explicit abstention and invalid output handling | Run the 13 live cases per model, then compare partial credit and false passes against a larger human-marked set. |
-| Flashcards | 7/10 | 3+2+2+0 | Grounded generation, resumable offline decks, correction cards without additional inference | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
-| Conversational tutoring | 6/10 | 2+3+1+0 | Separate threads, streaming, cancellation, early disconnect detection | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
-| Mobile session reliability | 7/10 | 3+3+1+0 | Shared refresh, isolated caches, delayed 401 protection, keychain and logout races | Test Logto rotation, revoked sessions, offline expiry and device restarts with multiple accounts. |
-| Testing infrastructure | 8/10 | 3+3+2+0 | Four passing suites, native JS exports, database and HTTP exercises | Confirm clean CI, Chromium, container recreation, live evaluation and native device checks on the release commit. |
+| Technical interview preparation | 7/10 | 2+3+2+0 | Written answers, prior turns, bounded probes, constraint changes and targeted feedback in test_coach.py | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
+| Exam simulation | 8/10 | 3+3+2+0 | Barrier and fake clock across SQLite and PostgreSQL, guarded retries, pacing, withheld results and simulated settlement | Exercise two signed devices, process loss, ungradable retries, real settlement and device clock changes. |
+| Adaptive learning | 5/10 | 2+2+1+0 | Subject filter, five attempts per topic in 100 recent sessions, time presets and correction cards | Connect standalone quiz misses, resolve topic aliases and measure improvement on fresh questions. |
+| Document grounding | 7/10 | 2+3+2+0 | PDF through pgvector, filename filter, exact excerpts and real local Qwen retrieval | Verify release embeddings, source versions, OCR, contradictions and whether cited text supports the answer. |
+| AI grading | 6/10 | 2+3+1+0 | Rubric totals, abstention and rejection of invented dimensions and boolean scores in test_rubric.py | Run the 13 live cases per model, then compare partial credit and false passes against a larger human-marked set. |
+| Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, offline cache failures and serialized rapid decisions | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
+| Conversational tutoring | 6/10 | 2+3+1+0 | Mobile mode drafts, buffered cancellation, interrupted text, retry and late frame tests | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
+| Mobile session reliability | 6/10 | 2+3+1+0 | Shared refresh, isolated caches, pending-grade resume, delayed 401 protection and logout races | Persist generation keys across process death. Test live rotation, offline expiry and multiple accounts. |
+| Testing infrastructure | 8/10 | 3+3+2+0 | Four clean suites, JavaScript exports, PostgreSQL restore, real local embeddings and Chromium smoke | Require live model and signed-device gates on the release candidate and keep CI green. |
 | Production readiness | 5/10 | 2+2+1+0 | Release configuration checks, smoke scripts and monitoring overlay | Supply configured environments, rehearse rollback and record go/no-go approvals. |
 
 ## Product and operations
 
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
-| Backend architecture | 8/10 | 3+3+2+0 | API, worker, isolation, transactional sessions and pool recovery | Rehearse gateway failure, worker loss and rolling deploys under load. |
+| Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger tests, exact receipt lookup, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 3+3+1+0 | Component suite and production build | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 146 tests, production build, stale authentication isolation and Chromium offline smoke | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | Live disposable PostgreSQL, pgvector, migrations, archive restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
-| Mobile packaging | 7/10 | 3+2+2+0 | Both JS exports and packaged math fonts | Verify production API origin, native signing, entitlements, install and upgrade on both platforms. |
-| Authentication and sessions | 7/10 | 3+3+1+0 | Test issuer, stale-token rejection, sign-in races and rotated refresh handling | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
+| Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
+| Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed web 401 and obsolete token tests | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
 | Accessibility | 5/10 | 2+2+1+0 | Accessible button labels, progress states, contrast changes and native text fallback | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
 | Payment experience | 6/10 | 2+3+1+0 | Persistent receipt lookup, pending state, account switching, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
 | Backup and disaster recovery | 6/10 | 2+2+2+0 | Two isolated archive restores with data checks and replay | Recover Logto, files, outbox and databases together from encrypted backups. Measure data loss and downtime. |
@@ -36,45 +36,47 @@ The numbers are engineering estimates. Read the four point values from left to r
 | Performance and scalability | 6/10 | 2+2+2+0 | Staged TCP reads and cold pool initialization | Set service limits and run sustained mixed uploads, inference, grading, billing and worker recovery in staging. |
 | Data lifecycle and deletion | 7/10 | 2+3+2+0 | Durable deletion stage, retry, access block, cleanup and restored closure marker | Race live uploads and settlements against deletion, verify provider removal and test backup retention and re-registration. |
 | Privacy and customer support | 4/10 | 2+1+1+0 | Public help, retained data explanation and link configuration checks | Publish approved privacy and terms pages, confirm actual retention periods and resolve a test ticket through a staffed channel. |
-| AI preparation experience | 6/10 | 2+3+1+0 | Notes mode, four practice modes and review controls | Complete real learner journeys with release models, measured cost, time to first question and human scoring. |
+| AI preparation experience | 6/10 | 2+3+1+0 | Notes selection, four modes, replay keys, partial-set messaging and review controls | Complete real learner journeys with release models, measured cost, time to first question and human scoring. |
 | App Store and Play Store readiness | 4/10 | 2+1+1+0 | Build profiles, release-origin check and exported bundles | Verify signed builds, product mappings, review access, store disclosures, screenshots and submission checks in both consoles. |
 
-## Retrieval acceptance test
+## Technical retrieval
 
-The test builds one PDF, queues it through the upload API, runs the parser and worker, indexes it in PostgreSQL and asks the application retriever for one result per query. Each matching sentence and page must be correct. The final distractor page includes “We go to the store and buy 100 ml of milk.” An absent subject must return an empty list.
+Both local routes used the same synthetic PDF through upload, queue, worker, parsing, indexing and retrieval. Each positive must return the right file, page and sentence. The fixed deterministic test is `test_upload_pdf_to_top_one_retrieval_for_all_seven_topics`. The additional benchmark uses `python -m scripts.technical_retrieval` against its own temporary database.
 
-| Query | Retrieved first | PDF page |
-| --- | --- | ---: |
-| AI | ✅ | 1 |
-| ML | ✅ | 2 |
-| C++ | ✅ | 3 |
-| C# | ✅ | 4 |
-| Go | ✅ | 5 |
-| O(n) | ✅ | 6 |
-| SQL | ✅ | 7 |
+| Topic | Expected page | Deterministic rank | Local Qwen rank | Hosted release rank |
+| --- | ---: | ---: | ---: | --- |
+| AI | 1 | 1 | 1 | Unverified |
+| ML | 2 | 1 | 1 | Unverified |
+| C++ | 3 | 1 | 1 | Unverified |
+| C# | 4 | 1 | 1 | Unverified |
+| Go | 5 | 1 | 1 | Unverified |
+| O(n) | 6 | 1 | 1 | Unverified |
+| SQL | 7 | 1 | 1 | Unverified |
 
-**7/7** using deterministic test embeddings. Reproduce with the [PDF test](https://github.com/Markkimotho/Tayarishe/blob/fix/launch-readiness/tests/test_pgvector_store.py) against a disposable pgvector database. Re-run against the hosted embedding model and a larger corpus before making a relevance claim for real notes.
+All three local runs achieved **7/7 top one, 7/7 recall at three, 0/3 false matches and 3/3 abstentions** on the reporting benchmark. The real model was `qwen3-embedding:0.6b` (ID `ac6da0dfba84`) on isolated Ollama 0.18.3. The direct run took 8,323 ms. A second run through the application's OpenAI-compatible gateway adapter against the same local model took 5,707 ms with 1,024 dimensions. These are individual observations with different warm-up conditions.
 
-## Verification record
+The default local model `nomic-embed-text` was absent and the default run failed indexing. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
+
+## Candidate verification
+
+The totals below belong solely to `9f1d185`. [Quality CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49412892408) passed deterministic, billing, mobile and container recreation checks. [Documentation CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49412892174) passed for both portals. Deployment was skipped. The local environment used Node 22.24.0, npm 11.4.2, Python 3.12.4 for the app and 3.11.9 for billing. Docker was unavailable locally. Two temporary PostgreSQL 16.10 instances on loopback isolated app and billing fixtures. The app used pgvector 0.8.7.
 
 | Check | Result |
 | --- | --- |
-| Application with disposable PostgreSQL and network reads enabled | 660 passed, four warnings |
-| Billing with disposable PostgreSQL | 162 passed |
-| Mobile | 98 passed across 19 suites. Lint and TypeScript passed. |
-| Web | 136 passed. Production build succeeded with a chunk-size warning. |
-| Expo | iOS and Android exports passed. Verified 20 offline KaTeX font faces. |
-| Offline AI contract | Four dataset checks passed. No release model was exercised. |
-| Archive rehearsal | Four app migrations and five billing migrations. Verified a vector lookup, queue state, closure marker, balances, open reservation and duplicate-credit prevention after restore. |
-| Configuration | Release checks failed in this workspace. 21 hosted and three mobile variables were missing or invalid. The deployed settings were unavailable. |
+| Web · clean npm install, tests and production build | 146 passed in 30 files. Zero audit findings. Vite reported large chunks. |
+| Application · `RUN_NETWORK_READS=1 python -m pytest tests -q -rs` | 694 passed, nine warnings. Includes staged HTTP reads and database tests. The 62 focused Coach and pgvector tests are already counted. |
+| Billing · `python -m pytest tests -q -rs` in services/billing | 162 passed, one warning. Real disposable database, synthetic transactions. |
+| Mobile · clean npm install, lint, typecheck and serial Jest | 112 passed in 20 suites. 4 low and 23 moderate npm findings remain under #87. |
+| Expo Doctor, iOS and Android exports | 20 of 20 checks passed. 20 offline KaTeX faces verified. No signed app was installed. |
+| `python -m scripts.check_offline` | Chromium reopened the built quiz route offline at 375 × 812. Shell assets cached, private profile API excluded. |
+| `python -m scripts.restore_drill` | Five app and five billing migrations. Restore and verification took 152 ms and 95 ms respectively. Checked vectors, queue, closure marker, balances, open reservation and replay. These exclude full service recovery. |
+| `python -m scripts.quality_gate` | Four offline contract checks passed with study-v5 and dataset 1.0. No model judgments. |
 
-**1,056 tests passed.** The TCP test used a single local Uvicorn process with synthetic accounts and PostgreSQL. One measured run produced the following results. The sample excludes inference, payment providers, mobile networks and sustained write traffic.
+**1,114 tests passed, zero failed and zero skipped in the four main suites.** The figures exclude separate scripts, installation checks, optional evaluations and repeat runs.
 
-| Clients | Successful reads | p95 | Maximum |
-| ---: | ---: | ---: | ---: |
-| 1 | 40 | 48.7 ms | 56.4 ms |
-| 4 | 160 | 63.4 ms | 71.5 ms |
-| 8 | 320 | 60.9 ms | 73.2 ms |
-| 16 | 640 | 85.5 ms | 111.0 ms |
+### Release checks still open
 
-Keep PR #82 in draft until the unresolved release checks have owners and evidence. Record the signed build, server commit, model aliases, environment, device versions and sanitized results on the linked issues. Never attach credentials, learner documents, raw receipts or private webhook URLs.
+- The optional evaluation suite skipped 30 tests because the default Ollama service lacked the required models. The required run stopped at collection with no `COACH_EVAL_MODELS`. Each alias needs 12 paired correct and incorrect cases plus one abstention case. Live judgments are zero. False passes, false fails, rubric agreement, unsupported claims, latency and credit cost have no valid denominator. The scripted 70-point threshold needs human calibration before release.
+- `python -m scripts.launch_config hosted` failed locally with 21 missing or invalid inputs covering database, identity, hosts, billing, gateway, monitoring and public links. The separate mobile gate lacked `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Deployed configuration was not inspected.
+- No authorized staging account, indexed staging fixture or approved credit budget was supplied. No live identity removal, store transactions, billing-provider settlement, incident delivery, signed builds, device measurements or store submissions were attempted. Separate service restore timings cannot establish acceptable loss or recovery objectives.
+- Next verify process-death recovery, source identity, independent question review and subject-scoped remediation. Keep [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82) in draft until release evidence has been reviewed.

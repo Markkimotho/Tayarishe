@@ -28,6 +28,7 @@ nav:
       - Payments: runbooks/payments.md
       - Launch verification: runbooks/launch.md
       - Readiness scorecard: runbooks/scorecard.md
+      - Acceptance audit: runbooks/acceptance.md
       - Phone apps: runbooks/mobile.md
       - Study guardrails and exports: runbooks/study-guardrails.md
       - Drawing answers and review: runbooks/drawing-review.md
