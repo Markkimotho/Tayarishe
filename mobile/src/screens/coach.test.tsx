@@ -50,3 +50,22 @@ test('interview answers with empty options are writable and a failed grade prese
   expect(await screen.findByDisplayValue('Outcomes depend on timing.')).toBeTruthy();
   expect(screen.getByText('Retry grading')).toBeTruthy();
 });
+
+test('an exam defers a question and submits the next answer with the new revision', async () => {
+  const mock = postJson as jest.Mock;
+  const exam = { id: 'timed', mode: 'exam', index: 0, total: 2, answers: [], deadline: Date.now() / 1000 + 300 };
+  mock.mockResolvedValueOnce({ ...exam, question: { ...question('Explain locks.'), key: 'a' } })
+    .mockResolvedValueOnce({ ...exam, revision: 1, question: { ...question('Name a queue.', { A: 'FIFO' }), key: 'b' } })
+    .mockResolvedValueOnce({ ...exam, revision: 1, index: 1, question: { ...question('Explain locks.'), key: 'a' } });
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Workers');
+  await fireEvent.press(screen.getByRole('tab', { name: 'Exam' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions', expect.objectContaining({ minutes: 10, question_type: 'mixed' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Skip and revisit' }));
+  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions/timed/defer', { learner: 'me', index: 0, revision: 0 });
+  await fireEvent.press(await screen.findByRole('button', { name: 'A. FIFO' }));
+  expect(mock).toHaveBeenLastCalledWith('/api/coach/sessions/timed/answers', expect.objectContaining({ revision: 1, answer: 'A' }));
+  expect(await screen.findByText('Explain locks.')).toBeTruthy();
+  expect(screen.queryByText('Skip and revisit')).toBeNull();
+});

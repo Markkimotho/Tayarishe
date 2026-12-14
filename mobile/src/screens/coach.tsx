@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { FormattedStudy, questionText } from '@/components/formatted-study';
@@ -20,13 +20,15 @@ import { recordStudy } from '@/utils/streak';
 import { coachModeFor } from '@/utils/suggestions';
 
 type Mode = 'recap' | 'exam' | 'interview' | 'review';
-interface Question { type: string; question: string; options?: Record<string, string> }
-interface Answer { citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { score: number; feedback: string; hint?: string } }
+interface Question { key?: string; probe?: boolean; type: string; question: string; options?: Record<string, string> }
+interface Dimensions { reasoning: number; accuracy: number; clarity: number }
+interface Answer { confidence?: number; citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { rubric?: Dimensions; key_missed?: string[]; score: number; feedback: string; hint?: string } }
 interface Session {
   topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
+  revision?: number; server_time?: number; planned?: number; base_answered?: number;
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
   notice?: string;
-  summary: { skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+  summary: { dimensions?: Dimensions; topics?: { topic: string; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
 }
 
 const LEARNER = 'me';   // each signed-in account is its own private workspace
@@ -57,9 +59,11 @@ export function Coach() {
   const [minutes, setMinutes] = useState('10');
   const [count, setCount] = useState('5');
   const [confidence, setConfidence] = useState('3');
+  const [format, setFormat] = useState('mixed');
+  const [offset, setOffset] = useState(0);
   const [difficulty, setDifficulty] = useState('medium');
   const [now, setNow] = useState(() => Date.now());
-  const draft = (s: Session) => scoped(`draft:${workspace}:${s.id}:${s.index}`);
+  const draft = (s: Session) => scoped(`draft:${workspace}:${s.id}:${s.question?.key ?? s.index}`);
 
   useEffect(() => {
     if (session) return;
@@ -75,6 +79,7 @@ export function Coach() {
     if (session && (session.index !== next.index || next.done)) {
       void AsyncStorage.removeItem(draft(session)).catch(() => undefined);
     }
+    setOffset(() => next.server_time ? next.server_time * 1000 - Date.now() : 0);
     setNow(() => Date.now()); setConfidence('3'); setAnswer(saved ?? ''); setSession(next);
   };
   const run = async (work: () => Promise<Session>) => {
@@ -86,25 +91,44 @@ export function Coach() {
       if (session) {
         try {
           const latest = await fetchSession(session.id);
-          if (latest.id === session.id && (latest.done || latest.index > session.index)) { await display(latest); setError(''); }
+          if (latest.id === session.id && (latest.done || latest.index > session.index || latest.revision !== session.revision)) { await display(latest); setError(''); }
         } catch { /* Keep the local answer until reconnect. */ }
       }
     } finally { setBusy(false); }
   };
   const deadline = session?.deadline ?? 0;
-  const remaining = Math.max(0, Math.ceil(deadline - now / 1000));
+  const remaining = Math.max(0, Math.ceil(deadline - (now + offset) / 1000));
   useEffect(() => {
     if (!deadline || !session || session.done || busy) return;
     let live = true;
+    let checking = false;
+    const sync = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const latest = await fetchSession(session.id);
+        if (!live) return;
+        if (latest.done || latest.index !== session.index || latest.revision !== session.revision) {
+          setSession(latest); setAnswer(''); setConfidence('3');
+        }
+        const at = Date.now();
+        if (latest.server_time) setOffset(latest.server_time * 1000 - at);
+        setNow(at);
+        setError('');
+      } catch {
+        if (live) setError('Reconnect and open this session to see results.');
+      } finally { checking = false; }
+    };
     const timer = setInterval(() => {
       setNow(Date.now());
-      if (Date.now() < deadline * 1000) return;
-      clearInterval(timer);
-      fetchSession(session.id).then(latest => { if (live) setSession(latest); })
-        .catch(() => { if (live) setError('Reconnect and open this session to see results.'); });
+      if (Date.now() + offset >= deadline * 1000) {
+        clearInterval(timer);
+        void sync();
+      }
     }, 1000);
-    return () => { live = false; clearInterval(timer); };
-  }, [deadline, session, busy]);
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') void sync(); });
+    return () => { live = false; clearInterval(timer); listener.remove(); };
+  }, [deadline, session, busy, offset]);
 
   const sprint = (time: string) => {
     setBudget(time); setMode('exam');
@@ -113,10 +137,11 @@ export function Coach() {
   };
   const start = () => run(() => postJson<Session>('/api/coach/sessions', {
     learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
+    ...(mode === 'exam' ? { question_type: format } : {}),
     minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
   }));
   const submit = (text: string) => run(async () => {
-    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, confidence: Number(confidence) });
+    const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: Number(confidence) });
     const graded = next.answers[next.answers.length - 1]?.result;
     if (graded && graded.score >= 70 && !next.done) haptics.success();
     recordStudy().catch(() => undefined);
@@ -138,11 +163,14 @@ export function Coach() {
     Alert.alert('Submit exam now?', `${session.total - session.index} unanswered questions will score zero. You cannot reopen the exam.`, [
       { text: 'Keep working', style: 'cancel' },
       { text: 'Submit exam', style: 'destructive', onPress: () => void run(() =>
-        postJson<Session>(`/api/coach/sessions/${session.id}/finish`, { learner: LEARNER, index: session.index })) },
+        postJson<Session>(`/api/coach/sessions/${session.id}/finish`, { learner: LEARNER, index: session.index, revision: session.revision ?? 0 })) },
     ]);
   };
 
   const last = session?.done ? undefined : session?.answers[session.answers.length - 1]?.result;
+  const interview = session?.mode === 'interview' && !!session.planned;
+  const completed = interview ? (session.base_answered ?? session.index) : (session?.index ?? 0);
+  const planned = interview ? session.planned! : (session?.total ?? 1);
   const about = MODES.find(m => m.value === mode)!;
   const good = (session?.summary?.score ?? 0) >= 70;
 
@@ -165,6 +193,11 @@ export function Coach() {
       <Body>Questions</Body>
       <Segmented options={['2', '5', '10'].map(value => ({ value, label: value }))} value={count} onChange={value => { if (budget) setMinutes(budget); setBudget(''); setCount(value); }} />
       <Segmented options={['easy', 'medium', 'hard'].map(value => ({ value, label: value }))} value={difficulty} onChange={setDifficulty} />
+      {mode === 'exam' && <>
+        <Body>Question format</Body>
+        <Segmented options={[{ value: 'mixed', label: 'Mixed' }, { value: 'mcq', label: 'Choice' }, { value: 'short_answer', label: 'Written' }]} value={format} onChange={setFormat} />
+      </>}
+      {mode === 'interview' && <Body>{count} main questions and up to two follow-ups based on your answers.</Body>}
       {mode === 'exam' && !budget && <>
         <Body>Minutes to answer. Feedback appears at the end.</Body>
         <Segmented options={['5', '10', '20'].map(value => ({ value, label: value }))} value={minutes} onChange={value => { setBudget(''); setMinutes(value); }} />
@@ -185,8 +218,8 @@ export function Coach() {
     <Notice text={error} kind="error" />
 
     {session && !session.done && <View style={styles.progress}>
-      <Text style={[styles.progressText, { color: colors.textSecondary }]}>{`Question ${session.index + 1} of ${session.total}`}</Text>
-      <ProgressBar value={session.index / session.total} accent="coral" label="Practice progress" />
+      <Text style={[styles.progressText, { color: colors.textSecondary }]}>{session.question?.probe ? `Follow-up to question ${completed} of ${planned}` : `Question ${completed + 1} of ${planned}`}</Text>
+      <ProgressBar value={completed / planned} accent="coral" label="Practice progress" />
     </View>}
 
     {last && <Animated.View key={`fb-${session?.answers.length}`} entering={ENTER}>
@@ -217,6 +250,9 @@ export function Coach() {
           }} multiline style={styles.answer} />
           <Button label="Submit answer" accent="coral" icon={{ ios: 'paperplane.fill', android: 'send' }} busy={busy} disabled={!answer.trim()} onPress={() => void submit(answer.trim())} />
         </>}
+        {session.mode === 'exam' && session.question.key && session.index + 1 < session.total &&
+          <Button variant="secondary" label="Skip and revisit" disabled={busy} onPress={() => void run(() =>
+            postJson<Session>(`/api/coach/sessions/${session.id}/defer`, { learner: LEARNER, index: session.index, revision: session.revision ?? 0 }))} />}
         {session.mode === 'exam' && <Button variant="secondary" label="Finish exam early" disabled={busy} onPress={finish} />}
       </Card>
     </Animated.View>}
@@ -225,9 +261,16 @@ export function Coach() {
       <Celebration play={good} />
       <ScoreBadge score={session.summary.score} large />
       <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text>
+      {session.summary.dimensions && <Card>
+        <Body>Average written marks</Body>
+        <Body>Reasoning {session.summary.dimensions.reasoning}/40 · Accuracy {session.summary.dimensions.accuracy}/40 · Clarity {session.summary.dimensions.clarity}/20</Body>
+      </Card>}
+      {session.summary.topics?.map(t => <Body key={t.topic}>{t.topic} · {t.score}/100 · {t.unanswered} unanswered</Body>)}
       {session.answers.map((a, i) => <View key={i} style={styles.actions}>
         <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
         <Body>Your answer · {a.answer}</Body>
+        {!!a.confidence && <Body muted>Confidence {a.confidence}/5</Body>}
+        {!!a.result.key_missed?.length && <Body>Review · {a.result.key_missed.join(', ')}</Body>}
         <FormattedStudy label={`review ${i + 1}`} text={[a.question, a.answer, a.result.feedback, a.reference_text, a.explanation, a.result.hint].filter(Boolean).join('\n\n')} />
         <Body>{a.result.feedback}</Body>
         {a.citation && <Body muted>{a.citation.source} · {a.citation.page} · “{a.citation.quote}”</Body>}
