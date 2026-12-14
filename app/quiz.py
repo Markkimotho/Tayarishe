@@ -249,7 +249,10 @@ def validate_answer(
     try:
         response = llm.invoke([HumanMessage(content=prompt)])
         evaluation = WrittenEvaluation.model_validate(_extract_json(response.content))
-        if not evaluation.gradable or (require_rubric and 'gradable' not in evaluation.model_fields_set):
+        if not evaluation.gradable:
+            return dict(score=0, is_correct=False, abstained=True, key_missed=[], hint='',
+                        feedback='Could not grade answer: ambiguous task or conflicting reference.')
+        if require_rubric and 'gradable' not in evaluation.model_fields_set:
             raise ValueError('No reliable assessment')
         result = evaluation.model_dump(exclude={'gradable'})
         if require_rubric and result['rubric'] is None:

@@ -25,3 +25,12 @@ def test_ungradable_or_missing_decision_does_not_award_a_mark():
         with patch('app.quiz._get_llm', return_value=model):
             result = validate_answer('Force?', '6 N', '6 J', require_rubric=True)
         assert result['feedback'].startswith('Could not grade answer:')
+
+
+def test_explicit_abstention_is_distinct_from_provider_failure():
+    model = Mock()
+    with patch('app.quiz._get_llm', return_value=model):
+        model.invoke.return_value.content = '{"gradable":false,"score":0,"feedback":"Sources disagree"}'
+        assert validate_answer('How many?', 'two', 'four', require_rubric=True)['abstained']
+        model.invoke.return_value.content = 'Provider error'
+        assert not validate_answer('How many?', 'two', 'four', require_rubric=True).get('abstained')
