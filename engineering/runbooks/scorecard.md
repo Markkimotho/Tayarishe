@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 9f1d185](https://github.com/Markkimotho/Tayarishe/commit/9f1d1852bd38ef88ac277fc59d1ddd901926c845) on PR #82. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate deff8e3](https://github.com/Markkimotho/Tayarishe/commit/deff8e36be5ef1143738e1bdec632d4b15351180) on PR #82. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -25,11 +25,11 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger tests, exact receipt lookup, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 146 tests, production build, stale authentication isolation and Chromium offline smoke | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 147 tests, production build, stale authentication isolation and Chromium offline smoke | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | Live disposable PostgreSQL, pgvector, migrations, archive restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
 | Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed web 401 and obsolete token tests | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
-| Accessibility | 5/10 | 2+2+1+0 | Accessible button labels, progress states, contrast changes and native text fallback | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
+| Accessibility | 6/10 | 2+3+1+0 | Shared control labels, focus indicators, accents and 101 gradient samples per theme and accent in contrast.test.ts | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
 | Payment experience | 6/10 | 2+3+1+0 | Persistent receipt lookup, pending state, account switching, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
 | Backup and disaster recovery | 6/10 | 2+2+2+0 | Two isolated archive restores with data checks and replay | Recover Logto, files, outbox and databases together from encrypted backups. Measure data loss and downtime. |
 | Monitoring and incident response | 5/10 | 2+2+1+0 | Metrics-only access, alert routing configuration and readiness checks | Verify real scrapes and incident delivery, simulate resolution, check native crash symbolication and page an assigned responder. |
@@ -53,26 +53,38 @@ Both local routes used the same synthetic PDF through upload, queue, worker, par
 | O(n) | 6 | 1 | 1 | Unverified |
 | SQL | 7 | 1 | 1 | Unverified |
 
-All three local runs achieved **7/7 top one, 7/7 recall at three, 0/3 false matches and 3/3 abstentions** on the reporting benchmark. The real model was `qwen3-embedding:0.6b` (ID `ac6da0dfba84`) on isolated Ollama 0.18.3. The direct run took 8,323 ms. A second run through the application's OpenAI-compatible gateway adapter against the same local model took 5,707 ms with 1,024 dimensions. These are individual observations with different warm-up conditions.
+All three local runs achieved **7/7 top one, 7/7 recall at three, 0/3 false matches and 3/3 abstentions** on the reporting benchmark. The real-model data was captured separately at [d839cf0](https://github.com/Markkimotho/Tayarishe/commit/d839cf0ab4d59a3a1f0ae2b51d1d75de5488b27f). Only the service worker and its tests changed between that run and the candidate. The real model was `qwen3-embedding:0.6b` (ID `ac6da0dfba84`) on isolated Ollama 0.18.3. The direct run took 3,842 ms. A second run through the application's OpenAI-compatible gateway adapter against the same local model took 3,461 ms with 1,024 dimensions. These are individual observations with different warm-up conditions.
+
+A separate exploratory run on the same local model replaced literal terms with artificial intelligence, machine learning, C plus plus, C sharp, Golang, linear time and Structured Query Language. All seven pages still ranked first. A second PDF with 100 ml, ordinary verbs, C, a musical chord, NoSQL and constant time returned 0/7 false matches. A synthetic second owner retrieved zero SQL passages from the first workspace. These observations are outside the suite count.
 
 The default local model `nomic-embed-text` was absent and the default run failed indexing. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
 
 ## Candidate verification
 
-The totals below belong solely to `9f1d185`. [Quality CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49412892408) passed deterministic, billing, mobile and container recreation checks. [Documentation CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49412892174) passed for both portals. Deployment was skipped. The local environment used Node 22.24.0, npm 11.4.2, Python 3.12.4 for the app and 3.11.9 for billing. Docker was unavailable locally. Two temporary PostgreSQL 16.10 instances on loopback isolated app and billing fixtures. The app used pgvector 0.8.7.
+The totals below belong solely to `deff8e3`. [Quality CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49415195954) passed deterministic, billing, mobile and container recreation checks. [Documentation CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49415195932) passed for both portals. Deployment was skipped. The local environment used Node 22.24.0, npm 11.4.2, Python 3.12.4 for the app and 3.11.9 for billing. Docker was unavailable locally. Two temporary PostgreSQL 16.10 instances on loopback isolated app and billing fixtures. The app used pgvector 0.8.7.
 
 | Check | Result |
 | --- | --- |
-| Web · clean npm install, tests and production build | 146 passed in 30 files. Zero audit findings. Vite reported large chunks. |
+| Web · clean npm install, tests and production build | 147 passed in 30 files. Zero audit findings. Vite reported large chunks. |
 | Application · `RUN_NETWORK_READS=1 python -m pytest tests -q -rs` | 694 passed, nine warnings. Includes staged HTTP reads and database tests. The 62 focused Coach and pgvector tests are already counted. |
 | Billing · `python -m pytest tests -q -rs` in services/billing | 162 passed, one warning. Real disposable database, synthetic transactions. |
-| Mobile · clean npm install, lint, typecheck and serial Jest | 112 passed in 20 suites. 4 low and 23 moderate npm findings remain under #87. |
-| Expo Doctor, iOS and Android exports | 20 of 20 checks passed. 20 offline KaTeX faces verified. No signed app was installed. |
+| Mobile · clean npm install, lint, typecheck and serial Jest | 122 passed in 21 suites. 22 moderate npm findings remain under #87. |
+| Expo Doctor, iOS and Android exports | 20 of 20 checks passed. 20 offline KaTeX faces verified. The real Markdown plugin chain rendered inline and display math and indented code. Untrusted math links remained inert. No signed app was installed. |
 | `python -m scripts.check_offline` | Chromium reopened the built quiz route offline at 375 × 812. Shell assets cached, private profile API excluded. |
-| `python -m scripts.restore_drill` | Five app and five billing migrations. Restore and verification took 152 ms and 95 ms respectively. Checked vectors, queue, closure marker, balances, open reservation and replay. These exclude full service recovery. |
+| `python -m scripts.restore_drill` | Five app and five billing migrations. Restore and verification took 87 ms and 38 ms respectively. Checked vectors, queue, closure marker, balances, open reservation and replay. These exclude full service recovery. |
 | `python -m scripts.quality_gate` | Four offline contract checks passed with study-v5 and dataset 1.0. No model judgments. |
 
-**1,114 tests passed, zero failed and zero skipped in the four main suites.** The figures exclude separate scripts, installation checks, optional evaluations and repeat runs.
+**1,125 tests passed, zero failed and zero skipped in the four main suites.** The figures exclude separate scripts, installation checks, optional evaluations and repeat runs.
+
+### Offline failure and recovery
+
+At `d839cf0` the initial offline check failed during the combined run and in two of five isolated reruns. Registration could precede tab control. The original HTML-only assertion also missed a blank app when module and stylesheet requests carried an Origin header. The server uses `Vary: Origin`. A URL-only cache probe found the assets while actual module requests failed.
+
+The revised browser check requires an activated controller and an intercepted online visit. It closes the tab, loads the quiz offline, requires a visible error and retry option, then reconnects through a network-only authentication request. It checks every cache for private API, authentication and webhook entries. The worker uses the same URL keys on install and lookup for public hashed assets. Ten fresh local contexts passed before commit. A separate isolated Chromium exercise installed the previous service worker, activated the new version at the same origin, verified replacement of prep-shell-v2 with prep-shell-v3 and reopened the quiz offline. Signed-in offline study, interrupted installation and installed browser upgrades remain open.
+
+### Mobile dependency review
+
+The clean install reports 22 moderate findings and no high or critical findings. The remaining dependency paths include glob and minimatch through Expo and test tooling. The automatic recommendations include major downgrades to Expo and Jest tooling. Assess the supported upgrade paths and packaged runtime separately. This audit cannot establish exploitability on a device. The shared KaTeX override matches the web version and is covered by `node scripts/check-math.mjs` and the offline font checks.
 
 ### Release checks still open
 

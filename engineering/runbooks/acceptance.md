@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [candidate 9f1d185](https://github.com/Markkimotho/Tayarishe/commit/9f1d1852bd38ef88ac277fc59d1ddd901926c845). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [candidate deff8e3](https://github.com/Markkimotho/Tayarishe/commit/deff8e36be5ef1143738e1bdec632d4b15351180). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 30 are verified, 88 are partial, 17 are external, 4 are unverified, 6 are missing. The additional issues below are tracked separately.
+Across 45 issues and 145 criteria, 31 are verified, 89 are partial, 17 are external, 3 are unverified, 5 are missing. The additional issues below are tracked separately.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -432,14 +432,14 @@ Shared refresh, revocation and delayed responses exercised with simulated sessio
 
 ### [#67](https://github.com/Markkimotho/Tayarishe/issues/67) Restore readable native button contrast across themes and learner accents
 
-`designTokens.test.ts`, `mobile/src/components/ui.tsx`
+`contrast.test.ts`, `mobile/src/components/ui.tsx`
 
-Styles and accessible controls reviewed. Measure native contrast for all states and check narrow screens with assistive technologies.
+The active primary gradient passes the proposed 4.5 to 1 text target across all four accents in both themes. Check disabled and pressed states, narrow screens and assistive technologies.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Unverified | Use a foreground or gradient that meets the proposed 4.5:1 normal-text target throughout active label areas. |
-| 2 | Missing | Automate contrast tests for each theme, accent and state. Check focus, errors and non-color indicators. |
+| 1 | Verified | Use a foreground or gradient that meets the proposed 4.5:1 normal-text target throughout active label areas. |
+| 2 | Partial | Automate contrast tests for each theme, accent and state. Check focus, errors and non-color indicators. |
 | 3 | External | Verify large text, screen-reader labeling and high contrast on both platforms with a narrow device. |
 
 ### [#68](https://github.com/Markkimotho/Tayarishe/issues/68) Prevent indefinite splash screens and preserve onboarding when saving fails
@@ -578,7 +578,7 @@ One coalescing poller runs during active visible online work. Add fake-clock cou
 
 `test_spa_serving.py`, `pwa.test.ts`, `check_offline.py`
 
-Built SPA, offline shell and private API exclusion checked. Expand upgrade, sign-out, asset loss and reconnect checks in installed browsers.
+Built SPA, cold reopen, visible retry, reconnect and private API exclusion checked. Expand upgrade, sign-out and asset loss checks in installed browsers.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -590,7 +590,7 @@ Built SPA, offline shell and private API exclusion checked. Expand upgrade, sign
 
 `prepare-math.cjs`, `check-export.cjs`
 
-20 embedded font faces checked in both exports. Inspect signed offline glyphs, theme and scaling screenshots and confirm attribution.
+20 embedded font faces checked in both exports. check-math.mjs exercises the real Markdown plugins. Inspect signed offline glyphs, theme and scaling screenshots and confirm attribution.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -606,6 +606,8 @@ Built SPA, offline shell and private API exclusion checked. Expand upgrade, sign
 | [#84](https://github.com/Markkimotho/Tayarishe/issues/84) | Strict docs navigation and source links repaired. | Repeat both strict portals and link checks on the final docs commit. |
 | [#85](https://github.com/Markkimotho/Tayarishe/issues/85) | PostgreSQL 16 tools match the archive server. Local app and billing restores passed. | Restore and downstream Chromium passed in candidate CI. Repeat for the release revision. |
 | [#86](https://github.com/Markkimotho/Tayarishe/issues/86) | SDK 58 alignment passed Expo Doctor and clean bundle tests. | Candidate CI passed. Test native upgrade paths. |
-| [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Failing dependency review. Mobile reports 4 low and 23 moderate findings. | Assess compatible dependency paths, update safely and verify native installs. |
+| [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Failing dependency review. Mobile reports 22 moderate findings. | Assess compatible dependency paths, update safely and verify native installs. |
 | [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. Three stale-request regressions passed in `accessEpoch.test.ts`. Discovery retries in `AccessGateOidc.test.tsx`. | Rotate real credentials during streaming and logout. |
 | [#89](https://github.com/Markkimotho/Tayarishe/issues/89) | Web audit clean after updating cross-spawn, DOMPurify and ws. | Recheck production assets and dependency audit in CI. |
+| [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
+| [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Test upgrade from the previous cache in installed browsers. |
