@@ -298,6 +298,19 @@ def billing_checkout(req: CheckoutRequest):
     return {k: body[k] for k in ('transaction_id', 'client_token', 'environment')}
 
 
+class StoreReceipt(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=512)
+
+
+@app.post('/api/billing/store-receipt')
+def check_store_receipt(body: StoreReceipt):
+    from app.billing_client import BillingUnavailable
+    try:
+        return {'status': _require_billing().store_receipt(workspace_id.get(), body.transaction_id)}
+    except BillingUnavailable:
+        raise HTTPException(503, 'Payment confirmation is delayed. Keep your receipt and refresh before buying again.') from None
+
+
 @app.get('/api/billing/history')
 def billing_history(before_id: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=200)):
     """Purchases, refunds and study charges in plain words. Credit holds are internal and hidden."""

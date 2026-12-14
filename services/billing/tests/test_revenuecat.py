@@ -134,3 +134,18 @@ def test_signature_parsing_rejects_malformed_headers():
     body = b'{}'
     for header in ('', 't=abc,v1=00', 'v1=' + '0' * 64, 't=1'):
         assert not revenuecat.signature_ok(header, body, SIGNING, now=time.time(), tolerance=300)
+
+
+def test_store_receipt_matches_exact_transaction_and_owner():
+    def check(account, txn):
+        return client.post(f'/v1/accounts/{account}/store-receipt', json={'transaction_id': txn},
+                           headers={'Authorization': 'Bearer svc'}).json()['status']
+
+    assert deliver(event(txn='')).json()['outcome'] == 'ignored:invalid_transaction'
+    assert check('u-alice', 'order1') == 'pending'
+    assert deliver(event(txn='order2')).json()['outcome'] == 'credited'
+    assert check('u-alice', 'order1') == 'pending'
+    assert check('u-bob', 'order2') == 'pending'
+    assert check('u-alice', 'order2') == 'completed'
+    assert deliver(event(kind='CANCELLATION', txn='order2', event_id='refund2')).json()['outcome'] == 'refunded'
+    assert check('u-alice', 'order2') == 'refunded'

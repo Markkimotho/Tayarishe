@@ -222,6 +222,21 @@ def get_balance(account_id: str):
         return as_balance(ledger.balance(conn, account_id))
 
 
+class StoreReceipt(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=512)
+
+
+@router.post('/v1/accounts/{account_id}/store-receipt')
+def store_receipt(account_id: str, body: StoreReceipt):
+    # Never return a transaction owner or distinguish an unseen receipt from
+    # one belonging to another account. Only a webhook can credit a payment.
+    with db.transaction() as conn:
+        payment = conn.execute(
+            "SELECT status FROM billing.payments WHERE account_id=%s AND provider='revenuecat' AND provider_ref=%s",
+            (account_id, body.transaction_id)).fetchone()
+    return {'status': payment['status'] if payment else 'pending'}
+
+
 @router.get('/v1/accounts/{account_id}/history', response_model=HistoryOut)
 def get_history(account_id: str, limit: int = Query(50, ge=1, le=200), before_id: int | None = Query(None, ge=1)):
     with db.transaction() as conn:
