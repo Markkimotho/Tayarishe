@@ -87,3 +87,9 @@ RUN_NETWORK_READS=1 python -m pytest -s tests/test_network_reads.py
 6. Record elapsed time, unrecovered records, oldest pending job, discrepancies and corrective actions. Keep traffic paused if identity or payment state is inconsistent. Require an independent reviewer to sign off on the measured results.
 
 For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
+
+## Interrupted Coach grading
+
+A submitted answer is claimed inside the session transaction. Inference runs after commit. The active claim suppresses expiry, corrections, exports, weak topics and early finish. A client seeing `pending` should refresh the session without submitting again. After four minutes without completion, or an explicit grading failure on a timed exam, `retry_grade` provides the saved answer and confidence to its owner. Retry that exact submission at the same index and revision. The original acceptance time determines the remaining exam budget. A replaced worker cannot publish a grade. Older clients should reopen the session after a conflict.
+
+Billing can reserve a temporary hold for each POST. Failed or obsolete grades release their holds. Only the committed grade is eligible for settlement. Provider work can still incur costs after interruption. A crash between the session commit and billing settlement needs ledger reconciliation. Avoid mixed old and new Coach writers during rollout because older servers do not understand claims. Drain active requests first.

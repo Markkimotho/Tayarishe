@@ -136,7 +136,7 @@ def export_study(req: ExportRequest):
     if req.session_id:
         from app.coach import connect, load, public
         with connect() as db:
-            session = load(db, req.session_id, req.learner)
+            session = load(db, req.session_id, req.learner, for_update=True)
         if req.kind == 'answers' and not public(session)['done']:
             raise HTTPException(409, 'Finish the session before exporting its answer key.')
         req.questions = [ExportQuestion.model_validate(q) for q in session['questions']]

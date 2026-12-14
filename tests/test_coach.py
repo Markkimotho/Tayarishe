@@ -340,3 +340,114 @@ def test_final_rubric_reports_only_written_dimensions():
         result = submit(s, 'PV=nRT', index=1).json()['summary']
     assert result['dimensions'] == dict(reasoning=30, accuracy=30, clarity=15)
     assert result['graded_written'] == 1
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'postgres'])
+def test_inflight_exam_cannot_publish_temporary_results(backend, request, monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from app import coach
+    from app.config import get_base_settings
+
+    if backend == 'postgres':
+        request.getfixturevalue('pg')
+        monkeypatch.setattr(get_base_settings(), 'storage_backend', 'postgres')
+    monkeypatch.setattr(get_settings(), 'flashcards_dir', str(tmp_path))
+    clock = Mock(return_value=1000)
+    monkeypatch.setattr(coach, 'time', SimpleNamespace(time=clock))
+    state = start(mode='exam', minutes=1)
+    path = f"/api/coach/sessions/{state['id']}"
+    arrived, release = Event(), Event()
+
+    def grade(*args, **kwargs):
+        arrived.set()
+        assert release.wait(15)
+        return dict(score=100, feedback='Correct.')
+
+    clock.return_value = 1059
+    with patch('app.coach.validate_answer', side_effect=grade) as grader, ThreadPoolExecutor(1) as pool:
+        posted = pool.submit(submit, state)
+        try:
+            assert arrived.wait(10)
+            clock.return_value = 1062
+            other = TestClient(app)
+            before = other.get(path + '?learner=alice').json()
+            history = other.get('/api/coach/history?learner=alice').json()
+            denied = [other.post(path + '/' + op, json=dict(learner='alice', index=0)).status_code
+                      for op in ('finish', 'defer', 'corrections')]
+            with patch('app.exports.moderate'), patch('app.exports.guard_model', return_value='test'):
+                export = other.post('/api/exports/study', json=dict(session_id=state['id'], learner='alice', kind='answers'))
+            assert other.get(path + '?learner=bob').status_code == 404
+            duplicate = submit(state)
+            conflict = submit(state, 'B')
+        finally:
+            release.set()
+        response = posted.result()
+    after = other.get(path + '?learner=alice').json()
+    assert not before['done'], (before['summary'], history, denied, export.status_code, after['done'])
+    assert before['pending'] and not before['answers'] and not before['summary']
+    assert not history['sessions'][0]['completed'] and history['weak_topics'] == []
+    assert denied == [409] * 3 and export.status_code == 409
+    assert duplicate.status_code == conflict.status_code == 409
+    assert grader.call_count == 1
+    assert response.status_code == 200 and after['index'] == 1 and not after['done']
+    assert after['deadline'] == 1063 and not after['pending']
+    assert submit(state).status_code == 409
+    clock.return_value = 1063
+    assert submit(after, 'PV=nRT', 1).status_code == 409
+    final = other.get(path + '?learner=alice').json()
+    assert final['done'] and final['summary']['score'] == 50
+
+
+def test_failed_grade_can_only_retry_the_saved_timed_answer(monkeypatch):
+    from app import coach
+
+    clock = Mock(return_value=1000)
+    monkeypatch.setattr(coach, 'time', SimpleNamespace(time=clock))
+    state = start(mode='exam', minutes=1)
+    path = f"/api/coach/sessions/{state['id']}"
+    clock.return_value = 1059
+
+    def offline(*args, **kwargs):
+        clock.return_value = 1070
+        return dict(score=0, feedback='Could not grade answer: offline')
+
+    with patch('app.coach.validate_answer', side_effect=offline):
+        assert submit(state).status_code == 502
+    restarted = TestClient(app).get(path + '?learner=alice').json()
+    assert restarted['retry_grade'] == dict(answer='A', confidence=2)
+    assert not restarted['done'] and not restarted['answers'] and restarted['index'] == 0
+    assert submit(state, 'B').status_code == 409
+    assert submit(state).json()['deadline'] == 1071
+    assert submit(state).status_code == 409
+
+
+@pytest.mark.parametrize('deleted', [True, False])
+def test_stale_grader_cannot_replace_recovery_or_recreate_session(monkeypatch, deleted):
+    from app import coach
+
+    clock = Mock(return_value=1000)
+    monkeypatch.setattr(coach, 'time', SimpleNamespace(time=clock))
+    state = start(mode='exam', minutes=1)
+    path = f"/api/coach/sessions/{state['id']}?learner=alice"
+
+    def delayed(*args, **kwargs):
+        clock.return_value += coach.GRADE_LEASE_SECONDS
+        if deleted:
+            with coach.connect() as db:
+                db.conn.execute('DELETE FROM sessions WHERE id=?', (state['id'],))
+        else:
+            assert client.get(path).json()['retry_grade']['answer'] == 'A'
+            assert submit(state, 'B').status_code == 409
+            with patch('app.coach.validate_answer', return_value=dict(score=100, feedback='Correct.')):
+                assert submit(state).status_code == 200
+        return dict(score=0, feedback='Stale result')
+
+    with patch('app.coach.validate_answer', side_effect=delayed):
+        assert submit(state).status_code == (404 if deleted else 409)
+    if deleted:
+        assert client.get(path).status_code == 404
+    else:
+        clock.return_value += 60
+        final = client.get(path).json()
+        assert final['summary']['score'] == 50 and len(final['answers']) == 1

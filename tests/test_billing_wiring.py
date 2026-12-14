@@ -290,3 +290,28 @@ def test_a_refused_duplicate_mailbox_is_not_asked_again(billing):
     metered._ensure_started(client, 'u-dup')
     metered._ensure_started(client, 'u-dup')
     assert len(grant_calls(billing)) == 1
+
+
+def test_only_committed_coach_grade_is_settled(billing, tmp_path, monkeypatch):
+    from app import coach
+
+    monkeypatch.setattr(get_base_settings(), 'coach_db', str(tmp_path / 'sessions.sqlite3'))
+    with coach.connect() as db:
+        coach.save(db, dict(id='attempt', learner='me', model='open-default', topic='SQL',
+                            mode='exam', answers=[], last_answer=0, deadline=0, sources=[], grounding='general',
+                            questions=[dict(question='Explain joins', type='free_response', answer='Combine rows',
+                                            topic='SQL', explanation='Match on a key.')]))
+    path = '/api/coach/sessions/attempt/answers'
+    body = dict(learner='me', answer='Combine rows on a key', index=0)
+    results = iter(['Could not grade answer: invalid output', 'Correct.'])
+
+    def grade(*args, **kwargs):
+        record(usage())
+        return dict(score=100, feedback=next(results))
+
+    monkeypatch.setattr(coach, 'validate_answer', grade)
+    assert client.post(path, json=body).status_code == 502
+    assert client.post(path, json=body).status_code == 200
+    assert client.post(path, json=body).status_code == 409
+    assert len(billing.paths('/settle')) == 1 and len(billing.paths('/release')) == 2
+    assert billing.available == 1_000_000 - 150

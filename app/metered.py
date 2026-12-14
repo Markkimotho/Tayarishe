@@ -176,7 +176,7 @@ def end(hold: Hold) -> None:
     client = get_client()
     records = hold.meter.records
     try:
-        if not records:
+        if not records or not hold.meter.billable:
             client.release(hold.request_id)
             return
         usage = aggregate(records)

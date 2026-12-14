@@ -16,6 +16,7 @@ from app import db as pgdb
 from app import evidence
 from app.config import get_settings
 from app.session_stores import PgSessions, SqliteSessions, open_postgres, open_sqlite, sqlite_sessions
+from app.metering import current_meter
 from app.model_catalog import require_model
 from app.quiz import _build_context, _extract_json, _get_llm, validate_answer
 from app.retriever import get_retriever
@@ -209,16 +210,26 @@ def summary(session: dict) -> dict:
                 next_actions=actions)
 
 
+def _done(session: dict, now: float) -> bool:
+    return bool(session.get('finished') or len(session['answers']) >= len(session['questions'])
+                or (not session.get('grading') and session['deadline'] and now >= session['deadline']))
+
+
 def public(session: dict) -> dict:
     index = len(session['answers'])
-    done = bool(session.get('finished')) or index >= len(session['questions']) or bool(
-        session['deadline'] and time.time() >= session['deadline'])
+    now = time.time()
+    claim = session.get('grading')
+    done = _done(session, now)
+    retry = None
+    if claim and now >= claim['until']:
+        retry = dict(answer=claim['answer'], confidence=claim['confidence'])
     question = None
     if not done:
         question = {k: v for k, v in session['questions'][index].items()
                     if k not in ('answer', 'explanation', 'quote', 'citation')}
     return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
-                model=session['model'], index=index, revision=session.get('revision', 0), server_time=time.time(),
+                model=session['model'], index=index, revision=session.get('revision', 0), server_time=now,
+                pending=bool(claim and not retry), retry_grade=retry,
                 base_answered=sum(not q.get('probe') for q in session['questions'][:index]),
                 planned=session.get('planned', len(session['questions'])), probes=session.get('probes', 0), total=len(session['questions']),
                 deadline=session['deadline'], question=question, done=done, notice=session.get('notice'),
@@ -226,12 +237,28 @@ def public(session: dict) -> dict:
                 answers=session['answers'] if done or session['mode'] != 'exam' else [], summary=summary(session) if done else None)
 
 
+def _recent(db, learner):
+    # An expiry read must serialize with a timely claim still being committed.
+    # Lock only potential expiries, in a consistent order across readers.
+    now = time.time()
+    sessions = db.recent(learner, 100)
+    for item in sorted(sessions, key=lambda s: s['id']):
+        if (item.get('deadline') and now >= item['deadline'] and not item.get('finished')
+                and not item.get('grading') and len(item['answers']) < len(item['questions'])):
+            item.update(load(db, item['id'], learner, for_update=True))
+    return sessions, now
+
+
 def weak_topics(db, learner: str, topic: str = "") -> list[str]:
+    return _weak_topics(*_recent(db, learner), topic)
+
+
+def _weak_topics(sessions, now, topic=""):
     totals = {}
     # Both stores return recently updated sessions first, including older
     # records without a timestamp or a topic on each generated question.
-    for session in db.recent(learner, 100):
-        if session['mode'] == 'exam' and not public(session)['done']:
+    for session in sessions:
+        if session['mode'] == 'exam' and not _done(session, now):
             continue
         if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
             continue
@@ -251,10 +278,10 @@ def weak_topics(db, learner: str, topic: str = "") -> list[str]:
 @router.get('/history')
 def history(learner: str):
     with connect() as db:
-        sessions = db.recent(learner, 30)
+        sessions, now = _recent(db, learner)
         return dict(sessions=[dict(id=s['id'], topic=s['topic'], mode=s['mode'],
-                                   completed=public(s)['done']) for s in sessions],
-                    weak_topics=weak_topics(db, learner))
+                                   completed=_done(s, now)) for s in sessions[:30]],
+                    weak_topics=_weak_topics(sessions, now))
 
 
 @router.post('/sessions')
@@ -321,31 +348,83 @@ def start(req: Start):
 @router.get('/sessions/{session_id}')
 def get_session(session_id: str, learner: str):
     with connect() as db:
-        return public(load(db, session_id, learner))
+        return public(load(db, session_id, learner, for_update=True))
 
 
-@router.post('/sessions/{session_id}/answers')
-def answer(session_id: str, req: Answer):
-    # Read before inference; acquire the write lock only when committing the answer.
-    with connect() as db:
-        session = load(db, session_id, req.learner)
-    if public(session)['done']:
-        raise HTTPException(409, 'Session has finished. Open the results.')
+# A crashed worker may be replaced, but only for the original timed submission.
+GRADE_LEASE_SECONDS = 240
+
+
+def _claim(session: dict, req: Answer) -> dict:
+    now = time.time()
     index = len(session['answers'])
+    previous = session.get('grading')
+    if (session.get('finished') or index >= len(session['questions']) or req.index != index
+            or req.revision != session.get('revision', 0)):
+        raise HTTPException(409, 'Question changed. Refresh the session.')
+    if previous:
+        if now < previous['until']:
+            raise HTTPException(409, 'Grading in progress. Refresh the session.')
+        if session['deadline'] and (req.answer, req.confidence) != (previous['answer'], previous['confidence']):
+            raise HTTPException(409, 'Only the saved submission can be retried.')
+    elif session['deadline'] and now >= session['deadline']:
+        raise HTTPException(409, 'Session has finished. Open the results.')
+    q = session['questions'][index]
     if not req.answer.strip():
         raise HTTPException(422, 'Enter an answer before submitting.')
-    if req.index != index or req.revision != session.get('revision', 0):
-        raise HTTPException(409, 'Question already submitted; refresh the session.')
-    q = session['questions'][index]
-    submitted_at = time.time()
-    if session['deadline'] and submitted_at >= session['deadline']:
-        raise HTTPException(409, 'Session has finished. Open the results.')
-    require_model(session['model'])
-    profile = PromptProfile.model_validate(session.get('profile', {}))
     if q['type'] == 'mcq' and req.answer.strip().upper() not in q['options']:
         raise HTTPException(422, 'Select one of the available choices.')
     if q['type'] == 'true_false' and req.answer.strip().lower() not in ('true', 'false'):
         raise HTTPException(422, 'Select True or False.')
+    return dict(token=uuid.uuid4().hex, until=now + GRADE_LEASE_SECONDS,
+                submitted=previous['submitted'] if previous else now,
+                answer=req.answer, confidence=req.confidence)
+
+
+@router.post('/sessions/{session_id}/answers')
+def answer(session_id: str, req: Answer):
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        claim = session['grading'] = _claim(session, req)
+        save(db, session)
+
+    # The learner pays only for the winning, durably committed grade.
+    meter = current_meter()
+    if meter:
+        meter.billable = False
+    try:
+        _grade(session, req, claim['submitted'])
+    except Exception:
+        with connect() as db:
+            current = db.get(session_id, req.learner, for_update=True)
+            if current and current.get('grading') == claim:
+                if current['deadline']:
+                    current['grading']['until'] = 0
+                else:
+                    current.pop('grading')
+                save(db, current)
+        raise
+
+    with connect() as db:
+        latest = load(db, session_id, req.learner, for_update=True)
+        if (latest.get('grading') != claim or latest.get('finished')
+                or len(latest['answers']) != req.index or latest.get('revision', 0) != req.revision):
+            raise HTTPException(409, 'Grading attempt superseded. Refresh this session.')
+        session.pop('grading')
+        session['last_answer'] = time.time()
+        if session['deadline']:
+            session['deadline'] += max(0, session['last_answer'] - claim['submitted'])
+        save(db, session)
+    if meter:
+        meter.billable = True
+    return public(session)
+
+
+def _grade(session: dict, req: Answer, submitted_at: float):
+    index = req.index
+    q = session['questions'][index]
+    require_model(session['model'])
+    profile = PromptProfile.model_validate(session.get('profile', {}))
     result = validate_answer(q['question'], q['answer'], req.answer, q['type'], session['model'],
                              profile=profile, evidence_context=session.get('context', ''),
                              require_rubric=session['mode'] in ('exam', 'interview'))
@@ -354,7 +433,7 @@ def answer(session_id: str, req: Answer):
         if q.get('explanation') and not result['feedback'].startswith('Could not grade answer:'):
             result['feedback'] += ' ' + q['explanation']
     if result['feedback'].startswith('Could not grade answer:'):
-        raise HTTPException(502, 'Grading failed; your answer has not been recorded. Retry.')
+        raise HTTPException(502, 'Grading unavailable. No score recorded. Retry your answer.')
     result['score'] = max(0, min(100, int(result['score'])))
     result['hint'] = result.get('hint') or f"Compare your reasoning with: {q['explanation'] or q['answer']}"
     session['answers'].append(dict(question=q['question'], topic=q['topic'],
@@ -404,16 +483,6 @@ def answer(session_id: str, req: Answer):
             raise
         except Exception:
             session['notice'] = 'No valid follow-up was available. Your answer was graded and the original set was kept.'
-    session['last_answer'] = time.time()
-    if session['deadline']:
-        session['deadline'] += max(0, session['last_answer'] - submitted_at)
-    with connect() as db:
-        latest = load(db, session_id, req.learner, for_update=True)
-        if (len(latest['answers']) != index or latest.get('finished')
-                or latest.get('revision', 0) != req.revision):
-            raise HTTPException(409, 'Answer already recorded; refresh this session.')
-        save(db, session)
-    return public(session)
 
 
 class SessionOwner(BaseModel):
@@ -430,7 +499,7 @@ def defer_question(session_id: str, req: Finish):
     with connect() as db:
         session = load(db, session_id, req.learner, for_update=True)
         index = len(session['answers'])
-        if (session['mode'] != 'exam' or public(session)['done'] or req.index != index
+        if (session.get('grading') or session['mode'] != 'exam' or public(session)['done'] or req.index != index
                 or req.revision != session.get('revision', 0) or index + 1 >= len(session['questions'])):
             raise HTTPException(409, 'Cannot skip this question. Refresh the exam.')
         session['questions'].append(session['questions'].pop(index))
@@ -443,6 +512,8 @@ def defer_question(session_id: str, req: Finish):
 def finish_exam(session_id: str, req: Finish):
     with connect() as db:
         session = load(db, session_id, req.learner, for_update=True)
+        if session.get('grading'):
+            raise HTTPException(409, 'Resolve the submitted answer before finishing.')
         if session['mode'] != 'exam':
             raise HTTPException(409, 'Only an exam can be submitted early.')
         if not public(session)['done']:
@@ -457,7 +528,7 @@ def finish_exam(session_id: str, req: Finish):
 def correction_cards(session_id: str, req: SessionOwner):
     from app.flashcards import create_deck
     with connect() as db:
-        session = load(db, session_id, req.learner)
+        session = load(db, session_id, req.learner, for_update=True)
     if not public(session)['done']:
         raise HTTPException(409, 'Finish practice before creating cards.')
     cards = []
