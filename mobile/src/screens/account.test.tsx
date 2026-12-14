@@ -54,7 +54,7 @@ test('an unconfirmed store payment refreshes history and prevents a second payme
   await render(<Account />);
   await fireEvent.press(await screen.findByRole('button', { name: '5,000 credits for KES 650.00' }));
   expect(await screen.findByText(/Store purchase received/)).toBeTruthy();
-  expect(buy).toHaveBeenCalledWith('credits_5000', expect.any(Function));
+  expect(buy).toHaveBeenCalledWith('credits_5000', 'u-abc', expect.any(Function));
   expect(postJson).toHaveBeenCalledWith('/api/billing/store-receipt', { transaction_id: 'txn1' });
   await waitFor(() => expect(api.mock.calls.filter(c => c[0] === '/api/billing/balance').length).toBeGreaterThan(1));
   await fireEvent.press(screen.getByRole('button', { name: '5,000 credits for KES 650.00' }));

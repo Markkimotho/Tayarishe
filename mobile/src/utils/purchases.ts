@@ -11,22 +11,44 @@ let configuredFor: string | null = null;
 
 export function purchasesAvailable(): boolean { return !!apiKey(); }
 
-export async function startPurchases(accountId: string): Promise<boolean> {
-  const key = apiKey();
-  if (!key) return false;
-  if (configuredFor === null) Purchases.configure({ apiKey: key, appUserID: accountId });
-  else if (configuredFor !== accountId) await Purchases.logIn(accountId);
-  configuredFor = accountId;
-  return true;
+let configured = false;
+let queue = Promise.resolve();
+let revision = 0;
+
+// Account changes must never overtake a native store transaction.
+function inOrder<T>(fn: () => Promise<T>): Promise<T> {
+  const pending = queue.then(fn);
+  queue = pending.then(() => undefined, () => undefined);
+  return pending;
 }
 
-export async function endPurchases(): Promise<void> {
-  if (configuredFor === null) return;
-  try { await Purchases.logOut(); } catch { /* already anonymous */ }
-  configuredFor = null;
+export function startPurchases(accountId: string): Promise<boolean> {
+  const epoch = ++revision;
+  return inOrder(async () => {
+    const key = apiKey();
+    if (!key || epoch !== revision) return false;
+    if (!configured) {
+      Purchases.configure({ apiKey: key, appUserID: accountId });
+      configured = true;
+    } else if (configuredFor !== accountId) {
+      configuredFor = null;
+      await Purchases.logIn(accountId);
+    }
+    configuredFor = accountId;
+    return epoch === revision;
+  });
 }
 
-export function resetPurchasesForTests() { configuredFor = null; }
+export function endPurchases(): Promise<void> {
+  revision++;
+  return inOrder(async () => {
+    if (!configured) return;
+    configuredFor = null;
+    try { await Purchases.logOut(); } catch { /* next account must log in explicitly */ }
+  });
+}
+
+export function resetPurchasesForTests() { configuredFor = null; configured = false; revision = 0; }
 
 export async function storePrices(productIds: string[]): Promise<Record<string, string>> {
   if (!configuredFor || productIds.length === 0) return {};
@@ -36,10 +58,21 @@ export async function storePrices(productIds: string[]): Promise<Record<string, 
 
 // Save the pending state before opening the store so termination cannot
 // turn an ambiguous charge into an invitation to buy again.
-export async function buy(productId: string, beforeCharge?: () => Promise<void>): Promise<{ transactionId: string } | 'cancelled'> {
+export function buy(productId: string, accountId: string, beforeCharge?: () => Promise<void>): Promise<{ transactionId: string } | 'cancelled'> {
+  const epoch = revision;
+  return inOrder(() => purchase(productId, accountId, epoch, beforeCharge));
+}
+
+async function purchase(productId: string, accountId: string, epoch: number, beforeCharge?: () => Promise<void>): Promise<{ transactionId: string } | 'cancelled'> {
+  const verifyAccount = () => {
+    if (!accountId || accountId !== configuredFor || revision !== epoch) throw new Error('Store account changed. Reopen your account before purchasing.');
+  };
+  verifyAccount();
   const [product] = await Purchases.getProducts([productId], PRODUCT_CATEGORY.NON_SUBSCRIPTION);
   if (!product) throw new Error('This credit pack is not available in your store yet.');
+  verifyAccount();
   await beforeCharge?.();
+  if (revision !== epoch) return 'cancelled';
   try {
     const result = await Purchases.purchaseStoreProduct(product);
     if (!result.transaction?.transactionIdentifier) throw new Error('Missing receipt');

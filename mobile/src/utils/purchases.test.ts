@@ -27,13 +27,30 @@ test('local store prices are shown for the packs', async () => {
 });
 
 test('buying: purchased, cancelled, or a readable failure', async () => {
+  await startPurchases('u-alice');
   mockPurchases.getProducts.mockResolvedValue([{ identifier: 'credits_5000' }]);
   mockPurchases.purchaseStoreProduct.mockResolvedValueOnce({ transaction: { transactionIdentifier: 'store-123' } });
-  expect(await buy('credits_5000')).toEqual({ transactionId: 'store-123' });
+  expect(await buy('credits_5000', 'u-alice')).toEqual({ transactionId: 'store-123' });
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: true });
-  expect(await buy('credits_5000')).toBe('cancelled');
+  expect(await buy('credits_5000', 'u-alice')).toBe('cancelled');
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: false, code: '2' });
-  await expect(buy('credits_5000')).rejects.toThrow('Payment status is uncertain');
+  await expect(buy('credits_5000', 'u-alice')).rejects.toThrow('Payment status is uncertain');
   mockPurchases.getProducts.mockResolvedValue([]);
-  await expect(buy('credits_missing')).rejects.toThrow('not available in your store');
+  await expect(buy('credits_missing', 'u-alice')).rejects.toThrow('not available in your store');
+});
+
+test('a late logout cannot overwrite the next customer or redirect a purchase', async () => {
+  await startPurchases('alice');
+  await Promise.all([endPurchases(), startPurchases('bob')]);
+  expect(mockPurchases.configure).toHaveBeenCalledTimes(1);
+  expect(mockPurchases.logIn).toHaveBeenCalledWith('bob');
+  await expect(buy('credits_5000', 'alice')).rejects.toThrow('Store account changed');
+  expect(mockPurchases.purchaseStoreProduct).not.toHaveBeenCalled();
+});
+
+test('signing out while preparing a receipt cancels before charging', async () => {
+  await startPurchases('alice');
+  mockPurchases.getProducts.mockResolvedValue([{ identifier: 'credits_5000' }]);
+  expect(await buy('credits_5000', 'alice', async () => { void endPurchases(); })).toBe('cancelled');
+  expect(mockPurchases.purchaseStoreProduct).not.toHaveBeenCalled();
 });

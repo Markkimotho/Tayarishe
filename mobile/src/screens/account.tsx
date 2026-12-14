@@ -109,7 +109,7 @@ export function Account() {
     charging.current = true;
     setError(''); setNotice(''); setBuying(pack.id);
     try {
-      const outcome = await buy(pack.product_id!, async () => {
+      const outcome = await buy(pack.product_id!, receiptKey.slice('tayarishe.receipt.'.length), async () => {
         await SecureStore.setItemAsync(receiptKey, 'unknown');
         setPending(true);
       });
