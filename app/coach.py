@@ -169,7 +169,7 @@ def save(db, session: dict):
 def summary(session: dict) -> dict:
     topics = {}
     for i, question in enumerate(session['questions']):
-        entry = topics.setdefault(question['topic'], {'attempts': 0, 'unanswered': 0,
+        entry = topics.setdefault(question.get('topic', session['topic']), {'attempts': 0, 'unanswered': 0,
                                   'score': 0, 'missed': [], 'overconfident': 0})
         if i >= len(session['answers']):
             entry['unanswered'] += 1
@@ -222,19 +222,22 @@ def public(session: dict) -> dict:
 
 def weak_topics(db, learner: str, topic: str = "") -> list[str]:
     totals = {}
-    for session in sorted(db.all_for(learner), key=lambda s: s['started'], reverse=True):
+    # Both stores return recently updated sessions first, including older
+    # records without a timestamp or a topic on each generated question.
+    for session in db.recent(learner, 100):
         if session['mode'] == 'exam' and not public(session)['done']:
             continue
         if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
             continue
-        for i in reversed(range(len(session['questions']))):
-            scores = totals.setdefault(session['questions'][i]['topic'], [])
-            if len(scores) >= 5:
-                continue
-            if i < len(session['answers']):
-                scores.append(session['answers'][i]['result']['score'])
-            elif session['mode'] == 'exam':
-                scores.append(0)
+        if session['mode'] == 'exam':
+            for question in session['questions'][len(session['answers']):]:
+                scores = totals.setdefault(question.get('topic', session['topic']), [])
+                if len(scores) < 5:
+                    scores.append(0)
+        for answer in reversed(session['answers']):
+            scores = totals.setdefault(answer['topic'], [])
+            if len(scores) < 5:
+                scores.append(answer['result']['score'])
     return sorted((t for t, scores in totals.items() if scores and sum(scores) / len(scores) < 70),
                   key=lambda t: sum(totals[t]) / len(totals[t]))[:5]
 

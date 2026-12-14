@@ -22,10 +22,10 @@ def status(workspace: str, advance: Stage | None = None) -> Stage:
     if db.enabled():
         with db.transaction() as conn:
             if advance:
-                conn.execute('INSERT INTO app.account_closures AS c (account_key, stage) VALUES (%s, %s) '
-                             'ON CONFLICT (account_key) DO UPDATE SET stage=greatest(c.stage, excluded.stage)',
+                conn.execute('INSERT INTO app.account_closures AS c (workspace, stage) VALUES (%s, %s) '
+                             'ON CONFLICT (workspace) DO UPDATE SET stage=greatest(c.stage, excluded.stage)',
                              (key, int(advance)))
-            row = conn.execute('SELECT stage FROM app.account_closures WHERE account_key=%s', (key,)).fetchone()
+            row = conn.execute('SELECT stage FROM app.account_closures WHERE workspace=%s', (key,)).fetchone()
             return Stage(row['stage']) if row else Stage.ACTIVE
     path = Path(get_base_settings().usage_db).with_name('closures.sqlite3')
     if not advance and not path.exists():

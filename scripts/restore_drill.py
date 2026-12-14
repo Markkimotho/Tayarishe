@@ -39,7 +39,7 @@ CHECKS = {
     'app': [
         ("SELECT workspace,body->>'display_name' FROM app.learner_profiles ORDER BY workspace", [('one','A'),('two',None)]),
         ("SELECT workspace,id FROM app.flashcard_decks", [('one','deck')]),
-        ("SELECT account_key,stage FROM app.account_closures", [('synthetic-closed',4)]),
+        ("SELECT workspace,stage FROM app.account_closures", [('synthetic-closed',4)]),
         ("SELECT workspace,id,state FROM app.ingestion_jobs", [('one','job','pending')]),
         ("SELECT workspace,content FROM app.chunks ORDER BY embedding <=> array_fill(1::real,ARRAY[1024])::vector LIMIT 1",
          [('one','C++')]),

@@ -26,7 +26,7 @@ def delete_account():
     """Close billing, remove every stored study item, then remove the sign-in. Safe to repeat.
 
     Order matters: billing is closed first so nothing new can be charged while data is removed
-    (if billing is down nothing is touched and the learner retries); the sign-in goes last so a
+    (if billing is down the pending marker blocks further use until a retry); the sign-in goes last so a
     failure there leaves a clean, empty account that can simply retry.
     """
     settings = get_base_settings()
