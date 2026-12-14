@@ -16,6 +16,16 @@ interface Stored { scope?: string; accessToken: string; refreshToken?: string; e
 const KEY = 'tayarishe.tokens';
 let active: Promise<string | null> | null = null;
 let generation = 0;
+export const sessionVersion = () => generation;
+
+// Serialize keychain mutations. A logout must finish deleting the old credential
+// before a new login can write, even if refresh is still returning.
+let writes = Promise.resolve();
+function serialize<T>(work: () => Promise<T>): Promise<T> {
+  const pending = writes.then(work);
+  writes = pending.then(() => undefined, () => undefined);
+  return pending;
+}
 function invalidate() {
   generation++;
   active = null;
@@ -53,20 +63,24 @@ export const redirectUri = () => AuthSession.makeRedirectUri({ scheme: APP_SCHEM
 
 /** Opens the sign-in page. Resolves true when signed in, false if the learner cancelled. */
 export async function signIn(): Promise<boolean> {
+  const epoch = generation;
   const { config: c, discovery: d } = await setup();
+  if (epoch !== generation) return false;
   const request = new AuthSession.AuthRequest({
     clientId: c.client_id, redirectUri: redirectUri(), usePKCE: true, prompt: AuthSession.Prompt.Consent,
     scopes: ['openid', 'offline_access', 'profile', 'email', 'roles'], extraParams: { resource: c.resource },
   });
   const result = await request.promptAsync(d);
-  if (result.type !== 'success') return false;
+  if (epoch !== generation || result.type !== 'success') return false;
   const tokens = await AuthSession.exchangeCodeAsync({
     clientId: c.client_id, code: result.params.code, redirectUri: redirectUri(),
     extraParams: { code_verifier: request.codeVerifier ?? '', resource: c.resource },
   }, d);
+  if (epoch !== generation) return false;
   invalidate();
-  await save(tokens);
-  return true;
+  const login = generation;
+  await serialize(() => save(tokens));
+  return login === generation;
 }
 
 /** A valid access token, refreshed if needed, or null when the learner must sign in again. */
@@ -79,35 +93,38 @@ export function accessToken(): Promise<string | null> {
 }
 
 async function readToken(epoch: number): Promise<string | null> {
+  await writes;
   const stored = await load();
   if (!stored || epoch !== generation) return null;
   if (!stored.scope) {
     stored.scope = randomUUID();
-    await SecureStore.setItemAsync(KEY, JSON.stringify(stored));
+    await serialize(() => SecureStore.setItemAsync(KEY, JSON.stringify(stored)));
     if (epoch !== generation) return null;
   }
   setScope(stored.scope);
   if (stored.expiresAt - EARLY > Date.now()) return stored.accessToken;
-  if (!stored.refreshToken) { await SecureStore.deleteItemAsync(KEY); return null; }
+  if (!stored.refreshToken) { await serialize(() => SecureStore.deleteItemAsync(KEY)); return null; }
   try {
     const { config: c, discovery: d } = await setup();
     const fresh = await AuthSession.refreshAsync({ clientId: c.client_id, refreshToken: stored.refreshToken, extraParams: { resource: c.resource } }, d);
     if (epoch !== generation) return null;
-    await save(fresh, stored.refreshToken, stored.scope);
-    return fresh.accessToken;
+    await serialize(() => save(fresh, stored.refreshToken, stored.scope));
+    return epoch === generation ? fresh.accessToken : null;
   } catch (error) {
     if (epoch !== generation) return null;
     if ((error as { code?: string }).code !== 'invalid_grant' && (error as Error).message !== 'invalid_grant') throw error;
-    invalidate();
-    await SecureStore.deleteItemAsync(KEY);
+    await serialize(() => SecureStore.deleteItemAsync(KEY));
     return null;
   }
 }
 
 export async function signOut(): Promise<void> {
   invalidate();
-  const stored = await load();
-  await SecureStore.deleteItemAsync(KEY);
+  const stored = await serialize(async () => {
+    const previous = await load().catch(() => null);
+    await SecureStore.deleteItemAsync(KEY);
+    return previous;
+  });
   try {
     if (stored?.refreshToken) {
       const { config: c, discovery: d } = await setup();

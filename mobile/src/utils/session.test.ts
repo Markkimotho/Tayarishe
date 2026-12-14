@@ -86,3 +86,23 @@ test('requests share a rotating refresh token and recover after a transient outa
   expect(await Promise.all([session.accessToken(), session.accessToken()])).toEqual(['new', 'new']);
   expect(mockAuth.refreshAsync).toHaveBeenCalledTimes(2);
 });
+
+test('a cancelled browser exchange cannot restore a signed-out session', async () => {
+  mockAuth.promptAsync.mockResolvedValue({ type: 'success', params: { code: 'old' } });
+  mockAuth.exchangeCodeAsync.mockImplementationOnce(async () => {
+    await session.signOut();
+    return { accessToken: 'old' };
+  });
+  expect(await session.signIn()).toBe(false);
+  expect(await session.accessToken()).toBeNull();
+});
+
+test('refresh returning after logout cannot repopulate the keychain', async () => {
+  mockStore['tayarishe.tokens'] = JSON.stringify({ scope: 'old', accessToken: 'expired', refreshToken: 'rt', expiresAt: 1 });
+  mockAuth.refreshAsync.mockImplementationOnce(async () => {
+    await session.signOut();
+    return { accessToken: 'late' };
+  });
+  expect(await session.accessToken()).toBeNull();
+  expect(mockStore['tayarishe.tokens']).toBeUndefined();
+});

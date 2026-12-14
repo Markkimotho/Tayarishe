@@ -3,7 +3,7 @@ import { fetch as streamingFetch } from 'expo/fetch';
 
 import { API_URL } from '@/constants/config';
 import { scoped } from './scope';
-import { accessToken } from './session';
+import { accessToken, sessionVersion } from './session';
 import { createSseParser } from './sse';
 
 export class ApiError extends Error {
@@ -21,30 +21,33 @@ function creditsMessage(body: { detail?: string; balance_credits?: number; requi
   return parts.join(' ');
 }
 
-async function authorised(): Promise<string> {
+async function authorised() {
+  const version = sessionVersion();
   const token = await accessToken();
+  if (version !== sessionVersion()) throw new ApiError('Sign-in changed.', 401);
   if (!token) { signedOutListener?.(); throw new ApiError('Sign in to continue.', 401); }
-  return token;
+  return { token, scope: scoped('') };
 }
 
-async function failure(response: { status: number; statusText?: string; json: () => Promise<unknown> }): Promise<ApiError> {
+async function failure(response: { status: number; statusText?: string; json: () => Promise<unknown> }, scope: string): Promise<ApiError> {
   let body: Record<string, unknown> = {};
   try { body = (await response.json()) as Record<string, unknown>; } catch { /* not JSON */ }
+  if (scope !== scoped('')) return new ApiError('Sign-in changed.', 401);
   if (response.status === 401) signedOutListener?.();
   const message = response.status === 402 ? creditsMessage(body) : String(body.detail ?? response.statusText ?? 'Request failed');
   return new ApiError(message, response.status);
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await authorised();
-  const scope = scoped('');
+  const { token, scope } = await authorised();
+  if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
   try {
     const response = await fetch(`${API_URL}${path}`, { ...init, signal: init.signal ?? controller.signal,
       headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } });
     if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
-    if (!response.ok) throw await failure(response);
+    if (!response.ok) throw await failure(response, scope);
     const result = response.status === 204 ? undefined : await response.json();
     if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
     return result as T;
@@ -63,14 +66,14 @@ export type StreamEvent = { type: 'token'; text: string } | { type: 'sources'; s
 
 /** POST and read a Server-Sent Events answer as it arrives. A dropped connection rejects after the partial answer. */
 export async function stream(path: string, body: unknown, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<void> {
-  const token = await authorised();
-  const scope = scoped('');
+  const { token, scope } = await authorised();
+  if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
   const response = await streamingFetch(`${API_URL}${path}`, {
     method: 'POST', signal, body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${token}` },
   });
   if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
-  if (!response.ok) throw await failure(response as unknown as Response);
+  if (!response.ok) throw await failure(response as unknown as Response, scope);
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let finished = false;
