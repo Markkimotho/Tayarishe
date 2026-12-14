@@ -20,7 +20,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       if (!r.ok) throw new Error('Could not check workspace access. Reload to retry.');
       const status: Status = await r.json();
       if (cancelled) return;
-      if (!status.enabled) return setState('open');
+      if (!status.enabled) { setAccessKey(''); return setState('open'); }
       if (status.mode !== 'oidc') return setState('locked');
       if (!status.web?.client_id) {
         setError('Sign-in is not set up yet. Ask the administrator to finish the sign-in configuration.');
@@ -28,7 +28,6 @@ export function AccessGate({ children }: { children: ReactNode }) {
       }
       configureSession(status.web);
       setUnauthorizedHandler(() => {
-        setTokenProvider(null);
         setNotice('Your session ended. Sign in again to continue.');
         setState('signin');
       });
@@ -50,7 +49,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         setState('signin');
       }
     })().catch(() => { if (!cancelled) setState('unavailable'); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; setUnauthorizedHandler(null); setTokenProvider(null); };
   }, [attempt]);
 
   if (state === 'unavailable') return <main className="access-page"><section className="access-card">

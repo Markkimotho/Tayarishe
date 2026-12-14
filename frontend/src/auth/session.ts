@@ -3,6 +3,7 @@
  * The app asks for an access token for our API resource only; the server verifies it.
  */
 import LogtoClient from '@logto/browser';
+import { endSession } from '../api/access';
 
 export interface WebAuthConfig { endpoint: string; client_id: string; resource: string }
 
@@ -30,6 +31,7 @@ export const session = {
     try { return await required().getAccessToken(resource); } catch { return null; }
   },
   signOut: async () => {
+    endSession();
     try {
       for (const key of Object.keys(sessionStorage)) {
         if (key.startsWith('coach-draft:')) sessionStorage.removeItem(key);
