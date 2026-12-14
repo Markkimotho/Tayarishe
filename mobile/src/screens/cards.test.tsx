@@ -46,10 +46,10 @@ test('studying a deck: flip, answer with Got it and Still learning, see the tall
   await fireEvent.press(screen.getByRole('button', { name: 'Show answer' }));
   expect(screen.getByText('Mitochondria')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
-  expect(screen.getByText('Plant energy?')).toBeTruthy();
+  expect(await screen.findByText('Plant energy?')).toBeTruthy();
   expect(screen.getByText('2 / 2')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Still learning' }));
-  expect(screen.getByText('You know 1 of 2')).toBeTruthy();
+  expect(await screen.findByText('You know 1 of 2')).toBeTruthy();
   expect(screen.getByLabelText('1 still learning')).toBeTruthy();
   expect(screen.getByLabelText('1 got it')).toBeTruthy();
   expect(JSON.parse((await AsyncStorage.getItem('cache:mastery:d1'))!)).toEqual(['c1']);
@@ -80,4 +80,16 @@ test('a newly generated deck is cached before the first open', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Make 10 cards' }));
   expect(await screen.findByText('Biology')).toBeTruthy();
   expect(JSON.parse((await AsyncStorage.getItem('cache:deck:d1'))!)).toEqual(deck);
+});
+
+test('rapid conflicting taps commit only one card and the next card is face up', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce(deck);
+  await render(<GestureHandlerRootView><DeckStudy id="d1" /></GestureHandlerRootView>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Show answer' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Still learning' }));
+  expect(await screen.findByText('2 / 2')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Show answer' })).toBeTruthy();
+  expect(screen.queryByText('Photosynthesis')).toBeNull();
+  expect(JSON.parse((await AsyncStorage.getItem('cache:mastery:d1'))!)).toEqual(['c1']);
 });
