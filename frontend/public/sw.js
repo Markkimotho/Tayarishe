@@ -1,8 +1,8 @@
 /* Tayarishe service worker: makes the app installable and opens offline to the cached shell.
  * It never stores learner data: API calls, sign-in and payments always use the network. */
 importScripts('/sw-strategy.js');
-var SHELL = 'prep-shell-v2';
-var RUNTIME = 'prep-runtime-v2';
+var SHELL = 'prep-shell-v3';
+var RUNTIME = 'prep-runtime-v3';
 var PRECACHE = ['/', '/prepare', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', function (event) {
@@ -26,11 +26,20 @@ self.addEventListener('fetch', function (event) {
   var how = self.swStrategy(request.url, request.method, request.mode, self.location.origin);
   if (how === 'network') return;                                            // let the browser handle it untouched
   if (how === 'cache-first') {
-    event.respondWith(caches.match(request).then(function (hit) {
-      return hit || fetch(request).then(function (response) {
-        if (response.ok) { var copy = response.clone(); caches.open(RUNTIME).then(function (c) { c.put(request, copy); }); }
-        return response;
-      });
+    // Installation uses URL keys. Module requests can carry an Origin header
+    // that misses those entries under Vary: Origin. Only public, hashed,
+    // same-origin assets are eligible for this strategy.
+    var asset = request.url;
+    event.respondWith(caches.match(asset).then(async function (hit) {
+      if (hit) return hit;
+      var response = await fetch(request);
+      if (response.ok) {
+        try {
+          var cache = await caches.open(RUNTIME);
+          await cache.put(asset, response.clone());
+        } catch { /* A full device must still get the network response. */ }
+      }
+      return response;
     }));
   } else if (how === 'page') {
     event.respondWith(fetch(request).catch(function () {
