@@ -602,3 +602,42 @@ def test_review_with_selected_notes_only_counts_cited_misses_from_that_source():
                             dict(topic='Views', result=dict(score=0))])
     assert set(_weak_topics([session], 1, 'Structured Query Language', source='a.pdf')) == {'Indexes', 'Joins'}
     assert _weak_topics([session], 1, 'SQL', source='A.pdf') == []
+
+
+@pytest.mark.parametrize('minutes', [5, 10, 20])
+def test_revision_budget_survives_slow_generation_resume_and_grading_without_leaking_marks(local_runtime, minutes):
+    llm, _ = local_runtime
+    clock = [1000.]
+    def generate(*args, **kwargs):
+        clock[0] += 90
+        return SimpleNamespace(content=json.dumps(QUESTIONS))
+
+    llm.return_value.invoke.side_effect = generate
+    with patch('app.coach.time.time', side_effect=lambda: clock[0]):
+        initial = start(mode='exam', minutes=minutes * 4 // 5, revision_minutes=minutes)
+        assert initial['deadline'] == 1090 + minutes * 48
+        assert initial['revision_plan'] == dict(review_seconds=minutes * 12, average_seconds=None)
+        clock[0] += 140
+        def grade(*args, **kwargs):
+            clock[0] += 12
+            return dict(score=0, feedback='Incorrect')
+        with patch('app.coach.validate_answer', side_effect=grade):
+            assert submit(initial, 'B').status_code == 200
+        path = f"/api/coach/sessions/{initial['id']}?learner=alice"
+        resumed = client.get(path).json()
+        assert resumed['deadline'] == initial['deadline'] + 12
+        assert resumed['revision_plan'] == dict(review_seconds=minutes * 12, average_seconds=140)
+        assert not resumed['answers'] and not resumed['summary']
+        clock[0] = resumed['deadline'] + 1
+        final = client.get(path).json()
+        assert final['summary']['missed'] == 1 and final['summary']['unanswered'] == 1
+        assert final['revision_plan']['review_seconds'] == minutes * 12
+
+
+def test_inconsistent_revision_budget_fails_before_generation(local_runtime):
+    llm, _ = local_runtime
+    for mode in ('exam', 'recap'):
+        result = client.post('/api/coach/sessions', json=dict(topic='Physics', learner='alice',
+                             mode=mode, minutes=5, revision_minutes=5))
+        assert result.status_code == 422
+    llm.assert_not_called()

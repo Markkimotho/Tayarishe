@@ -41,8 +41,15 @@ class Start(BaseModel):
     difficulty: Literal['easy', 'medium', 'hard', 'mixed'] = 'medium'
     n: int = Field(default=5, ge=2, le=20)
     minutes: int = Field(default=0, ge=0, le=180)
+    revision_minutes: Literal[5, 10, 20] | None = None
     model: str | None = None
     question_type: Literal['mixed', 'mcq', 'true_false', 'short_answer', 'free_response'] = 'mixed'
+
+    @model_validator(mode='after')
+    def validate_revision(self):
+        if self.revision_minutes and (self.mode != 'exam' or self.minutes != self.revision_minutes * 4 // 5):
+            raise ValueError('A revision exam reserves one fifth of the time for corrections.')
+        return self
 
 
 class Question(BaseModel):
@@ -237,7 +244,13 @@ def public(session: dict) -> dict:
     if not done:
         question = {k: v for k, v in session['questions'][index].items()
                     if k not in ('answer', 'explanation', 'quote', 'citation')}
-    return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
+    plan = None
+    if session.get('revision_minutes'):
+        # Timing is safe to share during an exam. Never include prior outcomes here.
+        durations = [max(0, a['seconds']) for a in session['answers']]
+        plan = dict(review_seconds=session['revision_minutes'] * 12,
+                    average_seconds=round(sum(durations) / len(durations)) if durations else None)
+    return dict(id=session['id'], revision_plan=plan, topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
                 model=session['model'], index=index, revision=session.get('revision', 0), server_time=now,
                 pending=bool(claim and not retry), retry_grade=retry,
                 base_answered=sum(not q.get('probe') for q in session['questions'][:index]),
@@ -325,7 +338,10 @@ def start(req: Start):
 
     # One durable identity per learner and request. No lock is held during inference.
     key = hashlib.sha256(json.dumps([req.learner, req.start_key]).encode()).hexdigest()
-    fingerprint = hashlib.sha256(json.dumps(req.model_dump(mode='json'), sort_keys=True).encode()).hexdigest()
+    settings = req.model_dump(mode='json')
+    if req.revision_minutes is None:
+        settings.pop('revision_minutes')  # Match replay keys created before revision plans.
+    fingerprint = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
     token = uuid.uuid4().hex
     meter = current_meter()
     if meter:
@@ -408,7 +424,7 @@ def _generate(req: Start):
         for item in questions:
             item['key'] = uuid.uuid4().hex
     now = time.time()
-    session = dict(planned=req.n, id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
+    session = dict(planned=req.n, revision_minutes=req.revision_minutes, id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
                    supports_drawing=req.supports_drawing,
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
