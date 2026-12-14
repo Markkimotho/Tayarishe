@@ -11,7 +11,7 @@ import { apiFetch } from '../api/access';
 interface Result { score: number; feedback: string; key_missed: string[]; hint: string; rubric?: { reasoning: number; accuracy: number; clarity: number } | null }
 interface Session {
   id: string; topic: string; mode: string; model: string; index: number; total: number;
-  deadline: number; done: boolean; grounding: string;
+  revision?: number; notice?: string; deadline: number; done: boolean; grounding: string;
   sources: { source: string; page: string | number }[];
   question: { type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
   answers: { citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
@@ -142,11 +142,12 @@ export function Coach() {
         <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
       </> : session.question && <form onSubmit={e => { e.preventDefault(); run(async () => {
-        setSession(await request<Session>(`/sessions/${session.id}/answers`, { learner, index: session.index, answer, confidence }));
+        setSession(await request<Session>(`/sessions/${session.id}/answers`, { learner, index: session.index, answer, confidence, ...(session.revision ? { revision: session.revision } : {}) }));
         setFeedback(true);
         setAnswer('');
         setConfidence(3);
       }); }}>
+        {session.notice && <p role="status">{session.notice}</p>}
         <p>Question {session.index + 1} / {session.total} · {session.question.topic}</p>
         {session.question.adaptive && <p>A targeted question to reinforce the concept you just missed.</p>}
         <Markdown>{session.question.question}</Markdown>

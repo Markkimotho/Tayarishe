@@ -289,3 +289,54 @@ def test_correct_answers_are_never_turned_into_corrections():
     with patch('app.coach.validate_answer', return_value=dict(score=100, feedback='Great.')):
         assert submit(s, 'PV=nRT', 1).json()['done']
     assert client.post(f"/api/coach/sessions/{s['id']}/corrections", json={'learner':'alice'}).status_code == 422
+
+
+def test_skip_revisit_and_reject_delayed_answers_without_exposing_the_key():
+    state = start(mode='exam', minutes=2)
+    path = f"/api/coach/sessions/{state['id']}"
+    req = dict(learner='alice', index=0)
+    after = client.post(path + '/defer', json=req).json()
+    assert after['revision'] == 1 and after['index'] == 0 and after['deadline'] == state['deadline']
+    assert after['question']['key'] != state['question']['key'] and not after['answers']
+    assert submit(state).status_code == 409
+    assert client.post(path + '/defer', json=req).status_code == 409
+    assert client.post(path + '/finish', json=req).status_code == 409
+    with patch('app.coach.validate_answer', return_value=dict(score=100, feedback='Correct')):
+        back = client.post(path + '/answers', json=dict(**req, revision=1, answer='PV=nRT')).json()
+    assert back['question'] == state['question'] and not back['answers']
+    assert client.post(path + '/defer', json=dict(learner='alice', index=1, revision=1)).status_code == 409
+    final = client.post(path + '/answers', json=dict(learner='alice', index=1, revision=1, answer='A')).json()
+    assert final['done'] and final['summary']['score'] == 100
+
+
+def test_interview_reserves_a_probe_for_late_misconceptions(local_runtime):
+    llm, _ = local_runtime
+    def question(text):
+        return dict(QUESTIONS[1], question=text, topic='Concurrency')
+    batch = [question('Contrast concurrency and parallelism.'), question('Explain backpressure.'),
+             question('What happens to RAM as workers increase?'), question('Diagnose a storage bottleneck.')]
+    llm.return_value.invoke.side_effect = [
+        SimpleNamespace(content=json.dumps(items)) for items in (
+            batch[:2], batch[2:], question('How many cores can one thread occupy?'),
+            question('Which memory allocations can workers share?'))]
+    state = client.post('/api/coach/sessions', json=dict(learner='alice', topic='Concurrency',
+        model='test:7b', n=4, mode='interview')).json()
+    with patch('app.coach.validate_answer') as grade:
+        for i, text in enumerate(['Tasks overlap.', 'One.', 'Bound the queue.', 'More workers always save RAM.']):
+            grade.return_value = dict(score=40 if i == 3 else 90, feedback='Check memory per worker.',
+                                     rubric=dict(reasoning=20, accuracy=10, clarity=10))
+            state = submit(state, text, index=i).json()
+    assert state['planned'] == 4 and state['probes'] == 2
+    assert 'memory allocations' in state['question']['question']
+    prompt = llm.return_value.invoke.call_args.args[0][0].content
+    assert 'More workers always save RAM.' in prompt and 'Bound the queue.' in prompt
+
+
+def test_final_rubric_reports_only_written_dimensions():
+    s = start()
+    submit(s)
+    with patch('app.coach.validate_answer', return_value=dict(score=75, feedback='Check units.',
+               rubric=dict(reasoning=30, accuracy=30, clarity=15))):
+        result = submit(s, 'PV=nRT', index=1).json()['summary']
+    assert result['dimensions'] == dict(reasoning=30, accuracy=30, clarity=15)
+    assert result['graded_written'] == 1

@@ -73,6 +73,7 @@ class Question(BaseModel):
 
 
 class Answer(BaseModel):
+    revision: int = Field(default=0, ge=0)
     learner: str = Field(min_length=1, max_length=100)
     answer: str = Field(max_length=20000)
     confidence: int = Field(default=3, ge=1, le=5)
@@ -197,7 +198,10 @@ def summary(session: dict) -> dict:
         actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
     elif not actions:
         actions.append('Revisit this topic at a higher difficulty.')
-    return dict(attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
+    rubrics = [a['result']['rubric'] for a in session['answers'] if a['result'].get('rubric')]
+    dimensions = {k: round(sum(r[k] for r in rubrics) / len(rubrics), 1)
+                  for k in ('reasoning', 'accuracy', 'clarity')} if rubrics else None
+    return dict(dimensions=dimensions, graded_written=len(rubrics), attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
                 skipped=[dict(question=q['question'], reference=q.get('options', {}).get(q['answer'], q['answer']),
                               explanation=q.get('explanation'), citation=q.get('citation'))
@@ -214,7 +218,9 @@ def public(session: dict) -> dict:
         question = {k: v for k, v in session['questions'][index].items()
                     if k not in ('answer', 'explanation', 'quote', 'citation')}
     return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
-                model=session['model'], index=index, total=len(session['questions']),
+                model=session['model'], index=index, revision=session.get('revision', 0), server_time=time.time(),
+                base_answered=sum(not q.get('probe') for q in session['questions'][:index]),
+                planned=session.get('planned', len(session['questions'])), probes=session.get('probes', 0), total=len(session['questions']),
                 deadline=session['deadline'], question=question, done=done, notice=session.get('notice'),
                 grounding=session['grounding'], sources=session['sources'],
                 answers=session['answers'] if done or session['mode'] != 'exam' else [], summary=summary(session) if done else None)
@@ -296,8 +302,11 @@ def start(req: Start):
         if isinstance(exc, SafetyError):
             raise
         raise HTTPException(502, 'The model could not finish a valid question set. Try fewer questions or choose another installed model. Your topic and settings have been kept.') from exc
+    if req.mode == 'exam':
+        for item in questions:
+            item['key'] = uuid.uuid4().hex
     now = time.time()
-    session = dict(id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
+    session = dict(planned=req.n, id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
                    supports_drawing=req.supports_drawing,
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
@@ -325,7 +334,7 @@ def answer(session_id: str, req: Answer):
     index = len(session['answers'])
     if not req.answer.strip():
         raise HTTPException(422, 'Enter an answer before submitting.')
-    if req.index != index:
+    if req.index != index or req.revision != session.get('revision', 0):
         raise HTTPException(409, 'Question already submitted; refresh the session.')
     q = session['questions'][index]
     submitted_at = time.time()
@@ -355,7 +364,11 @@ def answer(session_id: str, req: Answer):
         reference_text=q.get('options', {}).get(q['answer'], q['answer']), explanation=q['explanation']))
     session.pop('notice', None)
     probes = session.get('probes', int(session.get('followed_up', False)))
-    probe = session['mode'] == 'interview' and not q.get('probe') and probes < 2
+    # Preserve a second probe for later reasoning on longer interviews.
+    final_base = index == len(session['questions']) - 1
+    late_gap = result['score'] < 70 or bool(result.get('key_missed'))
+    probe = (session['mode'] == 'interview' and not q.get('probe') and probes < 2
+             and (probes == 0 or late_gap or final_base))
     adapt = session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions'])
     if probe or adapt:
         expected = 'free_response' if probe else session['questions'][index + 1]['type']
@@ -396,7 +409,8 @@ def answer(session_id: str, req: Answer):
         session['deadline'] += max(0, session['last_answer'] - submitted_at)
     with connect() as db:
         latest = load(db, session_id, req.learner, for_update=True)
-        if len(latest['answers']) != index or latest.get('finished'):
+        if (len(latest['answers']) != index or latest.get('finished')
+                or latest.get('revision', 0) != req.revision):
             raise HTTPException(409, 'Answer already recorded; refresh this session.')
         save(db, session)
     return public(session)
@@ -407,7 +421,22 @@ class SessionOwner(BaseModel):
 
 
 class Finish(SessionOwner):
+    revision: int = Field(default=0, ge=0)
     index: int = Field(ge=0)
+
+
+@router.post('/sessions/{session_id}/defer')
+def defer_question(session_id: str, req: Finish):
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        index = len(session['answers'])
+        if (session['mode'] != 'exam' or public(session)['done'] or req.index != index
+                or req.revision != session.get('revision', 0) or index + 1 >= len(session['questions'])):
+            raise HTTPException(409, 'Cannot skip this question. Refresh the exam.')
+        session['questions'].append(session['questions'].pop(index))
+        session['revision'] = req.revision + 1
+        save(db, session)
+        return public(session)
 
 
 @router.post('/sessions/{session_id}/finish')
@@ -417,7 +446,7 @@ def finish_exam(session_id: str, req: Finish):
         if session['mode'] != 'exam':
             raise HTTPException(409, 'Only an exam can be submitted early.')
         if not public(session)['done']:
-            if req.index != len(session['answers']):
+            if req.index != len(session['answers']) or req.revision != session.get('revision', 0):
                 raise HTTPException(409, 'This exam changed. Refresh before submitting.')
             session['finished'] = True
             save(db, session)
