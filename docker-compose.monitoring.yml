@@ -9,6 +9,10 @@
 # — Overview" dashboard and both datasources are provisioned automatically.
 
 services:
+  readiness-probe:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:latest
     container_name: tayarishe-prometheus

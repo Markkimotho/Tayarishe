@@ -1,13 +1,27 @@
 groups:
   - name: tayarishe
     rules:
+      - alert: WebScrapeUnavailable
+        expr: up{job="tayarishe-web"} == 0 or absent(up{job="tayarishe-web"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Web metrics are unavailable. Check service health and scrape authorization.
+      - alert: StudyReadinessFailed
+        expr: probe_success{job="study-readiness"} == 0 or absent(probe_success{job="study-readiness"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Study readiness is failing. Check the probe, model provider, storage and ingestion worker.
       - alert: ProviderUnavailable
         expr: tayarishe_ollama_up == 0
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: Ollama is unavailable; check readiness and installed models
+          summary: Inference provider unavailable. Inspect gateway or local model readiness.
       - alert: HighApiErrorRate
         expr: sum(rate(tayarishe_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(tayarishe_requests_total[5m])), 0.01) > 0.05
         for: 5m

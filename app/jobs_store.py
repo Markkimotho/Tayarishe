@@ -102,18 +102,24 @@ class SqliteStore:
 
     def complete(self, job_id, run_token, result: dict, now: float) -> None:
         with self.database() as conn:
-            conn.execute("UPDATE jobs SET state='completed', result=?, updated=?, lease=0 WHERE id=? AND run_token=?",
+            conn.execute("UPDATE jobs SET state='completed', result=?, updated=?, lease=0 WHERE state='running' AND id=? AND run_token=?",
                          (json.dumps(result), now, job_id, run_token))
 
     def fail(self, job_id, run_token, message: str, now: float) -> None:
         with self.database() as conn:
-            conn.execute("UPDATE jobs SET state='failed', error=?, updated=?, lease=0 WHERE id=? AND run_token=?", (message, now, job_id, run_token))
+            conn.execute("UPDATE jobs SET state='failed', error=?, updated=?, lease=0 WHERE state='running' AND id=? AND run_token=?", (message, now, job_id, run_token))
 
     def status(self) -> tuple[dict, float]:
         with self.database() as conn:
             counts = dict(conn.execute('SELECT state, count(*) FROM jobs GROUP BY state').fetchall())
             last = conn.execute('SELECT COALESCE(MAX(heartbeat),0) FROM workers').fetchone()[0]
         return counts, last
+
+    def retained_paths(self, before: float) -> set[str]:
+        with self.database() as conn:
+            conn.execute("DELETE FROM jobs WHERE state IN ('completed','failed') AND updated<?", (before,))
+            return {json.loads(row['payload']).get('path') for row in conn.execute(
+                "SELECT payload FROM jobs WHERE kind='file' AND state IN ('pending','running','failed')")}
 
     def purge(self, workspace: str) -> int:
         with self.database() as conn:
@@ -185,18 +191,24 @@ class PgStore:
 
     def complete(self, job_id, run_token, result: dict, now: float) -> None:
         with db.transaction() as conn:
-            conn.execute("UPDATE app.ingestion_jobs SET state='completed', result=%s::jsonb, updated=%s, lease=0 WHERE id=%s AND run_token=%s",
+            conn.execute("UPDATE app.ingestion_jobs SET state='completed', result=%s::jsonb, updated=%s, lease=0 WHERE state='running' AND id=%s AND run_token=%s",
                          (json.dumps(result), now, job_id, run_token))
 
     def fail(self, job_id, run_token, message: str, now: float) -> None:
         with db.transaction() as conn:
-            conn.execute("UPDATE app.ingestion_jobs SET state='failed', error=%s, updated=%s, lease=0 WHERE id=%s AND run_token=%s", (message, now, job_id, run_token))
+            conn.execute("UPDATE app.ingestion_jobs SET state='failed', error=%s, updated=%s, lease=0 WHERE state='running' AND id=%s AND run_token=%s", (message, now, job_id, run_token))
 
     def status(self) -> tuple[dict, float]:
         with db.transaction() as conn:
             counts = {r['state']: r['n'] for r in conn.execute('SELECT state, count(*) AS n FROM app.ingestion_jobs GROUP BY state')}
             last = conn.execute('SELECT COALESCE(MAX(heartbeat),0) AS h FROM app.workers').fetchone()['h']
         return counts, last
+
+    def retained_paths(self, before: float) -> set[str]:
+        with db.transaction() as conn:
+            conn.execute("DELETE FROM app.ingestion_jobs WHERE state IN ('completed','failed') AND updated<%s", (before,))
+            return {row['path'] for row in conn.execute(
+                "SELECT payload->>'path' AS path FROM app.ingestion_jobs WHERE kind='file' AND state IN ('pending','running','failed')")}
 
     def purge(self, workspace: str) -> int:
         with db.transaction() as conn:

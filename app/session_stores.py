@@ -25,17 +25,17 @@ class SqliteSessions:
     def get(self, session_id: str, learner: str, for_update: bool = False) -> dict | None:
         if for_update:
             self._lock()
-        row = self.conn.execute('SELECT body FROM sessions WHERE id=? AND learner=?', (session_id, learner)).fetchone()
+        row = self.conn.execute('SELECT body FROM sessions WHERE id=? AND (? OR learner=?)', (session_id, _personal_workspace(), learner)).fetchone()
         return json.loads(row[0]) if row else None
 
     def put(self, session: dict) -> None:
         self.conn.execute('INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)', (session['id'], session['learner'], json.dumps(session)))
 
     def recent(self, learner: str, limit: int = 30) -> list[dict]:
-        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE learner=? ORDER BY rowid DESC LIMIT ?', (learner, limit))]
+        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE (? OR learner=?) ORDER BY rowid DESC LIMIT ?', (_personal_workspace(), learner, limit))]
 
     def all_for(self, learner: str) -> list[dict]:
-        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE learner=?', (learner,))]
+        return [json.loads(r[0]) for r in self.conn.execute('SELECT body FROM sessions WHERE (? OR learner=?)', (_personal_workspace(), learner))]
 
 
 class SqliteDrawings:

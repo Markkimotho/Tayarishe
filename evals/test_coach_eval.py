@@ -11,7 +11,10 @@ from app.analysis import get_installed_models
 from app.quiz import validate_answer
 
 pytestmark = pytest.mark.eval
-MODELS = os.environ.get('COACH_EVAL_MODELS', 'glm4:9b,deepseek-r1:7b').split(',')
+RELEASE = os.environ.get('RELEASE_EVAL') == '1'
+MODELS = [v.strip() for v in os.environ.get('COACH_EVAL_MODELS', '' if RELEASE else 'glm4:9b,deepseek-r1:7b').split(',') if v.strip()]
+if RELEASE and not MODELS:
+    raise RuntimeError('Set COACH_EVAL_MODELS to the required aliases')
 CASES = [
     ('A 2 kg mass accelerates at 3 m/s². Find the net force.',
      'F = ma = 2 × 3 = 6 N.', 'The net force is 6 N by Newton’s second law.',
@@ -35,9 +38,12 @@ CASES = [
 @pytest.mark.parametrize('question,reference,correct,incorrect', CASES)
 def test_scientific_rubric_discriminates_answers(model, question, reference, correct, incorrect):
     if model not in get_installed_models():
+        if RELEASE:
+            pytest.fail(f'Missing required model {model}')
         pytest.skip(f'{model} is not installed')
     good = validate_answer(question, reference, correct, model=model)
     bad = validate_answer(question, reference, incorrect, model=model)
+    assert not any(item['feedback'].startswith('Could not grade answer:') for item in (good, bad))
     assert good['score'] >= 70, good
     assert bad['score'] < 70, bad
     assert good['feedback'] and bad['feedback']

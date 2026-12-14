@@ -36,7 +36,7 @@ def base_url() -> str:
 def landing():
     base = base_url()
     title = 'Tayarishe — Study deeply. Prepare confidently.'
-    description = 'Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards and a coach. Pay only for what you use; 500 free credits to start.'
+    description = 'Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards and a coach. Study at your own pace.'
     image = get_settings().social_image
     image = image if image.startswith('https://') else base + '/' + image.lstrip('/')
     canonical = f'<link rel="canonical" href="{html.escape(base)}/">' if base else '<meta name="robots" content="noindex, nofollow">'
@@ -60,15 +60,15 @@ def landing():
 <nav aria-label="Main">
   <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Tayarishe</a>
   <div class="links"><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="https://markkimotho.github.io/Tayarishe/">Guide</a>
-  <a class="ghost" href="/prepare">Sign in</a><a class="cta" href="/prepare">Start free</a></div>
+  <a class="ghost" href="/prepare">Sign in</a><a class="cta" href="/prepare">Get started</a></div>
 </nav>
 <main>
 <section class="hero">
   <div class="hero-copy">
-    <p class="pill"><span aria-hidden="true">✦</span> 500 free credits to start</p>
+    <p class="pill"><span aria-hidden="true">✦</span> Study at your own pace</p>
     <h1>Study deeply.<br><span class="grad">Prepare confidently.</span></h1>
     <p class="lead">Exam revision and interview practice built from your own notes: answers with sources, quizzes that explain, flashcards that stick, and a coach that scores you.</p>
-    <div class="actions"><a class="cta big" href="/prepare">Start free <span aria-hidden="true">→</span></a><a class="ghost big" href="#how">See how it works</a></div>
+    <div class="actions"><a class="cta big" href="/prepare">Get started <span aria-hidden="true">→</span></a><a class="ghost big" href="#how">See how it works</a></div>
     <p class="fine">Pay only for what you use. Open models first; Claude, GPT and Grok when you want them.</p>
   </div>
   <div class="scene" aria-hidden="true">
@@ -124,9 +124,9 @@ def landing():
   <h2 id="pricing-title">Pay for what you use. Nothing more.</h2>
   <p class="sub">No subscription. Credits cover the AI and hosting, with a small margin to keep the lights on.</p>
   <div class="plans">
-    <div class="plan"><span class="big-n">500</span><h3>free credits</h3><p>When you confirm your email. Enough for dozens of quizzes on open models.</p></div>
-    <div class="plan featured"><span class="big-n">$5</span><h3>and up</h3><p>Top up 5,000 credits or more, only when you need them. One credit is a tenth of a cent.</p><a class="cta" href="/prepare">Start free</a></div>
-    <div class="plan"><span class="big-n">≈14</span><h3>credits a quiz</h3><p>Open models (Qwen, GLM) cost the least; premium models are there when you want them.</p></div>
+    <div class="plan"><h3>Starter credits</h3><p>Check Account for your available balance and starter allowance.</p></div>
+    <div class="plan featured"><h3>Top up</h3><p>Review available packs and prices before you buy.</p><a class="cta" href="/prepare">View account</a></div>
+    <div class="plan"><h3>Study costs</h3><p>Usage varies by model, material and activity. See your charges in Account.</p></div>
   </div>
   <p class="devices">On the web today. iPhone and Android apps are coming soon, with the same account and balance.</p>
 </section>

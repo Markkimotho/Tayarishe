@@ -91,7 +91,7 @@ export function Account() {
           {balance.reserved_credits > 0 && `${number(balance.reserved_credits)} are held for a request in progress.`}
         </p>
       </> : <p role="status" className={styles.heroNote}>Loading balance…</p>}
-      <p className={styles.heroNote}>A typical quiz uses about 14 credits.</p>
+      <p className={styles.heroNote}>Cost varies by model and study activity.</p>
     </div>
 
     <section className={styles.block} aria-labelledby="buy-credits">
@@ -131,7 +131,9 @@ export function Account() {
       <h2>Delete account</h2>
       {!confirming ? <button type="button" className={styles.dangerButton} onClick={() => setConfirming(true)}>Delete my account</button> : <>
         <p>This permanently deletes your notes, documents, decks, practice sessions and drawings, and closes your sign-in.
-          {balance && balance.available_credits > 0 && <strong> Your {number(balance.available_credits)} remaining credits will be lost and cannot be refunded.</strong>}
+          {balance && balance.available_credits > 0
+            ? <strong> Your {number(balance.available_credits)} remaining credits will be lost and cannot be refunded.</strong>
+            : <strong> Any remaining credits will be lost. Check your balance and pending purchases first.</strong>}
         </p>
         <div className={styles.row}>
           <label htmlFor="confirm-delete">Type DELETE to confirm</label>

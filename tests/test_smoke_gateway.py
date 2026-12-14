@@ -11,14 +11,30 @@ RealClient = httpx.Client  # main() is patched to build clients through the mock
 def transport(health=True, models=None, quiz_status=200, stream_error=False):
     models = ['open-default'] if models is None else models
 
+    state = {}
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == '/api/health':
             return httpx.Response(200, json={'online': health, 'model_count': len(models)})
         if path == '/api/models':
             return httpx.Response(200, json={'supported': models, 'installed': models, 'catalogue': [{'id': m} for m in models]})
+        if path == '/api/coach/sessions':
+            state.clear()
+            state.update(mode=json.loads(request.content)['mode'], id='one', index=0,
+                         answers=[], summary=None, grounding='documents', sources=[{'source': 'test'}],
+                         done=False, question={'type': 'free_response'})
+            return httpx.Response(200, json=state)
+        if path.startswith('/api/coach/sessions/one'):
+            if request.method == 'POST':
+                state['index'] += 1
+                state['done'] = state['index'] == (3 if state['mode'] == 'interview' else 2)
+                if state['done']:
+                    state.update(summary={'unanswered': 0}, question=None,
+                                 answers=[{'result': {'feedback': 'ok'}}] * state['index'])
+            return httpx.Response(200, json=state)
         if path == '/api/quiz/generate':
-            return httpx.Response(quiz_status, json=[{'question': 'q'}, {'question': 'q2'}] if quiz_status == 200 else {'detail': 'nope'})
+            return httpx.Response(quiz_status, json=[{'question': q, 'correct': 'A', 'options': {'A': '1'}, 'explanation': 'ok'} for q in ('q', 'q2')] if quiz_status == 200 else {'detail': 'nope'})
         if path == '/api/chat/stream':
             frames = [{'type': 'token', 'text': 'Force'}, {'type': 'error', 'message': 'boom'} if stream_error else {'type': 'token', 'text': ' = ma'}, {'type': 'done'}]
             return httpx.Response(200, text=''.join(f'data: {json.dumps(f)}\n\n' for f in frames))
@@ -29,7 +45,7 @@ def transport(health=True, models=None, quiz_status=200, stream_error=False):
 
 def test_all_checks_pass():
     results = run(transport())
-    assert [r.name for r in results] == ['health', 'models', 'quiz', 'chat']
+    assert [r.name for r in results] == ['health', 'models', 'quiz', 'chat', 'coach']
     assert all(r.ok for r in results)
 
 

@@ -26,6 +26,7 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test -- --ci
       - run: npm run typecheck
       - run: npx expo-doctor
@@ -82,13 +83,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -m pytest tests -q
-      - run: python -m scripts.quality_gate --report quality-report.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: quality-report
-          path: quality-report.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -96,3 +90,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci && npm test && npm run build
         working-directory: frontend
+      - run: test -s frontend/dist/index.html && python -m pytest tests -q
+      - run: python -m scripts.quality_gate --report quality-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-report
+          path: quality-report.json

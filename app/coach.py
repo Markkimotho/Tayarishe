@@ -59,6 +59,8 @@ class Question(BaseModel):
             raise ValueError('MCQ requires four options and a matching answer')
         if not all(x.strip() for x in (self.question, self.topic, self.answer)):
             raise ValueError('Question, topic and answer cannot be blank')
+        if self.type in ('mcq', 'true_false') and not self.explanation.strip():
+            raise ValueError('Explain the expected answer')
         if self.type == 'mcq':
             choices = {' '.join(v.casefold().split()) for v in self.options.values()}
             if len(choices) != 4 or '' in choices:
@@ -83,7 +85,9 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
     """Keep each response within the configured output budget, never accept partial JSON."""
     questions = []
     schema = QuestionBatch.model_json_schema()
-    schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt']
+    schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt', 'explanation']
+    if not req.supports_drawing:
+        schema['$defs']['Question']['properties']['drawing_required'] = {'type': 'boolean', 'const': False}
     required_type = 'free_response' if req.mode == 'interview' else req.question_type
     if required_type != 'mixed':
         properties = schema['$defs']['Question']['properties']
@@ -295,10 +299,17 @@ def answer(session_id: str, req: Answer):
         raise HTTPException(409, 'Session has finished. Open the results.')
     require_model(session['model'])
     profile = PromptProfile.model_validate(session.get('profile', {}))
+    if q['type'] == 'mcq' and req.answer.strip().upper() not in q['options']:
+        raise HTTPException(422, 'Select one of the available choices.')
+    if q['type'] == 'true_false' and req.answer.strip().lower() not in ('true', 'false'):
+        raise HTTPException(422, 'Select True or False.')
     result = validate_answer(q['question'], q['answer'], req.answer, q['type'], session['model'],
-                             profile=profile, evidence_context=session.get('context', ''))
+                             profile=profile, evidence_context=session.get('context', ''),
+                             require_rubric=session['mode'] in ('exam', 'interview'))
     if q['type'] in ('mcq', 'true_false') and result.get('score', 0) < 70:
         result['key_missed'] = [q['topic']]
+        if q.get('explanation') and not result['feedback'].startswith('Could not grade answer:'):
+            result['feedback'] += ' ' + q['explanation']
     if result['feedback'].startswith('Could not grade answer:'):
         raise HTTPException(502, 'Grading failed; your answer has not been recorded. Retry.')
     result['score'] = max(0, min(100, int(result['score'])))
@@ -318,6 +329,8 @@ def answer(session_id: str, req: Answer):
                 _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
             if follow.drawing_required and not session.get('supports_drawing', True):
                 raise ValueError('Text answers only')
+            if any(follow.question.strip().casefold() == old['question'].strip().casefold() for old in session['questions']):
+                raise ValueError('Follow-up repeats an existing question')
             if follow.type != 'free_response':
                 raise ValueError('Interview follow-up must be written')
             session['questions'].insert(index + 1, dict(follow.model_dump(), probe=True))

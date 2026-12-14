@@ -14,7 +14,7 @@ def test_public_html_without_ollama(monkeypatch):
     r = client.get('/')
     assert r.status_code == 200
     assert '<h1>Study deeply.' in r.text
-    assert 'href="/prepare"' in r.text and '500 free credits' in r.text
+    assert 'href="/prepare"' in r.text and 'Starter credits' in r.text and '500 free credits' not in r.text
     assert '<script src' not in r.text                      # the landing page stays JavaScript-free
     assert 'rel="canonical" href="https://prep.example/"' in r.text
     assert 'property="og:image" content="https://prep.example/social-preview.png"' in r.text

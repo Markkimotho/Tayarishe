@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.workspace import request_id, workspace_id
 
 router = APIRouter(tags=['Operations'])
-HTTP_REQUESTS = Counter('tayarishe_requests_total', 'Requests by route, workspace and outcome', ['route', 'workspace', 'status'])
+HTTP_REQUESTS = Counter('tayarishe_requests_total', 'Requests by route and outcome', ['route', 'status'])
 HTTP_SECONDS = Histogram('tayarishe_request_seconds', 'Complete HTTP/SSE latency', ['route'])
 DEPENDENCY_UP = Counter('tayarishe_readiness_failures_total', 'Readiness dependency failures', ['dependency'])
 RETRIEVAL_FAILURES = Counter('tayarishe_retrieval_failures_total', 'Retrieval failures')
@@ -80,7 +80,7 @@ class RequestDiagnostics:
         finally:
             route = getattr(scope.get('route'), 'path', 'unmatched')
             elapsed = time.monotonic() - started
-            HTTP_REQUESTS.labels(route, workspace, str(status)).inc()
+            HTTP_REQUESTS.labels(route, str(status)).inc()
             HTTP_SECONDS.labels(route).observe(elapsed)
             wtoken = workspace_id.set(workspace)
             logging.getLogger('app.requests').info('request_complete', extra=dict(route=route, status=status, elapsed_ms=round(elapsed * 1000)))
@@ -118,20 +118,24 @@ def ready():
         pass
     try:
         from app.vectorstore import count_chunks
+        if settings.storage_backend == 'postgres':
+            from app import db
+            from app.migrate_db import check_vector
+            with db.transaction() as conn:
+                check_vector(conn)
         count_chunks()
         dependencies['vectorstore'] = True
     except Exception:
         pass
-    for name, up in dependencies.items():
-        if not up:
-            DEPENDENCY_UP.labels(name).inc()
-    success = all(dependencies.values())
     from app.jobs import queue_status
     try:
         queue = queue_status()
         dependencies['worker'] = queue['worker'] or not (settings.production or queue['pending'] or queue['running'])
     except Exception:
         dependencies['worker'] = False
+    for name, up in dependencies.items():
+        if not up:
+            DEPENDENCY_UP.labels(name).inc()
     success = all(dependencies.values())
     from app.metrics import OLLAMA_UP
     OLLAMA_UP.set(dependencies.get('ollama', dependencies.get('gateway')))

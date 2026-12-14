@@ -29,6 +29,7 @@ class Rubric(BaseModel):
 
 
 class WrittenEvaluation(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     score: int = Field(ge=0, le=100)
     feedback: str = Field(min_length=1)
     key_missed: list[str] = []
@@ -195,6 +196,7 @@ def validate_answer(
     context_docs: list[Document] | None = None,
     profile: PromptProfile | None = None,
     evidence_context: str = '',
+    require_rubric: bool = False,
 ) -> dict:
     """Grade a student answer.
 
@@ -216,18 +218,24 @@ def validate_answer(
         }
 
     context = _build_context(context_docs[:3]) if context_docs else evidence_context
-    llm = _get_llm(model, temperature=0, response_format=WrittenEvaluation.model_json_schema())
+    schema = WrittenEvaluation.model_json_schema()
+    if require_rubric:
+        schema['required'].append('rubric')
+        schema['properties']['rubric'] = {'$ref': '#/$defs/Rubric'}
+    llm = _get_llm(model, temperature=0, response_format=schema)
     prompt = render_prompt('grade_answer', profile=profile,
         question=question,
         reference=str(correct_answer)[:8000],
         student_answer=student_answer,
         context=context[:12000],
         evidence_mode='documents' if context else 'reference',
-        schema=WrittenEvaluation.model_json_schema(),
+        schema=schema,
     )
     try:
         response = llm.invoke([HumanMessage(content=prompt)])
         result = WrittenEvaluation.model_validate(_extract_json(response.content)).model_dump()
+        if require_rubric and result['rubric'] is None:
+            raise ValueError('Incomplete grading dimensions')
         if result['rubric'] is not None:
             result['score'] = sum(result['rubric'].values())
         result['is_correct'] = result['score'] >= 70

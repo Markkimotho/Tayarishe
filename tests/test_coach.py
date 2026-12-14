@@ -90,7 +90,7 @@ def test_server_enforces_expiry():
 def test_interview_followup(local_runtime):
     s = start(mode='interview')
     llm, _ = local_runtime
-    llm.return_value.invoke.return_value.content = json.dumps(QUESTIONS[1])
+    llm.return_value.invoke.return_value.content = json.dumps(dict(QUESTIONS[1], question='How would you test whether the assumptions hold?'))
     with patch('app.coach.validate_answer', return_value=dict(score=60, is_correct=False,
             feedback='Explain assumptions.', key_missed=['Assumptions'], hint='Review the gas model.')):
         result = submit(s).json()

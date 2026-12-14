@@ -151,7 +151,7 @@ def run_once(worker_id='embedded'):
         message = exc.detail if getattr(exc, 'status_code', None) == 402 else 'Ingestion failed. Check readiness or retry with another file.'
         store().fail(job['id'], job['run_token'], message, time.time())
         JOB_RESULTS.labels('error').inc()
-        logging.getLogger('app.jobs').exception('ingestion_failed')
+        logging.getLogger('app.jobs').error('ingestion_failed', extra={'error_type': type(exc).__name__})
     finally:
         workspace_id.reset(token)
         request_id.reset(rtoken)
@@ -168,9 +168,40 @@ def queue_status():
     return {'worker': last > time.time() - 45, 'pending': counts.get('pending', 0), 'running': counts.get('running', 0)}
 
 
+def cleanup_staging(now: float) -> int:
+    # Snapshot candidates before querying the queue so new uploads cannot join
+    # this sweep. Only files older than the retry window are eligible.
+    settings = get_base_settings()
+    before = now - settings.job_retention_days * 86400
+    folder = Path(settings.jobs_dir) / 'files'
+    candidates = []
+    for path in folder.glob('*/*'):
+        if path.is_symlink() or path.parent.is_symlink():
+            continue
+        try:
+            if path.is_file() and path.stat().st_mtime < before:
+                candidates.append(path)
+        except FileNotFoundError:
+            continue
+    retained = store().retained_paths(before)
+    removed = 0
+    for path in candidates:
+        if str(path.resolve()) not in retained:
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
 def worker_loop(stop):
     worker = uuid.uuid4().hex
+    cleanup_at = 0
     while not stop.is_set():
+        if time.monotonic() >= cleanup_at:
+            cleanup_at = time.monotonic() + 3600
+            try:
+                cleanup_staging(time.time())
+            except Exception:
+                logging.getLogger('app.jobs').error('staged_upload_cleanup_failed')
         try:
             if not run_once(worker):
                 stop.wait(2)
