@@ -28,3 +28,15 @@
 .card .choice { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 12px; }
 .choice input { width: auto; }
 @media (max-width: 480px) { .modes { grid-template-columns: 1fr; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { animation: reveal 190ms var(--ease); }
+  .choice { transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .modes button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+  .modes button:active:not(:disabled) { transform: scale(.985); }
+}
+@keyframes reveal {
+  from { opacity: .5; translate: 0 6px; }
+}

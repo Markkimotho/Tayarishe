@@ -262,7 +262,7 @@
 .progressFill {
   height: 100%;
   background: var(--accent);
-  transition: width var(--dur-slow) var(--ease);
+  transition: transform var(--dur-slow) var(--ease);
 }
 
 /* Flip card */
@@ -434,4 +434,15 @@
     transition: none;
     animation: none;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flipInner { animation: deal 205ms var(--ease); }
+  .deckTile { animation: deal 180ms var(--ease) backwards; }
+  .deckTile:nth-child(2) { animation-delay: 30ms; }
+  .deckTile:nth-child(3) { animation-delay: 55ms; }
+  .deckTile:nth-child(4) { animation-delay: 75ms; }
+}
+@keyframes deal {
+  from { opacity: .45; translate: 0 8px; }
 }

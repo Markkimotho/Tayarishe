@@ -1,6 +1,7 @@
 import styles from "./Flashcards.module.css";
 
 interface Props {
+  cardId: string;
   front: string;
   back: string;
   flipped: boolean;
@@ -8,7 +9,7 @@ interface Props {
 }
 
 /** A 3D flip card. Click or press the card to flip between front and back. */
-export function FlipCard({ front, back, flipped, onFlip }: Props) {
+export function FlipCard({ cardId, front, back, flipped, onFlip }: Props) {
   return (
     <button
       type="button"
@@ -17,7 +18,7 @@ export function FlipCard({ front, back, flipped, onFlip }: Props) {
       onClick={onFlip}
       aria-label={flipped ? "Show question" : "Show answer"}
     >
-      <div className={styles.flipInner}>
+      <div key={cardId} className={styles.flipInner}>
         <div className={styles.faceFront} aria-hidden={flipped}>
           <span className={styles.faceTag}>Question</span>
           <p className={styles.faceText}>{front}</p>

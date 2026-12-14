@@ -38,7 +38,7 @@ export function QuestionCard({
       <div className={styles.progressTrack} role="progressbar" aria-label="Quiz progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={idx}>
         <div
           className={styles.progressFill}
-          style={{ width: `${(idx / total) * 100}%` }}
+          style={{ transform: `translateX(${(idx / total - 1) * 100}%)` }}
         />
       </div>
       <div className={styles.metaRow}>

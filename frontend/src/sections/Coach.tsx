@@ -53,9 +53,11 @@ export function Coach() {
   const refresh = () => request<typeof history>(`/history?learner=${encodeURIComponent(learner)}`).then(setHistory);
   useEffect(() => { refresh().catch(e => setError(e.message)); }, [learner]);
   useEffect(() => {
+    if (!session?.deadline || session.done) return;
+    setClock(Date.now());
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [session?.deadline, session?.done]);
   const expired = Boolean(session?.deadline && clock >= session.deadline * 1000);
   useEffect(() => {
     if (expired && session && !session.done) {
@@ -120,7 +122,7 @@ export function Coach() {
       <p className={styles.grounding}>{session.grounding === 'documents' ? 'Grounded in your documents' : 'General model knowledge · verify important facts'}</p>
       {session.sources.length > 0 && <details><summary>Source material</summary><ul>{session.sources.map((s, i) => <li key={i}>{s.source} · page {s.page}</li>)}</ul></details>}
       {session.deadline > 0 && !session.done && <p role="timer">Time remaining: {Math.max(0, Math.ceil((session.deadline * 1000 - clock) / 1000))} seconds</p>}
-      {feedback && session.answers.length > 0 ? <div>
+      {feedback && session.answers.length > 0 ? <div className={styles.reveal}>
         <h3>Answer feedback · {session.answers[session.answers.length - 1].result.score}/100</h3>
         {session.answers[session.answers.length - 1].result.rubric && <div className={styles.row}>
           <p>Reasoning: {session.answers[session.answers.length - 1].result.rubric!.reasoning}/40</p>
@@ -132,7 +134,7 @@ export function Coach() {
         <details><summary>Reference answer and solution</summary><Markdown>{session.answers[session.answers.length - 1].reference + '\n\n' + session.answers[session.answers.length - 1].explanation}</Markdown></details>
         <button className={styles.primary} onClick={() => { setFeedback(false); setAnswer(''); setConfidence(3); }}> {session.done ? 'View results' : 'Next question'} </button>
       </div> : session.done && session.summary ? <>
-        <h3>Session results · {session.summary.score}%</h3>
+        <h3 className={styles.reveal}>Session results · {session.summary.score}%</h3>
         <p>{session.answers.length} of {session.total} questions answered. Unanswered questions count as zero.</p>
         {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
         {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {a.result.score}%</summary>
@@ -141,7 +143,7 @@ export function Coach() {
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
         <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
-      </> : session.question && <form onSubmit={e => { e.preventDefault(); run(async () => {
+      </> : session.question && <form key={session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); run(async () => {
         setSession(await request<Session>(`/sessions/${session.id}/answers`, { learner, index: session.index, answer, confidence, ...(session.revision ? { revision: session.revision } : {}) }));
         setFeedback(true);
         setAnswer('');
