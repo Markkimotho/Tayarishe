@@ -451,3 +451,20 @@ def test_stale_grader_cannot_replace_recovery_or_recreate_session(monkeypatch, d
         clock.return_value += 60
         final = client.get(path).json()
         assert final['summary']['score'] == 50 and len(final['answers']) == 1
+
+
+@pytest.mark.parametrize('scores,overall,missed,strong', [
+    ([], 0, 0, False), ([100], 20, 0, False), ([0] * 5, 0, 5, False),
+    ([100, 50], 30, 1, False), ([95] * 5, 95, 0, True),
+])
+def test_exam_reports_pacing_separately_from_attempted_misses(scores, overall, missed, strong):
+    from app.coach import summary
+    state = dict(topic='Physics', questions=[QUESTIONS[0]] * 5, deadline=1,
+                 answers=[dict(result=dict(score=value)) for value in scores])
+    result = summary(state)
+    assert result['score'] == overall and result['attempted'] == len(scores)
+    assert result['missed'] == missed and result['unanswered'] == result['timed_out'] == 5 - len(scores)
+    assert ('higher difficulty' in str(result['next_actions'])) == strong
+    if not missed:
+        assert not result['weak']
+    assert summary(dict(state, finished=True))['timed_out'] == 0

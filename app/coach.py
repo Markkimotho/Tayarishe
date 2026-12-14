@@ -184,7 +184,7 @@ def summary(session: dict) -> dict:
     breakdown = [dict(topic=topic, attempts=e['attempts'], unanswered=e['unanswered'],
                       overconfident=e['overconfident'], score=round(e['score'] / (e['attempts'] + e['unanswered'])),
                       missed=list(dict.fromkeys(e['missed']))) for topic, e in topics.items()]
-    weak = sorted([e for e in breakdown if e['score'] < 70], key=lambda e: e['score'])
+    weak = sorted([e for e in breakdown if e['attempts'] and topics[e['topic']]['score'] / e['attempts'] < 70], key=lambda e: e['score'])
     unanswered = len(session['questions']) - len(session['answers'])
     actions = []
     for entry in weak:
@@ -197,12 +197,16 @@ def summary(session: dict) -> dict:
             actions.append(f"Try {entry['topic']} untimed before repeating the exam.")
     if unanswered:
         actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
-    elif not actions:
+    elif not actions and len(session['answers']) >= 3 and all(a['result']['score'] >= 80 for a in session['answers']):
         actions.append('Revisit this topic at a higher difficulty.')
+    elif not actions:
+        actions.append('Check your reasoning on a new set before increasing difficulty.')
     rubrics = [a['result']['rubric'] for a in session['answers'] if a['result'].get('rubric')]
     dimensions = {k: round(sum(r[k] for r in rubrics) / len(rubrics), 1)
                   for k in ('reasoning', 'accuracy', 'clarity')} if rubrics else None
-    return dict(dimensions=dimensions, graded_written=len(rubrics), attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
+    return dict(missed=sum(a['result']['score'] < 70 for a in session['answers']),
+                timed_out=unanswered if session.get('deadline') and not session.get('finished') else 0,
+                dimensions=dimensions, graded_written=len(rubrics), attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
                 skipped=[dict(question=q['question'], reference=q.get('options', {}).get(q['answer'], q['answer']),
                               explanation=q.get('explanation'), citation=q.get('citation'))
@@ -529,8 +533,8 @@ def correction_cards(session_id: str, req: SessionOwner):
     from app.flashcards import create_deck
     with connect() as db:
         session = load(db, session_id, req.learner, for_update=True)
-    if not public(session)['done']:
-        raise HTTPException(409, 'Finish practice before creating cards.')
+        if not public(session)['done']:
+            raise HTTPException(409, 'Finish practice before creating cards.')
     cards = []
     for index, q in enumerate(session['questions']):
         if index < len(session['answers']) and session['answers'][index]['result']['score'] >= 70:
