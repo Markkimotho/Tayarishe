@@ -18,6 +18,7 @@ from app.generation import GenerationFailed, validated_batches
 from langchain_core.messages import HumanMessage
 from app.llm import chat_model
 
+from app import closures
 from app import db
 from app import evidence
 from app.config import get_settings
@@ -51,10 +52,11 @@ def _load() -> list[dict]:
 
 
 def _save(decks: list[dict]) -> None:
-    path = _store_path()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(decks, indent=2))
-    tmp.replace(path)  # atomic
+    with closures.writing(workspace_id.get()):
+        path = _store_path()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(decks, indent=2))
+        tmp.replace(path)  # atomic
 
 
 def _new_id() -> str:
@@ -127,7 +129,7 @@ def create_deck(name: str, cards: list[dict] | None = None, *, deck_id: str | No
         ],
     }
     if db.enabled():
-        with db.transaction() as conn:
+        with closures.writing(workspace_id.get()) as conn:
             conn.execute('INSERT INTO app.flashcard_decks (workspace, id, body) VALUES (%s, %s, %s::jsonb) '
                          'ON CONFLICT (workspace, id) DO NOTHING',
                          (workspace_id.get(), deck["id"], json.dumps(deck)))

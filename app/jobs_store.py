@@ -10,6 +10,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from app import closures
 from app import db
 from app.config import get_base_settings
 
@@ -54,7 +55,7 @@ class SqliteStore:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
     def admit(self, workspace, owner, items):
-        with self.database() as conn:
+        with closures.writing(workspace), self.database() as conn:
             conn.execute('BEGIN IMMEDIATE')
             count = conn.execute("SELECT count(*) FROM jobs WHERE workspace=? AND state IN ('pending','running')", (workspace,)).fetchone()[0]
             if count + len(items) > 20:
@@ -146,7 +147,7 @@ class PgStore:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
     def admit(self, workspace, owner, items):
-        with db.transaction() as conn:
+        with closures.writing(workspace) as conn:
             conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (workspace,))
             count = conn.execute("SELECT count(*) AS n FROM app.ingestion_jobs WHERE workspace=%s AND state IN ('pending','running')", (workspace,)).fetchone()['n']
             if count + len(items) > 20:
@@ -227,12 +228,12 @@ def get_store():
 def publication(job):
     """Hold the claimed row through publication. Purge and re-claim wait for this writer."""
     if db.enabled():
-        with db.transaction() as conn:
+        with closures.writing(job['workspace']) as conn:
             row = conn.execute("SELECT run_token, lease FROM app.ingestion_jobs WHERE workspace=%s AND id=%s AND state='running' FOR UPDATE",
                                (job['workspace'], job['id'])).fetchone()
             yield conn if (row and row["run_token"] == job['run_token'] and row['lease'] > time.time()) else None
     else:
-        with SqliteStore().database() as conn:
+        with closures.writing(job['workspace']), SqliteStore().database() as conn:
             conn.execute('BEGIN IMMEDIATE')
             row = conn.execute("SELECT run_token, lease FROM jobs WHERE workspace=? AND id=? AND state='running'",
                                (job['workspace'], job['id'])).fetchone()

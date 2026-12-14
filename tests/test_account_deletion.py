@@ -288,3 +288,31 @@ def test_partial_deletion_fences_stale_writes_and_resumes_without_rebilling(sign
 def test_unusable_identity_never_closes_billing(signed_in, billing):
     assert client.delete('/api/account', headers=bearer(signed_in, '..')).status_code == 503
     assert not billing.paths('/close')
+
+
+def test_deletion_during_request_admission_does_not_recreate_usage(signed_in, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from app import limits
+
+    workspace = oidc.workspace_for(signed_in.issuer, 'alice')
+    headers = bearer(signed_in, 'alice')
+    fill(workspace)
+    admitted, resume = Event(), Event()
+
+    def paused_consume():
+        admitted.set()
+        assert resume.wait(15)
+        limits.consume()
+
+    monkeypatch.setattr('app.api.consume', paused_consume)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        request = pool.submit(client.post, '/api/chat/stream', headers=headers, json={'question': 'hi'})
+        try:
+            assert admitted.wait(15)
+            assert client.delete('/api/account', headers=headers).status_code == 204
+        finally:
+            resume.set()
+        assert request.result(timeout=15).status_code == 401
+    assert snapshot(workspace) == EMPTY

@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app import closures
 from app import db, purge
 from app.config import get_base_settings
 from app.prompt_library import PromptProfile
@@ -97,17 +98,18 @@ def save(profile: LearnerProfile, workspace: str | None = None) -> StoredProfile
     body = LearnerProfile.model_validate(profile.model_dump()).model_dump()
     now = datetime.now(timezone.utc)
     if db.enabled():
-        with db.transaction() as conn:
+        with closures.writing(workspace) as conn:
             conn.execute("""INSERT INTO app.learner_profiles (workspace, body, updated_at) VALUES (%s, %s, %s)
                             ON CONFLICT (workspace) DO UPDATE SET body = EXCLUDED.body, updated_at = EXCLUDED.updated_at""",
                          (workspace, json.dumps(body), now))
     else:
-        path = _file(workspace)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix='.tmp')
-        with os.fdopen(fd, 'w') as f:                   # write then rename: never a half-written profile
-            json.dump({**body, 'updated_at': now.isoformat()}, f)
-        os.replace(tmp, path)
+        with closures.writing(workspace):
+            path = _file(workspace)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=path.parent, suffix='.tmp')
+            with os.fdopen(fd, 'w') as f:                   # write then rename: never a half-written profile
+                json.dump({**body, 'updated_at': now.isoformat()}, f)
+            os.replace(tmp, path)
     return StoredProfile(**body, updated_at=now.isoformat())
 
 
