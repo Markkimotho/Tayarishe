@@ -35,3 +35,7 @@ Failed jobs can be retried. Deterministic chunk IDs skip previously completed
 embeddings; all batches are embedded before vector writes start. Partially completed
 vector writes can therefore be replayed safely. Source labels and document content
 must not be included in operational logs.
+
+### Browser queue refresh
+
+One visible, online tab fetches count, sources and jobs together. While work is queued it checks every five seconds. When idle it checks every two minutes to discover changes made on another device. Hidden and offline tabs skip scheduled requests. Focus, visibility and reconnection events share an outstanding read. The panel retains the last useful result and offers a manual refresh when a read fails. An acknowledged clear discards the old snapshot immediately.
