@@ -53,7 +53,7 @@ The test builds one PDF, queues it through the upload API, runs the parser and w
 | O(n) | ✅ | 6 |
 | SQL | ✅ | 7 |
 
-**7/7** using deterministic test embeddings. Reproduce with the [PDF test](../../tests/test_pgvector_store.py) against a disposable pgvector database. Re-run against the hosted embedding model and a larger corpus before making a relevance claim for real notes.
+**7/7** using deterministic test embeddings. Reproduce with the [PDF test](https://github.com/Markkimotho/Tayarishe/blob/fix/launch-readiness/tests/test_pgvector_store.py) against a disposable pgvector database. Re-run against the hosted embedding model and a larger corpus before making a relevance claim for real notes.
 
 ## Verification record
 
