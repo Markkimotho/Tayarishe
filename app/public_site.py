@@ -134,8 +134,38 @@ def landing():
 <section class="setup" id="setup"><div><h2>Prefer to run it yourself?</h2><p>Tayarishe is open source. Run it on your computer with your own Ollama models, free and unmetered.</p></div>
 <ol><li><a href="https://github.com/Markkimotho/Tayarishe">Clone the repository</a>.</li><li>Run <code>docker compose up --build</code>. The first run downloads the default models.</li><li>Open <code>localhost:8000/prepare</code> and choose a topic.</li></ol></section>
 </main>
-<footer><span class="brand"><span class="mark" aria-hidden="true"></span>Tayarishe</span><div><a href="https://markkimotho.github.io/Tayarishe/">Documentation</a><a href="https://github.com/Markkimotho/Tayarishe">GitHub</a></div></footer>
+<footer><span class="brand"><span class="mark" aria-hidden="true"></span>Tayarishe</span><div><a href="/help">Account help and privacy</a><a href="https://markkimotho.github.io/Tayarishe/">Documentation</a><a href="https://github.com/Markkimotho/Tayarishe">GitHub</a></div></footer>
 </body></html>""")
+
+
+@router.get('/help', response_class=HTMLResponse)
+def help_page():
+    settings = get_settings()
+    links = [(settings.privacy_url, 'Privacy policy'), (settings.terms_url, 'Terms of use'),
+             (settings.support_url, 'Contact support')]
+    resources = ' '.join(f'<p><a href="{html.escape(url, quote=True)}">{label}</a></p>'
+                         for url, label in links if url)
+    if settings.auth_mode == 'oidc':
+        detail = f"""<h2>Study data</h2>
+<p>Uploaded notes are extracted and indexed. Relevant text and your answers may be sent to the configured AI provider.
+Avoid uploading sensitive records. Original uploads are removed after successful processing.
+Failed uploads are kept for retries for {settings.job_retention_days} days before scheduled cleanup.</p>
+<h2>Delete an account</h2>
+<p>Open Account, choose Delete my account and confirm. This removes study data and sign-in access.
+Remaining credits are lost. If you cannot sign in or deletion is interrupted, contact support.
+Never send passwords, sign-in codes or private notes.</p>
+<h2>Missing credits</h2>
+<p>Check your receipt and refresh your credit history before buying again. If a purchase is missing,
+give support the store order ID and date. Keep payment details private.</p>"""
+    else:
+        detail = '<p>This is a self-hosted installation. Contact the operator for help with access, storage and deletion.</p>'
+    if not resources:
+        resources = '<p>Policy and support links have not been configured by this operator.</p>'
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Tayarishe account help</title>
+<link rel="stylesheet" href="/landing.css"></head><body><main class="setup">
+<div><a href="/">Tayarishe</a><h1>Account help</h1>{detail}<h2>Policies and support</h2>
+{resources}</div></main></body></html>"""
 
 
 @router.get('/robots.txt')

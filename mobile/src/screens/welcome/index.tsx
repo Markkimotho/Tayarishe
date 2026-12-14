@@ -22,6 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { HelpLink } from '@/components/help-link';
 import { Button, Notice, PressableScale } from '@/components/ui';
 import { EASE_OUT } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent, type Palette } from '@/constants/theme';
@@ -111,6 +112,7 @@ export function Welcome() {
       {page < LAST
         ? <Button label="Next" icon={{ ios: 'arrow.right', android: 'arrow_forward' }} onPress={() => goTo(page + 1)} />
         : <Button label="Get started" icon={{ ios: 'sparkles', android: 'auto_awesome' }} busy={busy} onPress={() => void start()} />}
+      <HelpLink />
       <Button label="I already have an account" variant="ghost" compact disabled={busy} onPress={() => void start()} />
     </Animated.View>
   </Animated.View>;

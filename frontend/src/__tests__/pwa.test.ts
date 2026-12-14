@@ -70,3 +70,23 @@ it('index.html links the manifest, theme colour and Apple icon', () => {
   expect(html).toContain('<meta name="theme-color" content="#194f3c" />');
   expect(html).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />');
 });
+
+it('uses the study shell offline even after visiting a public page', async () => {
+  const events: Record<string, (event: unknown) => void> = {};
+  const worker = {
+    location: { origin: 'https://app.example' },
+    swStrategy: scope.swStrategy,
+    addEventListener: (name: string, listener: (event: unknown) => void) => { events[name] = listener; },
+  };
+  const match = vi.fn(async (path: string) => path);
+  const network = vi.fn().mockResolvedValueOnce({ ok: true }).mockRejectedValue(new Error('offline'));
+  new Function('self', 'importScripts', 'caches', 'fetch', readFileSync(resolve(publicDir, 'sw.js'), 'utf8'))(
+    worker, () => {}, { match }, network);
+  const visit = (path: string) => new Promise(resolve => events.fetch({
+    request: { url: worker.location.origin + path, mode: 'navigate', method: 'GET' },
+    respondWith: resolve,
+  }));
+  await visit('/help');
+  expect(await visit('/quiz')).toBe('/prepare');
+  expect(await visit('/')).toBe('/');
+});

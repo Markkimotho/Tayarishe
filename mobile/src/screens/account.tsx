@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { HelpLink } from '@/components/help-link';
 import { Avatar } from '@/components/avatar';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, Screen } from '@/components/ui';
 import { Fonts, Radius } from '@/constants/theme';
@@ -177,6 +178,7 @@ export function Account() {
 
     {cursor != null && <Button label="Older activity" variant="secondary" onPress={() => void more()} />}
     <Button label="Refresh balance" variant="secondary" onPress={() => void refresh().catch(e => setError(e.message))} />
+    <HelpLink />
     <Button label="Sign out" variant="secondary" icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }} onPress={() => void signOut()} />
 
     <Card style={[styles.danger, { borderColor: colors.dangerSoft }]}>

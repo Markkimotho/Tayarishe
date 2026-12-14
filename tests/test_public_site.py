@@ -63,3 +63,14 @@ def test_link_preview_image_is_the_size_social_sites_expect():
     data = (Path(__file__).resolve().parent.parent / 'frontend' / 'public' / 'social-preview.png').read_bytes()
     assert data[:8] == b'\x89PNG\r\n\x1a\n'
     assert struct.unpack('>II', data[16:24]) == (1200, 630)
+
+
+def test_help_is_public_and_uses_configured_operator_links(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, 'auth_mode', 'oidc')
+    monkeypatch.setattr(settings, 'support_url', 'https://support.example/help')
+    hosted = client.get('/help')
+    assert hosted.status_code == 200
+    assert 'https://support.example/help' in hosted.text and 'Missing credits' in hosted.text
+    monkeypatch.setattr(settings, 'auth_mode', 'tokens')
+    assert 'self-hosted installation' in client.get('/help').text

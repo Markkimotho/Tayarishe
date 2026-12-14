@@ -134,6 +134,7 @@ function Back({ card }: { card: DeckCard }) {
       <Icon name={{ ios: 'lightbulb.fill', android: 'lightbulb' }} size={22} color="#156b4d" />
     </View>
     <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
+    {card.citation && <Text style={{ color: INK }}>{card.citation.source} · {card.citation.page} · “{card.citation.quote}”</Text>}
     <View style={styles.hint}><Text style={[styles.hintText, { color: '#2f6b55' }]}>Swipe right if you knew it</Text></View>
   </View>;
 }

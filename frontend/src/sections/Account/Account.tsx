@@ -91,6 +91,7 @@ export function Account() {
           {balance.reserved_credits > 0 && `${number(balance.reserved_credits)} are held for a request in progress.`}
         </p>
       </> : <p role="status" className={styles.heroNote}>Loading balance…</p>}
+      <a href="/help">Account help, privacy and terms</a>
       <p className={styles.heroNote}>Cost varies by model and study activity.</p>
     </div>
 

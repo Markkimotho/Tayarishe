@@ -1,12 +1,13 @@
 """Exercise an ephemeral container against the deterministic Ollama protocol stub."""
 import json
+import sys
 import time
 import urllib.request
 
 
-def call(path, body=None, content_type='application/json'):
+def call(path, body=None, content_type='application/json', method=None):
     data = json.dumps(body).encode() if isinstance(body, dict) else body
-    request = urllib.request.Request('http://127.0.0.1:8000' + path, data=data,
+    request = urllib.request.Request('http://127.0.0.1:8000' + path, data=data, method=method,
                                      headers={'Content-Type': content_type})
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read().decode()
@@ -21,6 +22,10 @@ def main():
             if attempt == 44:
                 raise
             time.sleep(2)
+    if '--verify-profile' in sys.argv:
+        assert json.loads(call('/api/profile'))['display_name'] == 'Smoke learner'
+        return
+    call('/api/profile', {'display_name': 'Smoke learner', 'onboarded': True}, method='PUT')
     assert 'Study deeply.' in call('/')
     assert 'id="root"' in call('/prepare')
     # Construct a real, minimal PDF using the runtime's actual parser dependency.

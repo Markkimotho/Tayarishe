@@ -12,7 +12,7 @@ import { postJson } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
 import { recordStudy } from '@/utils/streak';
 
-interface Question { question: string; options?: Record<string, string>; correct?: string; explanation?: string; source?: string }
+interface Question { citation?: { source: string; page: string | number; quote: string }; question: string; options?: Record<string, string>; correct?: string; explanation?: string; source?: string }
 
 // Questions arrive together in reading order: a short, shrinking stagger for the first few
 // (0, 40, 70, 90ms); the rest arrive with the fourth, so the group settles in about 350ms.
@@ -80,6 +80,7 @@ export function Quiz() {
           <View style={[styles.number, { backgroundColor: colors.amberSoft }]}><Text style={[styles.numberText, { color: colors.amberDeep }]}>{i + 1}</Text></View>
           <Text accessibilityRole="header" style={[styles.question, { color: colors.text }]}>{q.question}</Text>
         </View>
+        {answers[i] && q.citation && <Body muted>{q.citation.source} · {q.citation.page} · “{q.citation.quote}”</Body>}
         {Object.entries(q.options ?? {}).map(([letter, text]) => <OptionButton key={letter} letter={letter} text={text} accent="amber"
           state={stateOf(q, i, letter)} disabled={!!answers[i]} onPress={() => choose(i, letter)} />)}
         {answers[i] && <View style={[styles.feedback, { backgroundColor: answers[i] === q.correct ? colors.successSoft : colors.dangerSoft }]}>

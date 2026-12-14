@@ -19,6 +19,7 @@ from langchain_core.messages import HumanMessage
 from app.llm import chat_model
 
 from app import db
+from app import evidence
 from app.config import get_settings
 from app.workspace import workspace_id
 from app.prompt_library import PromptProfile, render_prompt
@@ -119,6 +120,7 @@ def create_deck(name: str, cards: list[dict] | None = None) -> dict:
                 "id": _new_id(),
                 "front": c["front"],
                 "back": c["back"],
+                **({"citation": c["citation"]} if c.get("citation") else {}),
                 "created_at": time.time(),
             }
             for c in (cards or [])
@@ -207,6 +209,7 @@ def delete_card(deck_id: str, card_id: str) -> bool:
 
 
 class RecallCard(BaseModel):
+    quote: str | None = evidence.quote_field()
     model_config = ConfigDict(str_strip_whitespace=True)
     front: str = Field(min_length=1)
     back: str = Field(min_length=1)
@@ -226,20 +229,34 @@ def generate_cards(
     docs = get_retriever(top_k=top_k).invoke(topic)
     if not docs:
         return []
-    context = "\n\n---\n\n".join(
-        f"[{d.metadata.get('source', 'doc')}] {d.page_content}" for d in docs
-    )
+    from app.quiz import _build_context
+    selected = []
+    for doc in docs:
+        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
+            selected.append(doc)
+    if not selected:
+        return []
+    material = evidence.passages(selected)
+    context = _build_context(selected)
+    schema = CardBatch.model_json_schema()
+    if strict:
+        evidence.require_quote(schema['$defs']['RecallCard'])
+
+    def validate(item):
+        if strict:
+            item['citation'] = evidence.locate(item['quote'], material)
+
     llm = chat_model(
         model=model or settings.ollama_model,
         temperature=0.3,
-        format=CardBatch.model_json_schema(),
+        format=schema,
     )
     def prompt(count, existing, repair, batch_schema, feedback):
         return render_prompt('flashcards', profile=profile, count=count, topic=topic, context=context,
             evidence_mode='documents', schema=batch_schema, repair=repair,
             existing_fronts=[card['front'] for card in existing], validation_feedback=feedback)
     try:
-        return validated_batches(llm, prompt, _extract_json, CardBatch, n, 'cards', 'front')
+        return validated_batches(llm, prompt, _extract_json, CardBatch, n, 'cards', 'front', validate, schema=schema)
     except Exception as exc:
         if isinstance(exc, SafetyError):
             raise

@@ -217,3 +217,19 @@ def test_timed_exam_withholds_marks_and_gives_pacing_advice():
     assert final['summary']['score'] == 50
     assert final['summary']['unanswered'] == 1
     assert 'higher difficulty' not in repr(final['summary']['next_actions'])
+
+
+def test_strict_coach_verifies_each_excerpt_and_reveals_it_only_after_answering(local_runtime):
+    llm, retrieval = local_runtime
+    quote = 'Energy is measured in joules.'
+    retrieval.return_value.invoke.return_value = [SimpleNamespace(
+        metadata=dict(source='physics.pdf', page=2), page_content=quote + ' For an ideal gas PV=nRT.')]
+    request = dict(learner='alice', topic='Physics', model='test:7b', n=2, evidence='notes')
+    llm.return_value.invoke.return_value.content = json.dumps([dict(q, quote='An invented passage.') for q in QUESTIONS])
+    assert client.post('/api/coach/sessions', json=request).status_code == 502
+    llm.return_value.invoke.return_value.content = json.dumps([
+        dict(QUESTIONS[0], quote=quote), dict(QUESTIONS[1], quote='For an ideal gas PV=nRT.')])
+    state = start(evidence='notes')
+    assert 'quote' not in state['question'] and 'citation' not in state['question']
+    answer = submit(state).json()['answers'][0]
+    assert answer['citation'] == dict(source='physics.pdf', page=2, quote=quote)

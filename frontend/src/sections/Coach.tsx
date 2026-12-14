@@ -14,7 +14,7 @@ interface Session {
   deadline: number; done: boolean; grounding: string;
   sources: { source: string; page: string | number }[];
   question: { type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
-  answers: { question: string; reference: string; explanation: string; result: Result }[];
+  answers: { citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
   summary: { score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
 }
 const learnerKey = 'tayarishe.learner';
@@ -136,6 +136,7 @@ export function Coach() {
         <p>{session.answers.length} of {session.total} questions answered. Unanswered questions count as zero.</p>
         {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
         {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {a.result.score}%</summary>
+          {a.citation && <blockquote>{a.citation.quote} · {a.citation.source}, page {a.citation.page}</blockquote>}
           <Markdown>{a.result.feedback}</Markdown><Markdown>{a.explanation || a.reference}</Markdown></details>)}
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
         <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>

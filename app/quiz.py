@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.language_models import BaseChatModel
 from app.llm import chat_model
 
+from app import evidence
 from app.config import get_settings
 from app.retriever import get_retriever
 from app.prompt_library import PromptProfile, render_prompt
@@ -38,6 +39,7 @@ class WrittenEvaluation(BaseModel):
 
 
 class QuizItem(BaseModel):
+    quote: str | None = evidence.quote_field()
     model_config = ConfigDict(str_strip_whitespace=True)
     type: Literal['mcq', 'true_false', 'short_answer']
     question: str = Field(min_length=1)
@@ -142,9 +144,19 @@ def generate_questions(
         logger.warning('No relevant documents found for quiz generation')
         return []
 
+    selected = []
+    for doc in docs:
+        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
+            selected.append(doc)
+    if not selected:
+        return []
+    docs = selected
+    material = evidence.passages(docs)
     context = _build_context(docs)
     schema = QuizBatch.model_json_schema()
     schema['$defs']['QuizItem']['required'] += ['drawing_required', 'drawing_prompt']
+    if strict:
+        evidence.require_quote(schema['$defs']['QuizItem'])
     if question_type != 'mixed':
         item_schema = schema['$defs']['QuizItem']
         props = item_schema['properties']
@@ -164,6 +176,8 @@ def generate_questions(
     sources = {str(doc.metadata.get('source', 'unknown')) for doc in docs}
     schema['$defs']['QuizItem']['properties']['source']['enum'] = sorted(sources)
     def validate(item):
+        if strict:
+            item['citation'] = evidence.locate(item['quote'], material, item['source'])
         if item['source'] not in sources:
             raise ValueError('Unknown source')
         if question_type != 'mixed' and item['type'] != question_type:

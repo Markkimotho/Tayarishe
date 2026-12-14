@@ -7,6 +7,9 @@
 x-app-env: &app-env
   - PRODUCTION=true
   - PUBLIC_BASE_URL=https://${PUBLIC_HOST:?Set your public hostname}
+  - SUPPORT_URL=${SUPPORT_URL:-}
+  - PRIVACY_URL=${PRIVACY_URL:-}
+  - TERMS_URL=${TERMS_URL:-}
   - STORAGE_BACKEND=postgres
   - DATABASE_URL=postgresql://app:${APP_DB_PASSWORD:?Set a long random database password}@app-db:5432/app
   - AUTH_MODE=oidc

@@ -27,7 +27,7 @@ import { EASE_IN_OUT, EASE_OUT, FLIP_MS, SPRING_RELEASE } from '@/constants/moti
 import { Fonts } from '@/constants/theme';
 import { swipeOutcome } from '@/utils/swipe';
 
-export interface DeckCard { id: string; front: string; back: string }
+export interface DeckCard { citation?: { source: string; page: string | number; quote: string }; id: string; front: string; back: string }
 export type Answer = 'known' | 'learning';
 
 const exitToward = (direction: 1 | -1) => () => {

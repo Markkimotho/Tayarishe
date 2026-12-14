@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-r1:7b"
     extra_models: list[str] = []
     public_base_url: str = ""
+    support_url: str = ""
+    privacy_url: str = ""
+    terms_url: str = ""
     social_image: str = "/social-preview.png"
     production: bool = False
     auth_enabled: bool = False
@@ -157,6 +160,11 @@ class Settings(BaseSettings):
             raise ValueError('Set OLLAMA_MODEL and OLLAMA_EMBEDDING_MODEL to non-empty installed tags')
         if self.production and '*' in self.cors_origins:
             raise ValueError('Production CORS_ORIGINS must list explicit origins')
+        for link in (self.support_url, self.privacy_url, self.terms_url):
+            if link:
+                url = urlsplit(link)
+                if url.scheme != 'https' or not url.hostname or url.username or url.password:
+                    raise ValueError('Hosted help links require HTTPS without credentials')
         if self.public_base_url:
             public = urlsplit(self.public_base_url)
             if (public.scheme not in ('http', 'https') or not public.hostname or public.username or

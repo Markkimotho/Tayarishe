@@ -18,9 +18,9 @@ import { coachModeFor } from '@/utils/suggestions';
 
 type Mode = 'recap' | 'exam' | 'interview' | 'review';
 interface Question { type: string; question: string; options?: Record<string, string> }
-interface Answer { question?: string; answer?: string; reference?: string; explanation?: string; result: { score: number; feedback: string; hint?: string } }
+interface Answer { citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { score: number; feedback: string; hint?: string } }
 interface Session {
-  topic: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
+  topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
   summary: { unanswered?: number; score: number; next_actions: string[] } | null;
 }
@@ -48,6 +48,7 @@ export function Coach() {
 
   const [recent, setRecent] = useState<Recent[]>([]);
   const [evidence, setEvidence] = useState<'notes' | 'general'>('notes');
+  const [budget, setBudget] = useState('');
   const [minutes, setMinutes] = useState('10');
   const [count, setCount] = useState('5');
   const [confidence, setConfidence] = useState('3');
@@ -100,6 +101,11 @@ export function Coach() {
     return () => { live = false; clearInterval(timer); };
   }, [deadline, session, busy]);
 
+  const sprint = (time: string) => {
+    setBudget(time); setMode('exam');
+    setCount(time === '5' ? '2' : time === '10' ? '5' : '10');
+    setMinutes(String(Math.floor(Number(time) * 0.8)));
+  };
   const start = () => run(() => postJson<Session>('/api/coach/sessions', {
     learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
     minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
@@ -127,12 +133,17 @@ export function Coach() {
       </View>
       <Body>Question source</Body>
       <Segmented options={[{ value: 'notes', label: 'My notes' }, { value: 'general', label: 'General knowledge' }]} value={evidence} onChange={setEvidence} />
-      <Body>Questions</Body>
-      <Segmented options={['2', '5', '10'].map(value => ({ value, label: value }))} value={count} onChange={setCount} />
-      <Segmented options={['easy', 'medium', 'hard'].map(value => ({ value, label: value }))} value={difficulty} onChange={setDifficulty} />
       {mode === 'exam' && <>
+        <Body>Revision budget including review</Body>
+        <Segmented options={['5', '10', '20'].map(value => ({ value, label: value + ' min' }))} value={budget} onChange={sprint} />
+        {budget && <Body>{count} questions · {minutes} minutes to answer · {Number(budget) - Number(minutes)} minutes for corrections. Generation time is extra.</Body>}
+      </>}
+      <Body>Questions</Body>
+      <Segmented options={['2', '5', '10'].map(value => ({ value, label: value }))} value={count} onChange={value => { if (budget) setMinutes(budget); setBudget(''); setCount(value); }} />
+      <Segmented options={['easy', 'medium', 'hard'].map(value => ({ value, label: value }))} value={difficulty} onChange={setDifficulty} />
+      {mode === 'exam' && !budget && <>
         <Body>Minutes to answer. Feedback appears at the end.</Body>
-        <Segmented options={['5', '10', '20'].map(value => ({ value, label: value }))} value={minutes} onChange={setMinutes} />
+        <Segmented options={['5', '10', '20'].map(value => ({ value, label: value }))} value={minutes} onChange={value => { setBudget(''); setMinutes(value); }} />
       </>}
       <Button label={busy ? 'Preparing questions…' : 'Start practice'} accent="coral" icon={{ ios: 'play.fill', android: 'play_arrow' }}
         busy={busy} disabled={!topic.trim()} onPress={() => void start()} />
@@ -190,7 +201,8 @@ export function Coach() {
         <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
         <Body>Your answer · {a.answer}</Body>
         <Body>{a.result.feedback}</Body>
-        {a.reference && <Body>Reference · {a.reference}</Body>}
+        {a.citation && <Body muted>{a.citation.source} · {a.citation.page} · “{a.citation.quote}”</Body>}
+        {a.reference && <Body>Reference · {a.reference_text ?? a.reference}</Body>}
         {a.explanation && <Body>{a.explanation}</Body>}
         {a.result.hint && <Body muted>{a.result.hint}</Body>}
       </View>)}
@@ -198,6 +210,10 @@ export function Coach() {
         <Text style={[styles.actionsTitle, { color: colors.textSecondary }]}>What to do next</Text>
         {session.summary.next_actions.map((a, i) => <Body key={i}>{`• ${a}`}</Body>)}
       </View>
+      <Button label="Review weak areas" accent="coral" onPress={() => {
+        setTopic(session.subject || session.topic || topic); setMode('review'); setCount('2');
+        setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setSession(null);
+      }} />
       <Button label="Practise again" variant="secondary" accent="coral" icon={{ ios: 'arrow.clockwise', android: 'refresh' }} onPress={() => setSession(null)} />
     </Card>}
   </Screen>;

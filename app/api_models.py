@@ -131,6 +131,7 @@ class ExplainResponse(BaseModel):
 
 
 class Card(BaseModel):
+    citation: dict | None = None
     id: str
     front: str
     back: str

@@ -45,6 +45,7 @@ def validated_batches(llm, render: Callable, parse: Callable, batch_model: type[
                 if len(entries) > count:
                     raise ValueError('Too many items in batch')
                 current = set()
+                checked = []
                 for entry in entries:
                     item = entry.model_dump(exclude_none=True)
                     identity = item[unique_key].strip().casefold()
@@ -52,8 +53,9 @@ def validated_batches(llm, render: Callable, parse: Callable, batch_model: type[
                         raise ValueError('Repeated item')
                     if validate:
                         validate(item)
+                    checked.append(item)
                     current.add(identity)
-                items.extend(entry.model_dump(exclude_none=True) for entry in entries)
+                items.extend(checked)
                 seen.update(current)
                 break
             except (ValueError, TypeError) as exc:

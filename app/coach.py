@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field, model_validator
 
 from app import db as pgdb
+from app import evidence
 from app.config import get_settings
 from app.session_stores import PgSessions, SqliteSessions, open_postgres, open_sqlite, sqlite_sessions
 from app.model_catalog import require_model
@@ -41,6 +42,7 @@ class Start(BaseModel):
 
 
 class Question(BaseModel):
+    quote: str | None = evidence.quote_field()
     type: Literal['mcq', 'true_false', 'short_answer', 'free_response']
     question: str = Field(min_length=1)
     drawing_required: bool = False
@@ -86,6 +88,8 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
     questions = []
     schema = QuestionBatch.model_json_schema()
     schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt', 'explanation']
+    if req.evidence == 'notes':
+        evidence.require_quote(schema['$defs']['Question'])
     if not req.supports_drawing:
         schema['$defs']['Question']['properties']['drawing_required'] = {'type': 'boolean', 'const': False}
     required_type = 'free_response' if req.mode == 'interview' else req.question_type
@@ -191,8 +195,8 @@ def public(session: dict) -> dict:
     question = None
     if not done:
         question = {k: v for k, v in session['questions'][index].items()
-                    if k not in ('answer', 'explanation')}
-    return dict(id=session['id'], topic=session['topic'], mode=session['mode'],
+                    if k not in ('answer', 'explanation', 'quote', 'citation')}
+    return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
                 model=session['model'], index=index, total=len(session['questions']),
                 deadline=session['deadline'], question=question, done=done,
                 grounding=session['grounding'], sources=session['sources'],
@@ -240,6 +244,7 @@ def start(req: Start):
             docs.append(doc)
     if req.evidence == 'notes' and not docs:
         raise HTTPException(422, 'No matching indexed notes. Check upload status or choose a more specific topic.')
+    material = evidence.passages(docs) if req.evidence == 'notes' else []
     context = _build_context(docs)
     grounding = 'documents' if docs else 'model-general knowledge'
     try:
@@ -247,6 +252,8 @@ def start(req: Start):
         if len(questions) != req.n:
             raise ValueError(f'Expected {req.n} questions; received {len(questions)}')
         for q in questions:
+            if material:
+                q['citation'] = evidence.locate(q.get('quote'), material)
             if q['type'] == 'mcq' and (set(q['options']) != set('ABCD') or q['answer'] not in q['options']):
                 raise ValueError('Invalid MCQ options')
             if q['type'] == 'true_false' and q['answer'].lower() not in ('true', 'false'):
@@ -268,7 +275,7 @@ def start(req: Start):
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
                    deadline=now + req.minutes * 60 if req.mode == 'exam' and req.minutes else 0,
-                   context=context, grounding=grounding, sources=[dict(source=d.metadata.get('source', 'unknown'),
+                   context=context, material=material, grounding=grounding, sources=[dict(source=d.metadata.get('source', 'unknown'),
                    page=d.metadata.get('page', '?')) for d in docs], followed_up=False)
     with connect() as db:
         save(db, session)
@@ -317,7 +324,14 @@ def answer(session_id: str, req: Answer):
     session['answers'].append(dict(question=q['question'], topic=q['topic'],
         answer=req.answer, confidence=req.confidence, seconds=round(submitted_at - session['last_answer']),
         question_type=q['type'], grounding=session['grounding'],
-        result=result, reference=q['answer'], explanation=q['explanation']))
+        result=result, citation=q.get('citation'), reference=q['answer'],
+        reference_text=q.get('options', {}).get(q['answer'], q['answer']), explanation=q['explanation']))
+    def verified(candidate: Question):
+        item = candidate.model_dump()
+        if session.get('material'):
+            item['citation'] = evidence.locate(candidate.quote, session['material'])
+        return item
+
     # Probe separate answers, not a recursive chain of follow-ups.
     probes = session.get('probes', int(session.get('followed_up', False)))
     if session['mode'] == 'interview' and not q.get('probe') and probes < 2:
@@ -333,7 +347,7 @@ def answer(session_id: str, req: Answer):
                 raise ValueError('Follow-up repeats an existing question')
             if follow.type != 'free_response':
                 raise ValueError('Interview follow-up must be written')
-            session['questions'].insert(index + 1, dict(follow.model_dump(), probe=True))
+            session['questions'].insert(index + 1, dict(verified(follow), probe=True))
             session['probes'] = probes + 1
         except Exception:
             pass
@@ -347,7 +361,7 @@ def answer(session_id: str, req: Answer):
             adapted = Question.model_validate(_extract_json(
                 _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
             if adapted.type == expected_type and (not adapted.drawing_required or session.get('supports_drawing', True)):
-                session['questions'][index + 1] = {**adapted.model_dump(), 'adaptive': True}
+                session['questions'][index + 1] = {**verified(adapted), 'adaptive': True}
         except Exception:
             pass
     session['last_answer'] = time.time()
