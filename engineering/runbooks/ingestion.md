@@ -39,3 +39,9 @@ must not be included in operational logs.
 ### Browser queue refresh
 
 One visible, online tab fetches count, sources and jobs together. While work is queued it checks every five seconds. When idle it checks every two minutes to discover changes made on another device. Hidden and offline tabs skip scheduled requests. Focus, visibility and reconnection events share an outstanding read. The panel retains the last useful result and offers a manual refresh when a read fails. An acknowledged clear discards the old snapshot immediately.
+
+### Original files and retry limits
+
+Successful indexing removes its staged original immediately. A rejected batch attempts to remove every staged file, including a partially written last file. A full disk or quota during staging returns HTTP 507. No job is admitted for that batch. Failed jobs retain the original for a manual retry. Both new jobs and retries count toward the same 20 pending or running jobs per workspace. A capacity refusal leaves a failed job eligible for retry.
+
+The worker sweeps on startup and hourly. It expires completed and failed rows older than `JOB_RETENTION_DAYS` (default seven) and removes old originals that no pending, running or retryable job references. Active jobs are protected regardless of file age. After a cleanup failure, check storage and permissions before the next sweep. Monitor `tayarishe_ingestion_staged_bytes` after each sweep, `tayarishe_ingestion_jobs` by state, and increases in `tayarishe_ingestion_cleanup_errors_total`. These are worker process metrics. A deployment must collect them from the worker to observe them outside that process.

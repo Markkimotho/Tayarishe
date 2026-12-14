@@ -85,3 +85,26 @@ def test_mixed_scans_reconcile_by_file_without_exposing_staging_paths():
     assert 'path' not in json.dumps(jobs) and 'payload' not in json.dumps(jobs)
     assert client.post(f"/api/kb/jobs/{jobs['scan.pdf']['id']}/retry").json()['source'] == 'scan.pdf'
     assert get_job(admitted[0]['id'])['state'] == 'completed'
+
+
+def test_partial_disk_write_rolls_back_the_batch_and_reports_storage_unavailable(monkeypatch):
+    import errno
+    from pathlib import Path
+    from app.config import get_base_settings
+
+    original = Path.write_bytes
+    attempts = []
+
+    def short_write(path, data):
+        attempts.append(path)
+        if len(attempts) == 1:
+            return original(path, data)
+        original(path, data[:4])
+        raise OSError(errno.ENOSPC, 'private filesystem detail')
+
+    monkeypatch.setattr(Path, 'write_bytes', short_write)
+    files = [('files', (name, b'%PDF-1.4', 'application/pdf')) for name in ('one.pdf', 'two.pdf')]
+    response = client.post('/api/kb/jobs/upload', files=files)
+    assert response.status_code == 507 and 'private' not in response.text
+    assert len(attempts) == 2 and not list(Path(get_base_settings().jobs_dir).rglob('*.pdf'))
+    assert not client.get('/api/kb/jobs').json()['jobs']
