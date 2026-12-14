@@ -8,7 +8,7 @@ import { MasteryDial } from '@/components/illustrations';
 import Markdown from '@/components/markdown';
 import { Body, Button, Card, Field, Icon, Notice, Pill, PressableScale, Screen, Segmented, type IconName } from '@/components/ui';
 import { EASE_IN_OUT, EASE_OUT } from '@/constants/motion';
-import { Fonts, Radius } from '@/constants/theme';
+import { accentColors, Fonts, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
@@ -43,6 +43,7 @@ export function Study() {
   const dark = useColorScheme() === 'dark';
   const { profile, workspace } = useProfile();
   const accent = profile.accent;
+  const { gradient, ink } = accentColors(colors, accent);
   const name = profile.display_name.trim();
   const [mode, setMode] = useState<Mode>('notes');
   const [threads, setThreads] = useState<Record<Mode, string>>(() => ({ notes: newThread(), tutor: newThread(), code: newThread() }));
@@ -224,24 +225,24 @@ export function Study() {
     }} />}
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: colors[accent] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
+      <View style={[styles.emptyIcon, { backgroundColor: gradient[0] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{current.hint}</Text>
       <View style={styles.ideas}>
         {ideas.map(idea => <PressableScale key={idea} onPress={() => setInput(idea)} accessibilityLabel={`Use suggestion: ${idea}`}
           style={[styles.idea, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Icon name={{ ios: 'sparkle', android: 'auto_awesome' }} size={14} color={colors[accent]} />
+          <Icon name={{ ios: 'sparkle', android: 'auto_awesome' }} size={14} color={ink} />
           <Text style={[styles.ideaText, { color: colors.text }]}>{idea}</Text>
         </PressableScale>)}
       </View>
       {mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="secondary" accent={accent} icon={{ ios: 'plus.circle.fill', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
     </Card> : messages.map((m, i) => <Animated.View key={`${mode}-${i}`} entering={reduced || i < messages.length - 2 ? undefined : ENTER_BUBBLE}>
       {m.role === 'you'
-        ? <View style={[styles.mine, { backgroundColor: colors[accent] }]}><Text style={styles.mineText}>{m.text}</Text></View>
+        ? <View style={[styles.mine, { backgroundColor: gradient[0] }]}><Text style={styles.mineText}>{m.text}</Text></View>
         : <View style={styles.palRow}>
           <View style={[styles.avatar, { backgroundColor: colors.brand }]}><View style={[styles.avatarInner, { backgroundColor: colors.mint }]} /></View>
           <View style={[styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {m.text ? <AnswerMarkdown text={m.text} dark={dark} />
-              : busy && i === messages.length - 1 ? <Typing color={colors[accent]} /> : null}
+              : busy && i === messages.length - 1 ? <Typing color={ink} /> : null}
             {m.incomplete && <Body muted>{m.incomplete} · incomplete reply</Body>}
             {m.incomplete && i === messages.length - 1 && !busy && !input && <Button variant="secondary" compact
               label="Edit and retry" onPress={() => setInput(messages[i - 1].text)} />}
@@ -285,8 +286,8 @@ export function Study() {
           placeholder="Ask anything…" style={styles.composerInput} />
       </View>
       {busy
-        ? <SendButton label="Stop" icon={{ ios: 'stop.fill', android: 'stop' }} color={colors.coral} onPress={stop} />
-        : <SendButton label="Send" icon={{ ios: 'arrow.up', android: 'arrow_upward' }} color={colors[accent]} disabled={!input.trim()} onPress={() => void send()} />}
+        ? <SendButton label="Stop" icon={{ ios: 'stop.fill', android: 'stop' }} color={accentColors(colors, 'coral').gradient[0]} onPress={stop} />
+        : <SendButton label="Send" icon={{ ios: 'arrow.up', android: 'arrow_upward' }} color={gradient[0]} disabled={!input.trim()} onPress={() => void send()} />}
     </View>
   </Screen>;
 }

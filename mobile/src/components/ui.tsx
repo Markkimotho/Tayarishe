@@ -91,7 +91,7 @@ export function Card({ children, style, tone = 'surface', accent = 'blue' }: {
 
 export function Pill({ label, icon, accent = 'blue' }: { label: string; icon?: IconName; accent?: Accent }) {
   const colors = useTheme();
-  const { main, soft } = accentColors(colors, accent);
+  const { ink: main, soft } = accentColors(colors, accent);
   return <View style={[styles.pill, { backgroundColor: soft }]}>
     {icon && <Icon name={icon} size={14} color={main} />}
     <Text style={[styles.pillText, { color: main }]}>{label}</Text>
@@ -104,11 +104,7 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
   label: string; onPress: () => void; variant?: Variant; accent?: Accent; icon?: IconName; disabled?: boolean; busy?: boolean; compact?: boolean;
 }) {
   const colors = useTheme();
-  const { deep, soft } = accentColors(colors, accent);
-  const fill: Record<Accent, [string, string]> = {
-    blue: ['#1755a8', '#153e83'], green: ['#11674c', '#07513a'],
-    amber: ['#894900', '#713700'], coral: ['#aa3540', '#882636'],
-  };
+  const { deep, soft, gradient } = accentColors(colors, accent);
   const foreground = variant === 'primary' ? '#ffffff' : variant === 'danger' ? colors.danger : colors.text;
   const inner = busy ? <ActivityIndicator color={foreground} /> : <>
     {icon && <Icon name={icon} size={18} color={foreground} />}
@@ -120,7 +116,7 @@ export function Button({ label, onPress, variant = 'primary', accent = 'blue', i
     {variant === 'primary'
       // The shadow sits on a solid layer under the gradient so iOS can rasterise it cheaply.
       ? <View style={[styles.primaryShadow, { shadowColor: deep, backgroundColor: deep, borderRadius: Radius.md }]}>
-        <LinearGradient colors={fill[accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
+        <LinearGradient colors={gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={shape}>{inner}</LinearGradient>
       </View>
       : <View style={[shape, { backgroundColor: variant === 'secondary' ? soft : variant === 'danger' ? colors.dangerSoft : 'transparent' }]}>{inner}</View>}
   </PressableScale>;
@@ -135,12 +131,12 @@ export function Field({ label, hideLabel, accent = 'blue', ...props }: TextInput
   return <View style={styles.field}>
     {!hideLabel && <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>}
     <View>
-      <TextInput accessibilityLabel={label} placeholderTextColor={colors.textFaint} {...props}
+      <TextInput accessibilityLabel={label} placeholderTextColor={colors.textSecondary} {...props}
         onFocus={e => { highlight(1); props.onFocus?.(e); }} onBlur={e => { highlight(0); props.onBlur?.(e); }}
         style={[styles.input, { color: colors.text, backgroundColor: colors.surface,
           borderColor: colors.border }, props.style]} />
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.focusRing,
-        { borderColor: accentColors(colors, accent).main }, ring]} />
+        { borderColor: accentColors(colors, accent).ink }, ring]} />
     </View>
   </View>;
 }
@@ -174,7 +170,7 @@ export function Segmented<T extends string>({ options, value, onChange, accent =
     selection.set(reduced ? index : withTiming(index, { duration: SMALL_STATE_MS, easing: EASE_IN_OUT }));
   }, [index, reduced, selection]);
   const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: selection.get() * segment }] }));
-  const { main } = accentColors(colors, accent);
+  const { ink: main } = accentColors(colors, accent);
   return <View accessibilityRole="tablist" onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
     style={[styles.segmented, { backgroundColor: colors.backgroundElement }]}>
     {segment > 0 && <Animated.View pointerEvents="none" style={[styles.indicator, { width: segment, backgroundColor: colors.surface, shadowColor: colors.shadow }, indicator]} />}
@@ -196,14 +192,14 @@ export function OptionButton({ letter, text, state = 'idle', onPress, disabled, 
   letter: string; text: string; state?: OptionState; onPress: () => void; disabled?: boolean; accent?: Accent;
 }) {
   const colors = useTheme();
-  const { main, soft } = accentColors(colors, accent);
+  const { ink: main, soft } = accentColors(colors, accent);
   const tone = state === 'correct' ? { bg: colors.successSoft, fg: colors.success } : state === 'wrong' ? { bg: colors.dangerSoft, fg: colors.danger } : { bg: colors.surface, fg: main };
   return <PressableScale onPress={onPress} disabled={disabled} accessibilityLabel={`${letter}. ${text}`}
     accessibilityHint={state === 'correct' ? 'Correct answer' : state === 'wrong' ? 'Your answer, incorrect' : undefined}
     style={[styles.option, { backgroundColor: tone.bg, borderColor: state === 'idle' || state === 'dim' ? colors.border : tone.fg }, state === 'dim' && styles.faded]}>
     <View style={[styles.letter, { backgroundColor: state === 'idle' || state === 'dim' ? soft : tone.fg }]}>
       {state === 'correct' || state === 'wrong'
-        ? <Icon name={state === 'correct' ? { ios: 'checkmark', android: 'check' } : { ios: 'xmark', android: 'close' }} size={14} color="#ffffff" />
+        ? <Icon name={state === 'correct' ? { ios: 'checkmark', android: 'check' } : { ios: 'xmark', android: 'close' }} size={14} color={colors.surface} />
         : <Text style={[styles.letterText, { color: main }]}>{letter}</Text>}
     </View>
     <Text style={[styles.optionText, { color: colors.text }]}>{text}</Text>
