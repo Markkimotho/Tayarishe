@@ -98,3 +98,81 @@ it('shows who the learner is and links to edit the profile', async () => {
   expect(screen.getByRole('link', { name: 'Edit profile' })).toHaveAttribute('href', '/setup?edit=1');
   spy.mockRestore();
 });
+
+it('keeps the balance available when history fails and retries after reconnect', async () => {
+  api.getHistory.mockRejectedValueOnce(new Error('offline'));
+  render(<Account />);
+  expect(await screen.findByText('1,234')).toBeVisible();
+  expect(screen.getByText(/Could not load activity/)).toBeVisible();
+  expect(screen.queryByText('No activity yet.')).toBeNull();
+  window.dispatchEvent(new Event('online'));
+  await screen.findByText('Credits purchased');
+  expect(screen.queryByText(/Could not load activity/)).toBeNull();
+});
+
+it('distinguishes an unknown closing balance from zero and keeps deletion available', async () => {
+  api.getBalance.mockRejectedValue(new Error('offline'));
+  render(<Account />);
+  await screen.findByText('Credits purchased');
+  await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+  expect(await screen.findByText(/Cannot verify your current balance or holds/)).toBeVisible();
+  await userEvent.type(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+  expect(screen.getByRole('button', { name: 'Permanently delete my account' })).toBeEnabled();
+});
+
+it('rechecks held credits on confirmation and warns after a stale balance', async () => {
+  render(<Account />);
+  await screen.findByText('1,234');
+  api.getBalance.mockResolvedValue({ ...balance, available_credits: 0, reserved_credits: 0.125 });
+  await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+  expect(await screen.findByText(/0.125 credits are still held/)).toBeVisible();
+  expect(screen.queryByText(/1,234 remaining credits/)).toBeNull();
+  api.getBalance.mockRejectedValueOnce(new Error('offline'));
+  window.dispatchEvent(new Event('focus'));
+  expect(await screen.findByText(/Cannot verify your current balance or holds/)).toBeVisible();
+  expect(screen.queryByText(/0.125 credits are still held/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh account' }));
+  expect(await screen.findByText(/0.125 credits are still held/)).toBeVisible();
+});
+
+it('follows empty history pages without duplicating entries or falsely reporting no activity', async () => {
+  const entry = { id: 3, when: '2026-11-17', label: 'Usage correction', credits: 1 };
+  api.getHistory.mockResolvedValueOnce({ entries: [], next_before_id: 6 })
+    .mockResolvedValueOnce({ entries: [entry], next_before_id: 3 })
+    .mockResolvedValueOnce({ entries: [entry, { ...entry, id: 1, label: 'Refund' }], next_before_id: null });
+  render(<Account />);
+  await screen.findByText('1,234');
+  expect(screen.queryByText('No activity yet.')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show older activity' }));
+  await screen.findByText('Usage correction');
+  await userEvent.click(screen.getByRole('button', { name: 'Show older activity' }));
+  expect(await screen.findByText('Refund')).toBeVisible();
+  expect(screen.getAllByText('Usage correction')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Show older activity' })).toBeNull();
+});
+
+it('keeps account closure available to an authenticated learner without billing', async () => {
+  const { setTokenProvider, resetAccessForTests } = await import('../api/access');
+  setTokenProvider(async () => 'hosted');
+  try {
+    api.getBalance.mockRejectedValueOnce(Object.assign(new Error('Billing is not enabled.'), { status: 404 }));
+    render(<Account />);
+    await screen.findByText(/Billing is unavailable/);
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Delete my account' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Buy 5,000/ })).toBeNull();
+  } finally {
+    resetAccessForTests();
+  }
+});
+
+it('does not refresh a different account from a late checkout callback', async () => {
+  api.startCheckout.mockResolvedValue({ transaction_id: 'txn_2', client_token: 'client', environment: 'sandbox' });
+  pay.openCheckout.mockResolvedValueOnce(undefined);
+  const view = render(<Account />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Buy 5,000 credits for $5' }));
+  await waitFor(() => expect(pay.openCheckout).toHaveBeenCalledOnce());
+  view.unmount();
+  pay.openCheckout.mock.calls[0][1]();
+  expect(api.getBalance).toHaveBeenCalledOnce();
+});

@@ -29,6 +29,7 @@ export function setTokenProvider(provider: (() => Promise<string | null>) | null
   invalidate();
 }
 export function setUnauthorizedHandler(handler: (() => void) | null) { onUnauthorized = handler; }
+export function hasHostedSession() { return tokenProvider !== null; }
 export function endSession() {
   setTokenProvider(null);
   onUnauthorized?.();

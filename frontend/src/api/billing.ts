@@ -24,7 +24,7 @@ export interface HistoryEntry { id: number; when: string; label: string; credits
 export interface Checkout { transaction_id: string; client_token: string; environment: 'sandbox' | 'live' }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await apiFetch(path, init);
+  const response = await apiFetch(path, init ?? { signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     let detail = response.statusText;
     try { detail = (await response.json()).detail ?? detail; } catch { /* not JSON */ }
