@@ -82,3 +82,17 @@ only against a disposable workspace: it deliberately adds public study material,
 waits for ingestion, and checks streamed chat tokens/completion. This requires real
 installed models and external search connectivity; the deterministic browser smoke
 script uses mocked dependencies and is separate from the deployment exercise.
+
+### Rehearse a pgvector upgrade
+
+Use two isolated PostgreSQL 16 installations, one with pgvector 0.6.2 and the other with 0.8.7. Run as a non-root user with a writable private temporary directory. The drill creates synthetic HNSW data under /tmp and uses private Unix sockets with TCP disabled. It never connects to the application URL.
+
+```bash
+python -m scripts.vector_upgrade_drill --old-bin /path/to/legacy/bin --new-bin /path/to/candidate/bin
+```
+
+For a restored volume, stop writes, record a recovery checkpoint, take a verified snapshot and keep the original binaries. Start only a copy with the matching PostgreSQL major and new library. Check the installed version with `SELECT extversion FROM pg_extension WHERE extname='vector'`. A binary replacement alone leaves the database version unchanged. After verifying the backup, run `ALTER EXTENSION vector UPDATE TO '0.8.7'` on the isolated copy. Run the app migrations and check readiness, nearest neighbours and workspace boundaries before cutover. The app never upgrades an installed extension automatically.
+
+If validation fails, stop the candidate and return to the pre-upgrade snapshot with its original compatible app and library. Never start the new app against the old extension. Reconcile any post-checkpoint writes before restoring access.
+
+The local rehearsal with PostgreSQL 16.10 verified rejection of the old installation, rollback of the failed migration, preservation of the sample after upgrade and a successful read on the original rollback copy. It also caught an old library paired with newer catalog metadata. This drill excludes provider snapshots and live traffic.
