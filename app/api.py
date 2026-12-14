@@ -585,7 +585,7 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
     status = "success"
     try:
         questions = generate_questions(
-            strict=True, topic=req.topic.strip(),
+            strict=True, topic=req.topic.strip(), source=req.source,
             question_type=req.question_type,
             n=req.n,
             difficulty=req.difficulty,
@@ -665,7 +665,7 @@ def flashcards_generate(req: GenerateDeckRequest) -> Deck:
     start = time.perf_counter()
     status = "success"
     try:
-        return Deck(**fc.generate_deck(req.topic, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+        return Deck(**fc.generate_deck(req.topic, source=req.source, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
     except NoEvidence as exc:
         status = 'no_evidence'
         raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc

@@ -102,6 +102,7 @@ class AgentRequest(StudyRequest):
 
 
 class QuizGenerateRequest(StudyRequest):
+    source: str | None = Field(default=None, min_length=1, max_length=512)
     topic: str = Field(min_length=1)
     question_type: Literal["mcq", "true_false", "short_answer", "mixed"] = "mcq"
     n: int = Field(default=10, ge=1, le=20)
@@ -166,6 +167,7 @@ class CardInput(BaseModel):
 
 
 class GenerateDeckRequest(StudyRequest):
+    source: str | None = Field(default=None, min_length=1, max_length=512)
     topic: str = Field(min_length=1)
     n: int = Field(default=10, ge=1, le=50)
     model: str | None = None

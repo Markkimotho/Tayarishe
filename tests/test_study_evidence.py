@@ -53,3 +53,12 @@ def test_deck_and_quiz_verify_passages(valid):
 def test_short_topic_aliases_and_distractors(query, expected, unrelated):
     doc = Document(page_content=expected)
     assert relevant_documents(query, [Document(page_content=unrelated), doc]) == [doc]
+
+
+@pytest.mark.parametrize('query,text', [
+    ('Go', 'Go to the library.'), ('C#', 'Play the C sharp minor scale on piano.'),
+    ('ML', 'Add 100 ML milk.'), ('AI', 'Rain and fair weather.'),
+    ('SQL', 'NoSQL storage.'), ('C++', 'C and C# syntax.'), ('O(n)', 'O(1) versus O(n²).'),
+])
+def test_technical_distractors_abstain(query, text):
+    assert not relevant_documents(query, [Document(page_content=text)])

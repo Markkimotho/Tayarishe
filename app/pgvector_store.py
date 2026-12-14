@@ -89,8 +89,14 @@ class PgVectorStore(VectorStore):
         literal = _literal(self._embeddings.embed_query(query))
         with db.transaction() as conn:
             conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
-            rows = conn.execute('SELECT content, metadata FROM app.chunks WHERE workspace = %s AND collection = %s '
-                                'ORDER BY embedding <=> %s::vector LIMIT %s', (self.workspace, self.collection, literal, k)).fetchall()
+            query_sql = 'SELECT content, metadata FROM app.chunks WHERE workspace = %s AND collection = %s '
+            params = [self.workspace, self.collection]
+            if kwargs.get('filter') is not None:
+                source = kwargs['filter']['source']
+                query_sql += 'AND source = %s '
+                params.append(source)
+            rows = conn.execute(query_sql + 'ORDER BY embedding <=> %s::vector LIMIT %s',
+                                (*params, literal, k)).fetchall()
         return [Document(page_content=r['content'], metadata=r['metadata']) for r in rows]
 
 

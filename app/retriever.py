@@ -28,12 +28,16 @@ def technical_topics(text, *, query=False):
     found = {term for term, pattern in _PATTERNS.items() if pattern.search(text)}
     if 'go' in found and not _GO_CONTEXT.search(text):
         # Lowercase "go" in ordinary prose is a verb. Keep standalone searches.
-        if not re.search(r'\b(?:Go|GO)\b', text) and not (query and text.strip().lower() == 'go'):
+        if (re.search(r'\bgo\s+(?:to|for|out|home|back|away|outside|shopping)\b', text, re.I)
+                or not re.search(r'\b(?:Go|GO)\b', text) and not (query and text.strip().lower() == 'go')):
             found.remove('go')
     if 'ml' in found and not query:
         without_measures = re.sub(r'\b\d+(?:\.\d+)?\s*ml\b', '', text, flags=re.I)
         if not _PATTERNS['ml'].search(without_measures):
             found.remove('ml')
+    if 'c#' in found and not query and re.search(r'\b(?:chord|piano|music|minor|major|scale|semitone)\b', text, re.I):
+        if not re.search(r'(?:\.net|\b(?:compiler|async|programming|class|linq|runtime)\b)', text, re.I):
+            found.remove('c#')
     return found
 
 
@@ -52,11 +56,12 @@ def relevant_documents(query, docs):
     return [doc for doc in docs if terms & _words(doc.page_content)]
 
 
-def get_retriever(top_k: int | None = None, *, inventory: bool = False):
+def get_retriever(top_k: int | None = None, *, inventory: bool = False, source: str | None = None):
     k = top_k if top_k is not None else get_settings().top_k
     try:
         store = get_vectorstore()
-        retriever = store.as_retriever(search_type="similarity", search_kwargs={"k": k})
+        filters = {"filter": {"source": source}} if source is not None else {}
+        retriever = store.as_retriever(search_type="similarity", search_kwargs={"k": k, **filters})
         if inventory:
             return retriever
 
@@ -65,9 +70,11 @@ def get_retriever(top_k: int | None = None, *, inventory: bool = False):
                 # Embedders can tie the symbols in C# and C++. Filter before
                 # cutting the result to k, without an extra embedding request.
                 if technical_topics(query, query=True):
-                    candidates = store.similarity_search(query, k=max(k, min(32, 8 * k)))
+                    candidates = store.similarity_search(query, k=max(k, 64), **filters)
                 else:
                     candidates = retriever.invoke(query)
+                if source is not None:
+                    candidates = [d for d in candidates if d.metadata.get('source') == source]
                 return relevant_documents(query, candidates)[:k]
             except Exception:
                 RETRIEVAL_FAILURES.inc()

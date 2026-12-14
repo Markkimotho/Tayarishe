@@ -29,6 +29,7 @@ router = APIRouter(prefix='/api/coach', tags=['Preparation coach'])
 
 
 class Start(BaseModel):
+    source: str | None = Field(default=None, min_length=1, max_length=512)
     profile: PromptProfile = Field(default_factory=PromptProfile)
     learner: str = Field(min_length=1, max_length=100)
     topic: str = Field(min_length=1, max_length=500)
@@ -292,12 +293,14 @@ def history(learner: str):
 def start(req: Start):
     from app import profile as profile_store
     req = req.model_copy(update={'profile': profile_store.tailor(req.profile)})   # pitched to the learner's profile
+    if req.source is not None and req.evidence != 'notes':
+        raise HTTPException(422, 'Use notes-only practice with a selected source.')
     model = require_model(req.model)
     with connect() as db:
         weak = weak_topics(db, req.learner, req.topic) if req.mode == 'review' else []
     focus = ', '.join(weak) if weak else req.topic.strip()
     try:
-        candidates = [] if req.evidence == 'general' else get_retriever(top_k=8).invoke(focus)
+        candidates = [] if req.evidence == 'general' else get_retriever(top_k=8, source=req.source).invoke(focus)
     except SafetyError:
         raise
     except Exception as exc:

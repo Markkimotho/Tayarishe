@@ -218,3 +218,23 @@ def test_upload_pdf_to_top_one_retrieval_for_all_seven_topics(monkeypatch):
         assert hits[0].metadata['source'] == 'tech.pdf' and sentence in hits[0].page_content
         print(f'{query} -> tech.pdf page {page + 1}')
     assert not search.invoke('thermodynamics')
+
+
+def test_selected_source_filters_before_candidate_limit_and_respects_owner():
+    from app.retriever import get_retriever
+    token = as_user('u-owner')
+    try:
+        store = vectorstore.get_vectorstore()
+        store.add_documents([doc('SQL ' * 8 + f'table {i}', source='crowded.pdf', id=str(i)) for i in range(90)])
+        store.add_documents([doc('Structured Query Language joins relational tables.', source='chosen.pdf')])
+        for query in ['SQL', 'relational']:
+            found = get_retriever(1, source='chosen.pdf').invoke(query)
+            assert [d.metadata['source'] for d in found] == ['chosen.pdf']
+        assert not get_retriever(1, source='nonexistent.pdf').invoke('SQL')
+        other = as_user('u-other')
+        try:
+            assert not get_retriever(1, source='chosen.pdf').invoke('SQL')
+        finally:
+            workspace_id.reset(other)
+    finally:
+        workspace_id.reset(token)

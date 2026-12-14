@@ -131,7 +131,7 @@ def generate_questions(
     model: str | None = None,
     top_k: int = 8,
     profile: PromptProfile | None = None,
-    strict: bool = False,
+    strict: bool = False, source: str | None = None,
 ) -> list[dict]:
     """Generate quiz questions from the knowledge base on a given topic.
 
@@ -139,7 +139,7 @@ def generate_questions(
     Returns a list of question dicts (at most n).
     Returns [] when the knowledge base has no relevant content.
     """
-    retriever = get_retriever(top_k=top_k)
+    retriever = get_retriever(top_k=top_k, source=source)
     docs = retriever.invoke(topic)
     if not docs:
         logger.warning('No relevant documents found for quiz generation')

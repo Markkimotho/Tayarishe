@@ -468,3 +468,12 @@ def test_exam_reports_pacing_separately_from_attempted_misses(scores, overall, m
     if not missed:
         assert not result['weak']
     assert summary(dict(state, finished=True))['timed_out'] == 0
+
+
+def test_selected_source_never_falls_back_to_another_file_or_general(local_runtime):
+    llm, retrieval = local_runtime
+    payload = dict(topic='SQL', evidence='notes', source='selected.pdf', learner='alice', model='test:7b')
+    assert client.post('/api/coach/sessions', json=payload).status_code == 422
+    retrieval.assert_called_once_with(top_k=8, source='selected.pdf')
+    assert client.post('/api/coach/sessions', json=dict(payload, evidence='general')).status_code == 422
+    llm.assert_not_called()

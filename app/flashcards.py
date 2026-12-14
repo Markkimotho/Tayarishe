@@ -227,11 +227,11 @@ class CardBatch(BaseModel):
 
 def generate_cards(
     topic: str, n: int = 10, model: str | None = None, top_k: int = 8,
-    profile: 'PromptProfile | None' = None, strict: bool = False,
+    profile: 'PromptProfile | None' = None, strict: bool = False, source: str | None = None,
 ) -> list[dict]:
     """Generate flashcards from KB context. Returns [] if nothing usable."""
     settings = get_settings()
-    docs = get_retriever(top_k=top_k).invoke(topic)
+    docs = get_retriever(top_k=top_k, source=source).invoke(topic)
     if not docs:
         return []
     from app.quiz import _build_context
@@ -273,11 +273,11 @@ def generate_cards(
 
 def generate_deck(
     topic: str, n: int = 10, model: str | None = None, deck_name: str | None = None,
-    profile: 'PromptProfile | None' = None,
+    profile: 'PromptProfile | None' = None, source: str | None = None,
 ) -> dict:
     """Generate cards from the KB and persist them as a new deck."""
     from app.generation import NoEvidence
-    cards = generate_cards(topic, n=n, model=model, profile=profile, strict=True)
+    cards = generate_cards(topic, n=n, model=model, profile=profile, strict=True, source=source)
     if not cards:
         raise NoEvidence()
     name = (deck_name or topic).strip() or topic
