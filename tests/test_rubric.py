@@ -14,3 +14,14 @@ def test_rubric_drives_total_and_pass_threshold():
 
 def test_reasoning_text_is_not_json_evidence():
     assert _extract_json('<think>[invented]</think> {"score": 80}') == {'score': 80}
+
+
+def test_ungradable_or_missing_decision_does_not_award_a_mark():
+    import json
+    model = Mock()
+    for extra in ({}, {'gradable': False}, {'gradable': 'false'}):
+        model.invoke.return_value.content = json.dumps(dict(score=95, feedback='Conflict',
+            rubric=dict(reasoning=40, accuracy=35, clarity=20), **extra))
+        with patch('app.quiz._get_llm', return_value=model):
+            result = validate_answer('Force?', '6 N', '6 J', require_rubric=True)
+        assert result['feedback'].startswith('Could not grade answer:')

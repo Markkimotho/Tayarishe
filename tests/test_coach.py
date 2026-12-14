@@ -233,3 +233,32 @@ def test_strict_coach_verifies_each_excerpt_and_reveals_it_only_after_answering(
     assert 'quote' not in state['question'] and 'citation' not in state['question']
     answer = submit(state).json()['answers'][0]
     assert answer['citation'] == dict(source='physics.pdf', page=2, quote=quote)
+
+
+def test_active_exam_cannot_leak_through_history_or_review():
+    s = start(mode='exam', minutes=1)
+    state = submit(s, 'B').json()
+    history = '/api/coach/history?learner=alice'
+    assert client.get(history).json()['weak_topics'] == []
+    assert start(mode='review')['topic'] == 'Physics'
+    with patch('app.coach.time.time', return_value=state['deadline'] + 1):
+        assert set(client.get(history).json()['weak_topics']) == {'Units', 'Thermodynamics'}
+        final = client.get(f"/api/coach/sessions/{s['id']}?learner=alice").json()
+    missed = final['summary']['topics'][1]
+    assert missed['unanswered'] == 1 and missed['attempts'] == missed['score'] == 0
+
+
+def test_review_prioritises_recent_performance():
+    submit(start(), 'B')
+    for _ in range(5):
+        submit(start())
+    assert client.get('/api/coach/history?learner=alice').json()['weak_topics'] == []
+
+
+def test_repeated_interview_question_is_disclosed(local_runtime):
+    s = start(mode='interview')
+    llm, _ = local_runtime
+    llm.return_value.invoke.return_value.content = json.dumps(QUESTIONS[1])
+    with patch('app.coach.validate_answer', return_value=dict(score=65, feedback='Add assumptions.')):
+        result = submit(s, 'PV=nRT').json()
+    assert result['total'] == 2 and result['notice'] and result['index'] == 1

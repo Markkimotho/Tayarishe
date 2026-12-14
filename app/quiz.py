@@ -31,6 +31,7 @@ class Rubric(BaseModel):
 
 class WrittenEvaluation(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+    gradable: bool = Field(default=True, strict=True)
     score: int = Field(ge=0, le=100)
     feedback: str = Field(min_length=1)
     key_missed: list[str] = []
@@ -234,7 +235,7 @@ def validate_answer(
     context = _build_context(context_docs[:3]) if context_docs else evidence_context
     schema = WrittenEvaluation.model_json_schema()
     if require_rubric:
-        schema['required'].append('rubric')
+        schema['required'].extend(['rubric', 'gradable'])
         schema['properties']['rubric'] = {'$ref': '#/$defs/Rubric'}
     llm = _get_llm(model, temperature=0, response_format=schema)
     prompt = render_prompt('grade_answer', profile=profile,
@@ -247,7 +248,10 @@ def validate_answer(
     )
     try:
         response = llm.invoke([HumanMessage(content=prompt)])
-        result = WrittenEvaluation.model_validate(_extract_json(response.content)).model_dump()
+        evaluation = WrittenEvaluation.model_validate(_extract_json(response.content))
+        if not evaluation.gradable or (require_rubric and 'gradable' not in evaluation.model_fields_set):
+            raise ValueError('No reliable assessment')
+        result = evaluation.model_dump(exclude={'gradable'})
         if require_rubric and result['rubric'] is None:
             raise ValueError('Incomplete grading dimensions')
         if result['rubric'] is not None:

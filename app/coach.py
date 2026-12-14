@@ -168,17 +168,31 @@ def save(db, session: dict):
 
 def summary(session: dict) -> dict:
     topics = {}
-    for answer in session['answers']:
-        entry = topics.setdefault(answer['topic'], {'attempts': 0, 'score': 0, 'missed': []})
+    for i, question in enumerate(session['questions']):
+        entry = topics.setdefault(question['topic'], {'attempts': 0, 'unanswered': 0,
+                                  'score': 0, 'missed': [], 'overconfident': 0})
+        if i >= len(session['answers']):
+            entry['unanswered'] += 1
+            continue
+        answer = session['answers'][i]
         entry['attempts'] += 1
         entry['score'] += answer['result']['score']
+        entry['overconfident'] += int(answer.get('confidence', 3) >= 4 and answer['result']['score'] < 70)
         entry['missed'].extend(answer['result'].get('key_missed', []))
-    breakdown = [dict(topic=topic, attempts=e['attempts'],
-                      score=round(e['score'] / e['attempts']),
+    breakdown = [dict(topic=topic, attempts=e['attempts'], unanswered=e['unanswered'],
+                      overconfident=e['overconfident'], score=round(e['score'] / (e['attempts'] + e['unanswered'])),
                       missed=list(dict.fromkeys(e['missed']))) for topic, e in topics.items()]
     weak = sorted([e for e in breakdown if e['score'] < 70], key=lambda e: e['score'])
     unanswered = len(session['questions']) - len(session['answers'])
-    actions = [f"Review {e['topic']}, explain the missed concepts, then practise again." for e in weak]
+    actions = []
+    for entry in weak:
+        concepts = ', '.join(entry['missed'][:3]) or entry['topic']
+        if entry['overconfident']:
+            actions.append(f"Recheck {concepts}. You were confident in a missed answer. Explain the correction without notes.")
+        elif entry['attempts']:
+            actions.append(f"Review {concepts}, then practise {entry['topic']} again.")
+        else:
+            actions.append(f"Try {entry['topic']} untimed before repeating the exam.")
     if unanswered:
         actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
     elif not actions:
@@ -190,7 +204,7 @@ def summary(session: dict) -> dict:
 
 def public(session: dict) -> dict:
     index = len(session['answers'])
-    done = index >= len(session['questions']) or bool(
+    done = bool(session.get('finished')) or index >= len(session['questions']) or bool(
         session['deadline'] and time.time() >= session['deadline'])
     question = None
     if not done:
@@ -198,20 +212,27 @@ def public(session: dict) -> dict:
                     if k not in ('answer', 'explanation', 'quote', 'citation')}
     return dict(id=session['id'], topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
                 model=session['model'], index=index, total=len(session['questions']),
-                deadline=session['deadline'], question=question, done=done,
+                deadline=session['deadline'], question=question, done=done, notice=session.get('notice'),
                 grounding=session['grounding'], sources=session['sources'],
                 answers=session['answers'] if done or session['mode'] != 'exam' else [], summary=summary(session) if done else None)
 
 
 def weak_topics(db, learner: str, topic: str = "") -> list[str]:
     totals = {}
-    for session in db.all_for(learner):
+    for session in sorted(db.all_for(learner), key=lambda s: s['started'], reverse=True):
+        if session['mode'] == 'exam' and not public(session)['done']:
+            continue
         if topic and session.get('subject', session['topic']).casefold() != topic.strip().casefold():
             continue
-        for a in session['answers']:
-            scores = totals.setdefault(a['topic'], [])
-            scores.append(a['result']['score'])
-    return sorted((t for t, scores in totals.items() if sum(scores) / len(scores) < 70),
+        for i in reversed(range(len(session['questions']))):
+            scores = totals.setdefault(session['questions'][i]['topic'], [])
+            if len(scores) >= 5:
+                continue
+            if i < len(session['answers']):
+                scores.append(session['answers'][i]['result']['score'])
+            elif session['mode'] == 'exam':
+                scores.append(0)
+    return sorted((t for t, scores in totals.items() if scores and sum(scores) / len(scores) < 70),
                   key=lambda t: sum(totals[t]) / len(totals[t]))[:5]
 
 
@@ -326,50 +347,50 @@ def answer(session_id: str, req: Answer):
         question_type=q['type'], grounding=session['grounding'],
         result=result, citation=q.get('citation'), reference=q['answer'],
         reference_text=q.get('options', {}).get(q['answer'], q['answer']), explanation=q['explanation']))
-    def verified(candidate: Question):
-        item = candidate.model_dump()
-        if session.get('material'):
-            item['citation'] = evidence.locate(candidate.quote, session['material'])
-        return item
-
-    # Probe separate answers, not a recursive chain of follow-ups.
+    session.pop('notice', None)
     probes = session.get('probes', int(session.get('followed_up', False)))
-    if session['mode'] == 'interview' and not q.get('probe') and probes < 2:
-        prompt = render_prompt('interview_followup', profile=profile, question=q['question'],
-            student_answer=req.answer, feedback=result['feedback'], context=session.get('context', ''),
-            evidence_mode='documents' if session.get('context') else 'general', schema=Question.model_json_schema())
+    probe = session['mode'] == 'interview' and not q.get('probe') and probes < 2
+    adapt = session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions'])
+    if probe or adapt:
+        expected = 'free_response' if probe else session['questions'][index + 1]['type']
+        schema = Question.model_json_schema()
+        schema['properties']['type']['enum'] = [expected]
+        if session.get('material'):
+            evidence.require_quote(schema)
+        if not session.get('supports_drawing', True):
+            schema['properties']['drawing_required'] = {'type': 'boolean', 'const': False}
+        prior = [dict(question=a['question'][:500], response=a['answer'][:1000],
+                      feedback=a['result']['feedback'][:500]) for a in session['answers'][-4:-1]]
+        prompt = render_prompt('interview_followup' if probe else 'adaptive_question',
+            profile=profile, question=q['question'], student_answer=req.answer, prior_turns=prior,
+            topic=q['topic'], misconceptions=result.get('key_missed', []), feedback=result['feedback'],
+            confidence=req.confidence, expected_type=expected, context=session.get('context', ''),
+            evidence_mode='documents' if session.get('context') else 'general', schema=schema)
         try:
-            follow = Question.model_validate(_extract_json(
-                _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
-            if follow.drawing_required and not session.get('supports_drawing', True):
-                raise ValueError('Text answers only')
-            if any(follow.question.strip().casefold() == old['question'].strip().casefold() for old in session['questions']):
-                raise ValueError('Follow-up repeats an existing question')
-            if follow.type != 'free_response':
-                raise ValueError('Interview follow-up must be written')
-            session['questions'].insert(index + 1, dict(verified(follow), probe=True))
-            session['probes'] = probes + 1
+            candidate = Question.model_validate(_extract_json(
+                _get_llm(session['model'], response_format=schema).invoke([HumanMessage(content=prompt)]).content))
+            if candidate.type != expected or (candidate.drawing_required and not session.get('supports_drawing', True)):
+                raise ValueError('Incompatible question')
+            if any(candidate.question.strip().casefold() == old['question'].strip().casefold() for old in session['questions']):
+                raise ValueError('Repeated question')
+            item = candidate.model_dump()
+            if session.get('material'):
+                item['citation'] = evidence.locate(candidate.quote, session['material'])
+            if probe:
+                session['questions'].insert(index + 1, dict(item, probe=True))
+                session['probes'] = probes + 1
+            else:
+                session['questions'][index + 1] = dict(item, adaptive=True)
+        except SafetyError:
+            raise
         except Exception:
-            pass
-    if session['mode'] in ('recap', 'review') and result['score'] < 70 and index + 1 < len(session['questions']):
-        expected_type = session['questions'][index + 1]['type']
-        prompt = render_prompt('adaptive_question', profile=profile, topic=q['topic'],
-            misconceptions=result.get('key_missed', []), feedback=result['feedback'], confidence=req.confidence,
-            expected_type=expected_type, context=session.get('context', ''),
-            evidence_mode='documents' if session.get('context') else 'general', schema=Question.model_json_schema())
-        try:
-            adapted = Question.model_validate(_extract_json(
-                _get_llm(session['model'], response_format=Question.model_json_schema()).invoke([HumanMessage(content=prompt)]).content))
-            if adapted.type == expected_type and (not adapted.drawing_required or session.get('supports_drawing', True)):
-                session['questions'][index + 1] = {**verified(adapted), 'adaptive': True}
-        except Exception:
-            pass
+            session['notice'] = 'No valid follow-up was available. Your answer was graded and the original set was kept.'
     session['last_answer'] = time.time()
     if session['deadline']:
         session['deadline'] += max(0, session['last_answer'] - submitted_at)
     with connect() as db:
         latest = load(db, session_id, req.learner, for_update=True)
-        if len(latest['answers']) != index:
+        if len(latest['answers']) != index or latest.get('finished'):
             raise HTTPException(409, 'Answer already recorded; refresh this session.')
         save(db, session)
     return public(session)
