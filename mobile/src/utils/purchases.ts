@@ -34,13 +34,16 @@ export async function storePrices(productIds: string[]): Promise<Record<string, 
   return Object.fromEntries(products.map((p: PurchasesStoreProduct) => [p.identifier, p.priceString]));
 }
 
-/** Buy one credit pack. Resolves 'purchased' or 'cancelled'; other failures throw a readable error. */
-export async function buy(productId: string): Promise<'purchased' | 'cancelled'> {
+// Save the pending state before opening the store so termination cannot
+// turn an ambiguous charge into an invitation to buy again.
+export async function buy(productId: string, beforeCharge?: () => Promise<void>): Promise<{ transactionId: string } | 'cancelled'> {
   const [product] = await Purchases.getProducts([productId], PRODUCT_CATEGORY.NON_SUBSCRIPTION);
   if (!product) throw new Error('This credit pack is not available in your store yet.');
+  await beforeCharge?.();
   try {
-    await Purchases.purchaseStoreProduct(product);
-    return 'purchased';
+    const result = await Purchases.purchaseStoreProduct(product);
+    if (!result.transaction?.transactionIdentifier) throw new Error('Missing receipt');
+    return { transactionId: result.transaction.transactionIdentifier };
   } catch (error) {
     if ((error as { userCancelled?: boolean | null }).userCancelled) return 'cancelled';
     throw new Error('Payment status is uncertain. Check your store receipt and credit history before buying again.');

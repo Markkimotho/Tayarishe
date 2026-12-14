@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,7 +11,7 @@ import { Fonts, Radius } from '@/constants/theme';
 import { useProfile, type Profile } from '@/hooks/use-profile';
 import { useSession } from '@/hooks/use-session';
 import { useTheme } from '@/hooks/use-theme';
-import { deleteRequest, getJson } from '@/utils/api';
+import { deleteRequest, getJson, postJson } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
 import { buy, purchasesAvailable, startPurchases, storePrices } from '@/utils/purchases';
 
@@ -31,7 +32,10 @@ export function Account() {
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [cursor, setCursor] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
-  const waitingFor = useRef<{ after: number; amount: number } | null>(null);
+  const [receiptKey, setReceiptKey] = useState('');
+  const charging = useRef(false);
+  const live = useRef(true);
+  const latestRead = useRef(0);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -41,17 +45,30 @@ export function Account() {
   const [deleting, setDeleting] = useState(false);
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refresh = useCallback(async () => {
-    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<Page>('/api/billing/history')]);
-    setBalance(b); setHistory(h.entries); setCursor(h.next_before_id ?? null);
-    const expected = waitingFor.current;
-    if (expected && h.entries.some(row => row.id > expected.after && row.label === 'Credits purchased' && row.credits === expected.amount)) {
-      waitingFor.current = null;
-      haptics.success(); setPending(false); setNotice('Your credit history shows the new top-up.');
+  const refresh = useCallback(async (key = receiptKey) => {
+    const read = ++latestRead.current;
+    const receipt = key ? await SecureStore.getItemAsync(key) : null;
+    let confirmed = '';
+    if (receipt && receipt !== 'unknown') {
+      const result = await postJson<{ status: string }>('/api/billing/store-receipt', { transaction_id: receipt });
+      if (['completed', 'refunded', 'refunded_partially'].includes(result.status)) confirmed = result.status;
     }
-    return h.entries;
-
-  }, []);
+    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<Page>('/api/billing/history')]);
+    if (!live.current || read !== latestRead.current) return false;
+    setBalance(b); setHistory(h.entries); setCursor(h.next_before_id ?? null);
+    if (!receipt) return false;
+    if (!confirmed) {
+      setPending(true);
+      setNotice(receipt === 'unknown' ? 'Payment status is uncertain. Check your store receipt and contact support before buying again.'
+        : 'Store purchase received. Checking for your credits. Please do not buy again.');
+      return false;
+    }
+    await SecureStore.deleteItemAsync(key);
+    setPending(false); setError('');
+    if (confirmed === 'completed') haptics.success();
+    setNotice(confirmed === 'completed' ? 'Purchase confirmed. Your balance has been refreshed.' : 'The store reported a refund. Check your updated balance.');
+    return true;
+  }, [receiptKey]);
 
   useFocusEffect(useCallback(() => {
     void refresh().catch(e => setError(e.message));
@@ -67,11 +84,16 @@ export function Account() {
   };
 
   useEffect(() => {
+    live.current = true;
     (async () => {
       try {
         const p = await getJson<{ packs: Pack[] }>('/api/billing/packs?channel=store');
         setPacks(p.packs);
         const me = await getJson<{ workspace: string }>('/api/auth/me');
+        const key = 'tayarishe.receipt.' + me.workspace;
+        const existing = await SecureStore.getItemAsync(key);
+        if (!live.current) return;
+        setPending(!!existing); setReceiptKey(key);
         if (await startPurchases(me.workspace)) {
           setPrices(await storePrices(p.packs.map(x => x.product_id).filter((x): x is string => !!x)));
         }
@@ -79,32 +101,38 @@ export function Account() {
         setError((e as Error).message);
       }
     })();
-    return () => { if (polling.current) clearTimeout(polling.current); };
+    return () => { live.current = false; if (polling.current) clearTimeout(polling.current); };
   }, []);
 
   const purchase = async (pack: Pack) => {
+    if (charging.current || pending || !receiptKey) return;
+    charging.current = true;
     setError(''); setNotice(''); setBuying(pack.id);
     try {
-      if ((await buy(pack.product_id!)) === 'purchased') {
+      const outcome = await buy(pack.product_id!, async () => {
+        await SecureStore.setItemAsync(receiptKey, 'unknown');
         setPending(true);
-        setNotice('Store purchase received. Checking for your credits. Please do not buy again.');
-        waitingFor.current = { after: history[0]?.id ?? 0, amount: pack.credits };
-        let tries = 0;
-        const poll = async () => {
-          await refresh().catch(() => undefined);
-          if (!waitingFor.current) return;
-          if (++tries < 6) polling.current = setTimeout(poll, 3000);
-          else setNotice('Credits are still pending. Keep your receipt and check history before buying again.');
-        };
-        void poll();
+      });
+      if (outcome === 'cancelled') {
+        await SecureStore.deleteItemAsync(receiptKey);
+        setPending(false);
+        return;
       }
+      await SecureStore.setItemAsync(receiptKey, outcome.transactionId);
+      if (!live.current) return;
+      setPending(true);
+      setNotice('Store purchase received. Checking for your credits. Please do not buy again.');
+      let tries = 0;
+      const poll = async () => {
+        if (!live.current || await refresh(receiptKey).catch(() => false) || !live.current) return;
+        if (++tries < 6) polling.current = setTimeout(poll, 3000);
+        else setNotice('Credits are still pending. Keep your receipt and refresh your balance before buying again.');
+      };
+      void poll();
     } catch (e) {
       setError((e as Error).message);
-      if ((e as Error).message.includes('Payment status is uncertain')) {
-        waitingFor.current = { after: history[0]?.id ?? 0, amount: pack.credits };
-        setPending(true);
-      }
     } finally {
+      charging.current = false;
       setBuying('');
     }
   };
@@ -113,6 +141,7 @@ export function Account() {
     setError(''); setDeleting(true);
     try {
       await deleteRequest('/api/account');
+      if (receiptKey) await SecureStore.deleteItemAsync(receiptKey).catch(() => undefined);
       await signOut();
     } catch (e) {
       setError((e as Error).message);
@@ -150,7 +179,7 @@ export function Account() {
           const label = buying === p.id ? 'Opening the store…' : `${number(p.credits)} credits for ${price}`;
           const accent = (['blue', 'amber', 'green', 'coral'] as const)[i % 4];
           return <View key={p.id} style={styles.packSlot}>
-            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !balance} onPress={() => void purchase(p)}
+            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !receiptKey || !balance} onPress={() => void purchase(p)}
               style={[styles.pack, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }, (!p.available || !p.product_id) && styles.dim]}>
               <View style={[styles.packIcon, { backgroundColor: colors[`${accent}Soft`] }]}>
                 {buying === p.id ? <ActivityIndicator color={colors[accent]} /> : <Icon name={{ ios: 'bolt.fill', android: 'bolt' }} size={18} color={colors[accent]} />}

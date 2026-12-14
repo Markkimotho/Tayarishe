@@ -28,8 +28,8 @@ test('local store prices are shown for the packs', async () => {
 
 test('buying: purchased, cancelled, or a readable failure', async () => {
   mockPurchases.getProducts.mockResolvedValue([{ identifier: 'credits_5000' }]);
-  mockPurchases.purchaseStoreProduct.mockResolvedValueOnce({});
-  expect(await buy('credits_5000')).toBe('purchased');
+  mockPurchases.purchaseStoreProduct.mockResolvedValueOnce({ transaction: { transactionIdentifier: 'store-123' } });
+  expect(await buy('credits_5000')).toEqual({ transactionId: 'store-123' });
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: true });
   expect(await buy('credits_5000')).toBe('cancelled');
   mockPurchases.purchaseStoreProduct.mockRejectedValueOnce({ userCancelled: false, code: '2' });
