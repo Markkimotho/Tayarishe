@@ -50,8 +50,10 @@ export function Cards() {
       if (!deck?.cards?.length) throw new Error('No cards returned. Check your notes and try again.');
       const next = [{ id: deck.id, name: deck.name, card_count: deck.cards.length }, ...decks.filter(d => d.id !== deck.id)];
       setDecks(next);
-      await Promise.all([cached(`deck:${deck.id}`, async () => deck), cached('decks', async () => ({ decks: next }))]);
-      setNotice(deck.cards.length < 10 ? `Created ${deck.cards.length} of 10 cards.` : '');
+      const saved = await Promise.all([cached(`deck:${deck.id}`, async () => deck), cached('decks', async () => ({ decks: next }))]);
+      setNotice([deck.cards.length < 10 ? `Created ${deck.cards.length} of 10 cards.` : '',
+        saved.every(entry => entry.saved) ? 'Available offline.' : 'Saved online. Free up space and reopen the deck to save it offline.',
+      ].filter(Boolean).join(' '));
       setTopic('');
     } catch (e) {
       setError((e as Error).message);

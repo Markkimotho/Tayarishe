@@ -20,7 +20,14 @@ import type { Deck } from './cards';
 const STAGE = ['#1fa774', '#0f3b2c'] as const;        // the logo's greens, deepened into a study stage
 const INK = '#15241d';
 
-export function DeckStudy({ id, startFlipped = false, preview }: { id: string; startFlipped?: boolean; preview?: 'strong' | 'learning' }) {
+interface DeckProps { id: string; startFlipped?: boolean; preview?: 'strong' | 'learning' }
+
+export function DeckStudy(props: DeckProps) {
+  return <DeckRound key={props.id} {...props} />;
+}
+
+function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
+  const [warning, setWarning] = useState('');
   const [deck, setDeck] = useState<Deck | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
@@ -31,8 +38,11 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
   const controls = useRef<DeckControls>(null);
 
   useEffect(() => {
+    let live = true;
     cached(`deck:${id}`, () => getJson<Deck>(`/api/flashcards/${encodeURIComponent(id)}`))
       .then(r => {
+        if (!live) return;
+        if (!r.saved) setWarning('Could not save this deck offline. Check available storage.');
         setDeck(r.value); setOffline(r.offline); setRound(r.value?.cards ?? []);
         if (preview && r.value) {                               // development only: open on the summary
           const cut = Math.round(r.value.cards.length * (preview === 'strong' ? 0.8 : 0.35));
@@ -40,7 +50,8 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
           setPosition(r.value.cards.length);
         }
       })
-      .catch(e => setError((e as Error).message));
+      .catch(e => { if (live) setError((e as Error).message); });
+    return () => { live = false; };
   }, [id, preview]);
 
   const { height: screenHeight } = useWindowDimensions();
@@ -49,7 +60,7 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
   const answer = (a: Answer) => {
     if (!current) return;
     if (a === 'known') haptics.success(); else haptics.snap();
-    recordAnswer(id, current.id, a === 'known').catch(() => undefined);
+    recordAnswer(id, current.id, a === 'known').catch(() => setWarning('Could not save your progress. Check available storage.'));
     recordStudy().catch(() => undefined);
     setResults(r => ({ ...r, [current.id]: a }));
     setFlipped(false);
@@ -71,6 +82,7 @@ export function DeckStudy({ id, startFlipped = false, preview }: { id: string; s
       <Text accessibilityRole="header" numberOfLines={2} style={styles.title}>{deck.name}</Text>
       {!done && <View style={styles.counter}><Text style={styles.counterText}>{`${position + 1} / ${round.length}`}</Text></View>}
     </View>
+    {!!warning && <Notice kind="error" text={warning} />}
     {offline && <Notice text="Offline: studying the copy saved on this phone." />}
     <Segments cards={round} position={position} results={results} />
 
@@ -121,7 +133,9 @@ function Front({ card, deckName }: { card: DeckCard; deckName: string }) {
       <View style={[styles.chip, { backgroundColor: '#dbf4e8' }]}><Text numberOfLines={1} style={[styles.chipText, { color: '#156b4d' }]}>{deckName}</Text></View>
       <Icon name={{ ios: 'questionmark.circle.fill', android: 'help' }} size={22} color="#1fa774" />
     </View>
-    <Text style={[styles.cardText, { color: INK }]}>{card.front}</Text>
+    <ScrollView nestedScrollEnabled contentContainerStyle={styles.readable}>
+      <Text style={[styles.cardText, { color: INK }]}>{card.front}</Text>
+    </ScrollView>
     <View style={styles.hint}><Icon name={{ ios: 'hand.tap.fill', android: 'touch_app' }} size={15} color="#8a9298" />
       <Text style={styles.hintText}>Tap to flip</Text></View>
   </View>;
@@ -135,8 +149,10 @@ function Back({ card }: { card: DeckCard }) {
       <View style={[styles.chip, { backgroundColor: 'rgba(21,107,77,0.14)' }]}><Text style={[styles.chipText, { color: '#156b4d' }]}>Answer</Text></View>
       <Icon name={{ ios: 'lightbulb.fill', android: 'lightbulb' }} size={22} color="#156b4d" />
     </View>
-    <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
-    {card.citation && <Text style={{ color: INK }}>{card.citation.source} · {card.citation.page} · “{card.citation.quote}”</Text>}
+    <ScrollView nestedScrollEnabled contentContainerStyle={styles.readable}>
+      <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
+      {card.citation && <Text style={{ color: INK }}>{card.citation.source} · {card.citation.page} · “{card.citation.quote}”</Text>}
+    </ScrollView>
     <View style={styles.hint}><Text style={[styles.hintText, { color: '#2f6b55' }]}>Swipe right if you knew it</Text></View>
   </View>;
 }
@@ -223,11 +239,12 @@ const styles = StyleSheet.create({
   rounded: { borderRadius: 30 },
   blob: { position: 'absolute', width: 170, height: 170, borderRadius: 999, opacity: 0.8 },
   watermark: { position: 'absolute', right: -20, bottom: -20 },
-  faceTop: { position: 'absolute', top: 22, left: 22, right: 22, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  faceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chip: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, maxWidth: '75%' },
   chipText: { fontFamily: Fonts.bodyBold, fontSize: 13 },
+  readable: { flexGrow: 1, justifyContent: 'center', gap: 14, paddingVertical: 12 },
   cardText: { fontFamily: Fonts.heading, fontSize: 27, lineHeight: 35, letterSpacing: -0.5, textAlign: 'center' },
-  hint: { position: 'absolute', bottom: 20, left: 0, right: 0, flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center' },
+  hint: { flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center' },
   hintText: { fontFamily: Fonts.bodySemi, fontSize: 14, color: '#8a9298' },
   controls: { flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'flex-end' },
   roundSlot: { alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 90 },

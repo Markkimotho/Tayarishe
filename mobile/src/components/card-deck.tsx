@@ -64,6 +64,10 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
     const finish = (finished?: boolean) => {
       'worklet';
       if (finished) scheduleOnRN(onAnswer, answer);
+      else {
+        x.set(0);
+        departing.set(false);
+      }
     };
     const target = side * width * 1.18;
     x.set(tapped
@@ -117,17 +121,17 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
         <Animated.View style={[styles.fill, topStyle]}>
           <Pressable onPress={onFlip} accessibilityRole="button" style={styles.fill}
             accessibilityHint={`Double tap to show the ${flipped ? 'question' : 'answer'}. Swipe right if you knew it, left to keep learning it.`}>
-            <Animated.View style={[styles.face, frontFace]} accessibilityElementsHidden={flipped} importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'}>
+            <Animated.View pointerEvents={flipped ? 'none' : 'auto'} style={[styles.face, frontFace]} accessibilityElementsHidden={flipped} importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'}>
               {renderFront(top)}
             </Animated.View>
-            <Animated.View style={[styles.face, backFace]} accessibilityElementsHidden={!flipped} importantForAccessibility={flipped ? 'auto' : 'no-hide-descendants'}>
+            <Animated.View pointerEvents={flipped ? 'auto' : 'none'} style={[styles.face, backFace]} accessibilityElementsHidden={!flipped} importantForAccessibility={flipped ? 'auto' : 'no-hide-descendants'}>
               {renderBack(top)}
             </Animated.View>
           </Pressable>
-          <Animated.View pointerEvents="none" accessibilityElementsHidden style={[styles.stamp, styles.stampKnown, knownStamp]}>
+          <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.stamp, styles.stampKnown, knownStamp]}>
             <Text style={[styles.stampText, { color: '#16a06a' }]}>GOT IT</Text>
           </Animated.View>
-          <Animated.View pointerEvents="none" accessibilityElementsHidden style={[styles.stamp, styles.stampLearning, learningStamp]}>
+          <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.stamp, styles.stampLearning, learningStamp]}>
             <Text style={[styles.stampText, { color: '#e08a0e' }]}>AGAIN</Text>
           </Animated.View>
         </Animated.View>
