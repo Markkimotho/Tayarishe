@@ -9,7 +9,7 @@ from app.generation import GenerationFailed
 from app.retriever import relevant_documents
 
 
-@pytest.mark.parametrize('term', ['AI', 'ML', 'Go', 'C#', 'C++', 'O(n)'])
+@pytest.mark.parametrize('term', ['AI', 'ML', 'Go', 'C#', 'C++', 'O(n)', 'SQL'])
 def test_short_topics(term):
     doc = Document(page_content=f'The course includes {term} today')
     assert relevant_documents(term, [doc, Document(page_content='Unrelated')]) == [doc]
@@ -39,3 +39,17 @@ def test_deck_and_quiz_verify_passages(valid):
             else:
                 with pytest.raises(GenerationFailed):
                     call('force', n=1, strict=True)
+
+
+@pytest.mark.parametrize('query,expected,unrelated', [
+    ('AI', 'Artificial intelligence systems', 'Maintain a healthy diet'),
+    ('ML', 'Machine learning models', 'Pour 50 ml of water'),
+    ('Go', 'Golang channels', 'We go outside after class'),
+    ('C++ programming', 'C++17 standard library', 'C# programming'),
+    ('C# programming', 'C Sharp compiler', 'C++ programming'),
+    ('O(n)', 'O ( n ) linear complexity', 'O(n log n) comparisons'),
+    ('SQL', 'Structured Query Language', 'NoSQL database'),
+])
+def test_short_topic_aliases_and_distractors(query, expected, unrelated):
+    doc = Document(page_content=expected)
+    assert relevant_documents(query, [Document(page_content=unrelated), doc]) == [doc]
