@@ -1,5 +1,5 @@
 import {
-  memo,
+  Fragment, memo,
   useLayoutEffect,
   useRef,
   useState,
@@ -18,6 +18,7 @@ interface Props {
   placeholder: string;
   onSend: (text: string) => void;
   onStop: () => void;
+  onNew?: () => void;
   /** Shown when there are no messages yet. */
   empty?: ReactNode;
   /** Optional controls rendered above the input (e.g. mode toggle). */
@@ -30,10 +31,14 @@ export function ChatPanel({
   placeholder,
   onSend,
   onStop,
+  onNew,
   empty,
   toolbar,
 }: Props) {
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const stopped = messages.at(-1)?.stopped;
+  const labels = { cancelled: 'Response stopped', interrupted: 'Connection interrupted', failed: 'Response failed' };
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const pinned = useRef(true);
@@ -65,7 +70,7 @@ export function ChatPanel({
 
   return (
     <div className={styles.panel}>
-      <span className="sr-only" role="status">{streaming ? "Generating response" : messages.length ? "Response ready" : "Ready for your question"}</span>
+      <span className="sr-only" role="status">{streaming ? "Generating response" : stopped ? labels[stopped] : messages.length ? "Response ready" : "Ready for your question"}</span>
       <div className={styles.scroll} ref={scrollRef} role="region" aria-label="Conversation"
         onScroll={({ currentTarget: el }) => {
           const nearEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 48;
@@ -79,7 +84,16 @@ export function ChatPanel({
         ) : (
           <div className={styles.messages}>
             {messages.map((m, i) => (
-              <Bubble key={i} message={m} />
+              <Fragment key={i}>
+                <Bubble message={m} />
+                {m.stopped && messages[i - 1]?.role === 'user' && <div className={styles.recovery}>
+                  <span>{labels[m.stopped]}. This reply is incomplete.</span>
+                  <button type="button" disabled={streaming || !!text.trim()} onClick={() => {
+                    setText(messages[i - 1].content);
+                    input.current?.focus();
+                  }}>Edit and retry</button>
+                </div>}
+              </Fragment>
             ))}
           </div>
         )}
@@ -89,9 +103,13 @@ export function ChatPanel({
         <button type="button" onClick={jump}>Latest reply ↓</button>
       </div>}
       <form className={styles.composer} onSubmit={submit}>
-        {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
+        {(toolbar || onNew) && <div className={styles.toolbar}>
+          {toolbar}
+          {onNew && messages.length > 0 && <button type="button" className={styles.newSession}
+            disabled={streaming || !!text.trim()} onClick={onNew}>New session</button>}
+        </div>}
         <div className={styles.inputRow}>
-          <textarea
+          <textarea ref={input}
             className={styles.input}
             value={text}
             placeholder={placeholder}

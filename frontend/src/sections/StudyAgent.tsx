@@ -45,18 +45,12 @@ export function StudyAgent() {
         placeholder="Ask your tutor to quiz, search, or explain…"
         onSend={onSend}
         onStop={cancel}
+        onNew={newSession}
         toolbar={
           <>
           <label><input type="checkbox" checked={allowWeb} disabled={streaming}
             onChange={(e) => setAllowWeb(e.target.checked)} /> Allow web search and add sources</label>
-          <button
-            type="button"
-            className={styles.toolbarBtn}
-            onClick={newSession}
-            disabled={streaming}
-          >
-            New session
-          </button>
+
           </>
         }
         empty={

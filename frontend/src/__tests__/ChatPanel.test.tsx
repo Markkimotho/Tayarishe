@@ -102,3 +102,21 @@ it('leaves a reader in place mid-answer and follows again on request', async () 
   rerender(panel('Hello there again'));
   expect(scroller.scrollTo).toHaveBeenCalledTimes(2);
 });
+
+it.each(['interrupted', 'failed', 'cancelled'] as const)('recovers a %s response without overwriting a draft or paying again', async stopped => {
+  const onSend = vi.fn(), onNew = vi.fn();
+  render(<ChatPanel messages={[{ role: 'user', content: 'Original question' }, { role: 'assistant', content: 'Partial', stopped }]}
+    streaming={false} placeholder="Ask" onSend={onSend} onNew={onNew} onStop={vi.fn()} />);
+  expect(screen.getByRole('status')).not.toHaveTextContent('Response ready');
+  expect(screen.getByText('Partial')).toBeVisible();
+  const input = screen.getByLabelText('Message');
+  await userEvent.type(input, 'draft');
+  const edit = screen.getByRole('button', { name: 'Edit and retry' });
+  expect(edit).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'New session' })).toBeDisabled();
+  await userEvent.clear(input);
+  await userEvent.click(edit);
+  expect(input).toHaveValue('Original question');
+  expect(input).toHaveFocus();
+  expect(onSend).not.toHaveBeenCalled();
+});

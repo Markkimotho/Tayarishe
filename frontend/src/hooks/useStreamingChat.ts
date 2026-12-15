@@ -36,7 +36,7 @@ export function useStreamingChat(): StreamingChat {
     abortRef.current = null;
     setStreaming(false);
     setMessages((prev) =>
-      prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
+      prev.map((m) => (m.streaming ? { ...m, streaming: false, stopped: "cancelled" as const } : m)),
     );
   }, []);
 
@@ -105,11 +105,11 @@ export function useStreamingChat(): StreamingChat {
             patchLast((m) => ({ ...m, questions: ev.questions }));
             break;
           case "error":
-            patchLast((m) => ({
-              ...m,
-              content: m.content || ev.message,
-              error: true,
-            }));
+            patchLast(m => ({ ...m, streaming: false, content: m.content || ev.message, error: true, stopped: 'failed' }));
+            setStreaming(false);
+            flushRef.current = null;
+            abortRef.current = null;
+            controller.abort();
             break;
           case "done":
             patchLast((m) => ({ ...m, streaming: false }));
@@ -122,8 +122,12 @@ export function useStreamingChat(): StreamingChat {
 
       const finishInterrupted = () => {
         if (abortRef.current !== controller) return;
-        onEvent({ type: 'error', message: 'Connection interrupted. Please try again.' });
-        onEvent({ type: 'done' });
+        flush();
+        patchLast(m => ({ ...m, streaming: false, error: true, stopped: 'interrupted',
+          content: m.content || 'Connection interrupted. Please try again.' }));
+        flushRef.current = null;
+        abortRef.current = null;
+        setStreaming(false);
       };
       streamPost(opts.endpoint, opts.buildBody(trimmed), {
         onEvent,

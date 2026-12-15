@@ -71,3 +71,26 @@ describe("streamPost", () => {
     vi.unstubAllGlobals();
   });
 });
+
+it('preserves callback faults and stops after a terminal frame', async () => {
+  const frames = ['data: {"type":"token","text":"partial"}\n\ndata: {"type":"done"}\n\ndata: {"type":"token","text":"late"}\n\n'];
+  vi.stubGlobal('fetch', vi.fn(async () => streamResponse(frames)));
+  try {
+    const failed = vi.fn(() => { throw new Error('render fault'); });
+    await expect(streamPost('/api/x', {}, { onEvent: failed })).rejects.toThrow('render fault');
+    expect(failed).toHaveBeenCalledOnce();
+    const received: StreamEvent[] = [];
+    await streamPost('/api/x', {}, { onEvent: event => received.push(event) });
+    expect(received).toEqual([{ type: 'token', text: 'partial' }, { type: 'done' }]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('handles fragmented CRLF frames and rejects clean EOF before completion', async () => {
+  const fragments = ['data: {"type":"token","text":"Hi"}\r', '\n\r', '\n'];
+  vi.stubGlobal('fetch', vi.fn(async () => streamResponse(fragments)));
+  try {
+    const received: StreamEvent[] = [];
+    await expect(streamPost('/api/x', {}, { onEvent: e => received.push(e) })).rejects.toThrow('completion frame');
+    expect(received).toEqual([{ type: 'token', text: 'Hi' }]);
+  } finally { vi.unstubAllGlobals(); }
+});

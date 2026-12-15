@@ -94,6 +94,7 @@ it('buffers a burst, flushes on Stop and ignores late events from the old reques
     result.current.cancel();
   });
   expect(result.current.messages[1].content).toBe('partial answer');
+  expect(result.current.messages[1].stopped).toBe('cancelled');
   act(() => result.current.send('two', options));
   act(() => {
     callbacks[0]({ type: 'token', text: 'stale' });
@@ -113,4 +114,5 @@ it('clears the thinking state when the stream ends without a completion frame', 
   act(() => result.current.send('one', { endpoint: '/x', buildBody: () => ({}) }));
   await waitFor(() => expect(result.current.streaming).toBe(false));
   expect(result.current.messages[1].error).toBe(true);
+  expect(result.current.messages[1].stopped).toBe('interrupted');
 });

@@ -10,7 +10,7 @@ export function parseSSEChunk(
   buffer: string,
 ): { events: StreamEvent[]; rest: string } {
   const events: StreamEvent[] = [];
-  const parts = buffer.split("\n\n");
+  const parts = buffer.replace(/\r\n/g, "\n").split("\n\n");
   const rest = parts.pop() ?? "";
   for (const part of parts) {
     const line = part.split("\n").find((l) => l.startsWith("data:"));
@@ -63,16 +63,18 @@ export async function streamPost(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) throw new Error("Connection closed before the completion frame.");
       buffer += decoder.decode(value, { stream: true });
       const { events, rest } = parseSSEChunk(buffer);
       buffer = rest;
-      for (const ev of events) onEvent(ev);
+      for (const ev of events) {
+        if (signal?.aborted) return;
+        onEvent(ev);
+        if (ev.type === 'done' || ev.type === 'error') return;
+      }
     }
-  } catch (err) {
-    if ((err as Error).name !== "AbortError") {
-      onEvent({ type: "error", message: (err as Error).message });
-      onEvent({ type: "done" });
-    }
+  } finally {
+    // A callback fault must not become a provider error or a success frame.
+    await reader.cancel().catch(() => undefined);
   }
 }

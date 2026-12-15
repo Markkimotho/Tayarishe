@@ -17,7 +17,7 @@ const EXAMPLES = [
 export function ProgrammingAssistant() {
   const { selected } = useModelContext();
   const { count } = useKnowledgeBase();
-  const { messages, streaming, send, cancel } = useStreamingChat();
+  const { messages, streaming, send, cancel, reset } = useStreamingChat();
   const threadId = useRef(`code-${crypto.randomUUID()}`);
   const [useKb, setUseKb] = useState(false);
 
@@ -43,6 +43,7 @@ export function ProgrammingAssistant() {
         }
         onSend={onSend}
         onStop={cancel}
+        onNew={() => { reset(); threadId.current = `code-${crypto.randomUUID()}`; }}
         toolbar={
           <Toggle
             checked={useKb}

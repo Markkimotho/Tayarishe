@@ -17,7 +17,7 @@ const STARTERS = [
 export function RegularChat() {
   const { selected } = useModelContext();
   const { count } = useKnowledgeBase();
-  const { messages, streaming, send, cancel } = useStreamingChat();
+  const { messages, streaming, send, cancel, reset } = useStreamingChat();
   const sessionId = useRef(`chat-${crypto.randomUUID()}`);
   const [mode, setMode] = useState<ChatMode>("langchain");
 
@@ -41,6 +41,7 @@ export function RegularChat() {
         placeholder="Ask a question about your documents…"
         onSend={onSend}
         onStop={cancel}
+        onNew={() => { reset(); sessionId.current = `chat-${crypto.randomUUID()}`; }}
         toolbar={
           <div className={styles.modeToggle} role="group" aria-label="Orchestration mode">
             {(["langchain", "langgraph"] as ChatMode[]).map((m) => (

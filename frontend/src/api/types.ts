@@ -123,6 +123,7 @@ export interface DeckSummary {
 }
 
 export interface ChatMessage {
+  stopped?: "cancelled" | "interrupted" | "failed";
   questions?: QuizQuestion[];
   role: "user" | "assistant";
   content: string;
