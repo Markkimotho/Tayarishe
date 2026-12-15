@@ -287,3 +287,20 @@ test('disputing a completed question updates progress only on acknowledgement an
   expect(post).toHaveBeenLastCalledWith('/api/coach/sessions/completed/dispute', { learner: 'me', index: 0, disputed: false });
   expect(await screen.findByText('Overall 0/100')).toBeTruthy();
 });
+
+test.each([0, 5])('separates timeout from mistakes after %i attempts on a zero-score exam', async attempts => {
+  const unanswered = 5 - attempts;
+  (postJson as jest.Mock).mockResolvedValueOnce({
+    id: 'zero', mode: 'exam', done: true, total: 5, index: attempts, question: null,
+    answers: Array.from({ length: attempts }, (_, i) => ({ question: 'Q' + i, reference: 'Joule',
+      explanation: 'Units', result: { score: 0, feedback: 'Revise units.' } })),
+    summary: { score: 0, attempted: attempts, missed: attempts, unanswered, timed_out: unanswered,
+      topics: [{ topic: 'Units', score: 0, attempts, unanswered }],
+      next_actions: [attempts ? 'Revise units.' : 'Practise pacing.'] },
+  });
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Physics');
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(await screen.findByText(`${attempts} attempted · ${attempts} missed · ${unanswered} unanswered · ${unanswered} timed out`)).toBeTruthy();
+  expect(screen.queryByText(/higher difficulty/i)).toBeNull();
+});

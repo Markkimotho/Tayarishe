@@ -184,3 +184,22 @@ it('revisits a skipped exam draft by question key and confirms early submission'
   await click('Restore question');
   expect(screen.queryByText(/excluded from progress/)).toBeNull();
 });
+
+it.each([0, 5])('explains a zero score after %i attempts without recommending harder practice', async attempts => {
+  const unanswered = 5 - attempts;
+  const result = { ...session, done: true, total: 5, index: attempts, question: null,
+    answers: Array.from({ length: attempts }, (_, i) => ({ question: 'Q' + i, reference: 'Joule',
+      explanation: 'Units', result: { score: 0, feedback: 'Revise units.' } })),
+    summary: { score: 0, attempted: attempts, missed: attempts, unanswered, timed_out: unanswered,
+      topics: [{ topic: 'Units', score: 0, attempts, unanswered, missed: [] }],
+      next_actions: [attempts ? 'Revise units.' : 'Practise pacing.'] } };
+  fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => ({
+    ok: true, json: async () => init ? result : { sessions: [], weak_topics: [] },
+  }));
+  setup();
+  await userEvent.type(screen.getByLabelText('Topic, subject, or syllabus focus'), 'Physics');
+  await userEvent.click(screen.getByRole('button', { name: 'Start preparation' }));
+  expect(await screen.findByText(`${attempts} missed · ${unanswered} unanswered · ${unanswered} timed out`)).toBeVisible();
+  expect(screen.getByText(`${attempts} attempted · ${unanswered} unanswered`)).toBeVisible();
+  expect(screen.queryByText(/higher difficulty/i)).toBeNull();
+});

@@ -22,7 +22,7 @@ interface Session {
   question: { key?: string; type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; probe?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
   answers: { answer?: string; answer_text?: string; confidence?: number; reference_text?: string; citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
   summary: { scored?: number; attempted?: number; unanswered?: number; dimensions?: Result['rubric'];
-    skipped?: { question: string; reference: string; explanation?: string }[]; missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
+    skipped?: { question: string; reference: string; explanation?: string }[]; missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; attempts?: number; unanswered?: number; missed: string[] }[]; next_actions: string[] } | null;
 }
 const learnerKey = 'tayarishe.learner';
 function learnerId() {
@@ -266,7 +266,9 @@ export function Coach() {
         {!!session.disputed?.length && <p role="status">{session.disputed.length} excluded from progress. Saved decks stay unchanged.</p>}
         {session.summary.missed != null && <p>{session.summary.missed} missed · {session.summary.unanswered ?? 0} unanswered · {session.summary.timed_out} timed out</p>}
         {session.summary.dimensions && <p>Average written marks · Reasoning {session.summary.dimensions.reasoning}/40 · Accuracy {session.summary.dimensions.accuracy}/40 · Clarity {session.summary.dimensions.clarity}/20</p>}
-        {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
+        {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong>
+          {t.attempts != null && <p>{t.attempts} attempted · {t.unanswered ?? 0} unanswered</p>}
+          <p>{t.missed.join(', ')}</p></div>)}
         {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {session.disputed?.includes(i) ? 'Excluded' : `${a.result.score}%`}</summary>
           {a.answer && <p>Your answer · {a.answer_text ?? a.answer}</p>}
           {a.confidence && <p>Confidence {a.confidence}/5</p>}

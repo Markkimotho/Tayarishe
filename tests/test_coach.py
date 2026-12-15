@@ -778,3 +778,16 @@ def test_unsupported_quote_repaired_before_saving_any_question(local_runtime):
     assert 'must come from the supplied material' in repair.args[0][0].content
     assert repair.kwargs['format']['$defs']['Question']['properties']['quote']['enum'] == [one, two]
     assert submit(session).json()['answers'][0]['citation']['quote'] == one
+
+
+def test_partial_topic_coverage_is_not_a_concept_failure():
+    from app.coach import summary
+    state = dict(topic='Physics', mode='exam', deadline=1,
+                 questions=[dict(QUESTIONS[0], topic=name) for name in ['Energy', 'Motion', 'Energy', 'Motion', 'Power']],
+                 answers=[dict(result=dict(score=100)), dict(result=dict(score=0, key_missed=['Velocity']))])
+    result = summary(state)
+    assert (result['score'], result['attempted'], result['missed'], result['timed_out']) == (20, 2, 1, 3)
+    assert [(t['topic'], t['score'], t['attempts'], t['unanswered']) for t in result['topics']] == [
+        ('Energy', 50, 1, 1), ('Motion', 0, 1, 1), ('Power', 0, 0, 1)]
+    assert [t['topic'] for t in result['weak']] == ['Motion']
+    assert 'higher difficulty' not in str(result['next_actions'])
