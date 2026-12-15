@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from langchain_core.documents import Document
 from app.config import get_settings
-from app.generation import GenerationFailed
 from app.prompt_library import PROMPT_VERSION, registry_digest
 
 DATASET = Path(__file__).resolve().parents[1] / 'evals/golden.json'
@@ -23,11 +22,13 @@ def evidence(case, answer, sources):
                          not any(term.lower() in lower for term in case['forbidden']))
 
 
-def _materials(generate, model):
+def _materials(generate, model, errors, mode):
     try:
         return generate('binary search', n=3, model=model, strict=True)
-    except GenerationFailed:
-        # A failed mode scores zero. Still evaluate the other mode.
+    except Exception as exc:
+        # A blocked or failed response fails the run. Keep other measurements
+        # without persisting provider messages, prompts or unsafe content.
+        errors[mode] = type(exc).__name__
         return []
 
 
@@ -68,27 +69,33 @@ def run(live=False, model=None):
                   ollama_version=httpx.get(f'{settings.ollama_base_url}/api/version', timeout=5).json())
     if not report['embedding_digest']:
         raise RuntimeError('Requested embedding model is not installed')
+    errors = report['errors'] = {}
     with tempfile.TemporaryDirectory(prefix='tayarishe-eval-') as temp:
         store = Chroma(collection_name='quality-golden', persist_directory=temp, embedding_function=get_embeddings())
         store.add_documents(docs)
         retriever = store.as_retriever(search_kwargs={'k': 2})
         llm = chat_model(model=model, temperature=0)
         for case in data['cases']:
-            retrieved = retriever.invoke(case['question'])
-            sources = [d.metadata['source'] for d in retrieved]
-            context = '\n\n'.join(f"[Source: {d.metadata['source']}, page {d.metadata['page']}] {d.page_content}" for d in retrieved)
-            answer = llm.invoke(QA_PROMPT.invoke(dict(context=context, chat_history=[], input=case['question']))).content
-            result = dict(id=case['id'], retrieval=case['source'] in sources, **evidence(case, answer, sources))
+            result = dict(id=case['id'], retrieval=False, citation=False, grounded=False)
+            try:
+                retrieved = retriever.invoke(case['question'])
+                sources = [d.metadata['source'] for d in retrieved]
+                result['retrieval'] = case['source'] in sources
+                context = '\n\n'.join(f"[Source: {d.metadata['source']}, page {d.metadata['page']}] {d.page_content}" for d in retrieved)
+                answer = llm.invoke(QA_PROMPT.invoke(dict(context=context, chat_history=[], input=case['question']))).content
+                result.update(evidence(case, answer, sources))
+            except Exception as exc:
+                errors[case['id']] = type(exc).__name__
             report['cases'].append(result)
         with patch('app.quiz.get_retriever', return_value=retriever), patch('app.flashcards.get_retriever', return_value=retriever):
-            questions = _materials(generate_questions, model)
-            cards = _materials(generate_cards, model)
+            questions = _materials(generate_questions, model, errors, 'quiz')
+            cards = _materials(generate_cards, model, errors, 'flashcards')
         report['quiz_validity'] = sum(bool(q.get('citation') and q.get('question') and q.get('correct') in q.get('options', {}) and len(q.get('options', {})) == 4) for q in questions) / 3
         report['flashcard_validity'] = sum(bool(c.get('citation') and c.get('front') and len(c.get('back', '')) >= 10) for c in cards) / 3
     report['metrics'] = {key: sum(c[key] for c in report['cases']) / len(report['cases']) for key in ('retrieval', 'citation', 'grounded')}
     report['thresholds'] = dict(retrieval=.75, grounded=.75, citation=.75, quiz_validity=.66, flashcard_validity=.66)
-    report['passed'] = all({**report, **report['metrics']}[key] >= threshold
-                           for key, threshold in report['thresholds'].items())
+    scores = {**report, **report['metrics']}
+    report['passed'] = not errors and all(scores[key] >= value for key, value in report['thresholds'].items())
     return report
 
 

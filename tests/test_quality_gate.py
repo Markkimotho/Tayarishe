@@ -27,7 +27,8 @@ def test_live_ollama_gate_reaches_guarded_chat_and_rejects_insufficient_output(m
     monkeypatch.setattr('httpx.get', lambda url, **kw: Mock(json=lambda: tags if url.endswith('tags') else {}))
     monkeypatch.setattr('app.embeddings.get_embeddings', lambda: DeterministicFakeEmbedding(size=16))
     factory = Mock()
-    factory.return_value.invoke.return_value.content = 'No evidence'
+    from app.safety import SafetyError
+    factory.return_value.invoke.side_effect = [SafetyError('sensitive example'), *[Mock(content='No evidence') for _ in range(3)]]
     monkeypatch.setattr('app.llm.chat_model', factory)
     from app.generation import GenerationFailed
     quiz = Mock(side_effect=GenerationFailed())
@@ -41,6 +42,8 @@ def test_live_ollama_gate_reaches_guarded_chat_and_rejects_insufficient_output(m
     for generate in (quiz, cards):
         generate.assert_called_once_with('binary search', n=3, model='test:1', strict=True)
     assert result['quiz_validity'] == result['flashcard_validity'] == 0
+    assert result['errors'] == {'force-units': 'SafetyError', 'quiz': 'GenerationFailed'}
+    assert 'sensitive example' not in str(result)
     assert not result['passed']
 
 
