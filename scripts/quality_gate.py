@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from langchain_core.documents import Document
 from app.config import get_settings
+from app.generation import GenerationFailed
 from app.prompt_library import PROMPT_VERSION, registry_digest
 
 DATASET = Path(__file__).resolve().parents[1] / 'evals/golden.json'
@@ -20,6 +21,14 @@ def evidence(case, answer, sources):
     return dict(citation=case['source'] in sources and case['source'] in answer,
                 grounded=all(term.lower() in lower for term in case['terms']) and
                          not any(term.lower() in lower for term in case['forbidden']))
+
+
+def _materials(generate, model):
+    try:
+        return generate('binary search', n=3, model=model, strict=True)
+    except GenerationFailed:
+        # A failed mode scores zero. Still evaluate the other mode.
+        return []
 
 
 def run(live=False, model=None):
@@ -51,7 +60,7 @@ def run(live=False, model=None):
     model = model or settings.ollama_model
     tags = httpx.get(f'{settings.ollama_base_url}/api/tags', timeout=5).json()['models']
     selected = next((t for t in tags if t['name'] == model), None)
-    if not selected:
+    if not selected or not selected.get('digest'):
         raise RuntimeError('Requested evaluation model is not installed')
     report.update(model=model, model_digest=selected.get('digest'),
                   embedding_digest=next((t.get('digest') for t in tags if t['name'] in (
@@ -72,13 +81,14 @@ def run(live=False, model=None):
             result = dict(id=case['id'], retrieval=case['source'] in sources, **evidence(case, answer, sources))
             report['cases'].append(result)
         with patch('app.quiz.get_retriever', return_value=retriever), patch('app.flashcards.get_retriever', return_value=retriever):
-            questions = generate_questions('binary search', n=3, model=model)
-            cards = generate_cards('binary search', n=3, model=model)
-        report['quiz_validity'] = sum(bool(q.get('question') and q.get('correct') in q.get('options', {}) and len(q.get('options', {})) == 4) for q in questions) / 3
-        report['flashcard_validity'] = sum(bool(c.get('front') and len(c.get('back', '')) >= 10) for c in cards) / 3
+            questions = _materials(generate_questions, model)
+            cards = _materials(generate_cards, model)
+        report['quiz_validity'] = sum(bool(q.get('citation') and q.get('question') and q.get('correct') in q.get('options', {}) and len(q.get('options', {})) == 4) for q in questions) / 3
+        report['flashcard_validity'] = sum(bool(c.get('citation') and c.get('front') and len(c.get('back', '')) >= 10) for c in cards) / 3
     report['metrics'] = {key: sum(c[key] for c in report['cases']) / len(report['cases']) for key in ('retrieval', 'citation', 'grounded')}
-    report['passed'] = (all(v >= .75 for v in report['metrics'].values()) and
-                        report['quiz_validity'] >= .66 and report['flashcard_validity'] >= .66)
+    report['thresholds'] = dict(retrieval=.75, grounded=.75, citation=.75, quiz_validity=.66, flashcard_validity=.66)
+    report['passed'] = all({**report, **report['metrics']}[key] >= threshold
+                           for key, threshold in report['thresholds'].items())
     return report
 
 

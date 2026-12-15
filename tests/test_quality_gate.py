@@ -29,12 +29,17 @@ def test_live_ollama_gate_reaches_guarded_chat_and_rejects_insufficient_output(m
     factory = Mock()
     factory.return_value.invoke.return_value.content = 'No evidence'
     monkeypatch.setattr('app.llm.chat_model', factory)
-    monkeypatch.setattr('app.quiz.generate_questions', lambda *a, **kw: [])
-    monkeypatch.setattr('app.flashcards.generate_cards', lambda *a, **kw: [])
+    from app.generation import GenerationFailed
+    quiz = Mock(side_effect=GenerationFailed())
+    cards = Mock(return_value=[dict(front='Unverified', back='A plausible answer')] * 3)
+    monkeypatch.setattr('app.quiz.generate_questions', quiz)
+    monkeypatch.setattr('app.flashcards.generate_cards', cards)
     result = run(live=True, model='test:1')
     assert result['model_digest'] == 'chat-id' and result['embedding_digest'] == 'embed-id'
     factory.assert_called_once_with(model='test:1', temperature=0)
     assert factory.return_value.invoke.call_count == len(result['cases']) == 4
+    for generate in (quiz, cards):
+        generate.assert_called_once_with('binary search', n=3, model='test:1', strict=True)
     assert result['quiz_validity'] == result['flashcard_validity'] == 0
     assert not result['passed']
 

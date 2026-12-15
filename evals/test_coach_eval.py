@@ -7,12 +7,13 @@ import os
 
 import pytest
 
+from evals.release import release_models
 from app.analysis import get_installed_models
 from app.quiz import validate_answer
 
 pytestmark = pytest.mark.eval
 RELEASE = os.environ.get('RELEASE_EVAL') == '1'
-MODELS = [v.strip() for v in os.environ.get('COACH_EVAL_MODELS', '' if RELEASE else 'glm4:9b,deepseek-r1:7b').split(',') if v.strip()]
+MODELS = release_models() or [v.strip() for v in os.environ.get('COACH_EVAL_MODELS', '' if RELEASE else 'glm4:9b,deepseek-r1:7b').split(',') if v.strip()]
 if RELEASE and not MODELS:
     raise RuntimeError('Set COACH_EVAL_MODELS to the required aliases')
 CASES = [

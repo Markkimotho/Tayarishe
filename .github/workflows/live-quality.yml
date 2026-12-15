@@ -13,16 +13,23 @@ jobs:
     # Trusted, isolated runner with installed models; never run fork PR code here.
     runs-on: [self-hosted, ollama]
     timeout-minutes: 45
+    env:
+      INFERENCE_BACKEND: ollama
+      EVAL_MODELS: ${{ inputs.model }}
+      OLLAMA_MODEL: ${{ inputs.model }}
+      STORAGE_BACKEND: files
+      AUTH_MODE: tokens
+      BILLING_ENABLED: 'false'
+      EMBEDDED_WORKER: 'false'
     steps:
       - uses: actions/checkout@v4
-      - run: python -m scripts.quality_gate --live --model "$EVAL_MODEL" --report live-quality.json
-        env:
-          EVAL_MODEL: ${{ inputs.model }}
-      - name: Compare technical and science answers and require explicit abstention
-        run: python -m pytest -m eval evals/test_coach_eval.py --junitxml=grading.xml
+      - name: Check live retrieval, citations and generated materials
+        run: python -m scripts.quality_gate --live --model "$EVAL_MODELS" --report live-quality.json
+      - name: Evaluate every required mode even after a quality miss
+        if: ${{ !cancelled() }}
+        run: python -m pytest -m eval evals --junitxml=grading.xml
         env:
           RELEASE_EVAL: '1'
-          COACH_EVAL_MODELS: ${{ inputs.model }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

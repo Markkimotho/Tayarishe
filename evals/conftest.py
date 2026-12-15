@@ -7,12 +7,20 @@ unreachable, every eval is skipped (not failed) so the gate-test lane stays gree
 machines without a model server.
 """
 
+from collections import Counter
 import os
+
+from evals.release import missing_cases, release_models
 
 import httpx
 import pytest
 
-from app.config import get_settings
+from app.config import get_base_settings, get_settings
+
+try:
+    RELEASE_MODELS = release_models()
+except ValueError as exc:
+    raise pytest.UsageError(str(exc)) from exc
 
 # Preference order for the chat model an eval will use. The first one that is
 # actually installed wins, so evals run against whatever is pulled.
@@ -46,27 +54,67 @@ def _pick_chat_model(names: set[str]) -> str | None:
     return chat[0] if chat else None
 
 
-@pytest.fixture(scope="session")
-def chat_model() -> str:
+@pytest.fixture(scope="session", params=RELEASE_MODELS or (None,))
+def chat_model(request) -> str:
     """An installed, non-embedding chat model to drive evals with."""
-    model = _pick_chat_model(_installed_models())
+    model = request.param or _pick_chat_model(_installed_models())
     assert model, "no installed chat model"
     return model
 
 
 @pytest.fixture(scope="session", autouse=True)
-def require_ollama():
+def disposable_workspace(tmp_path_factory):
+    settings = get_base_settings()
+    if settings.storage_backend != 'files' or settings.billing_enabled or settings.auth_mode != 'tokens':
+        pytest.fail('Evals require isolated files storage, token mode and disabled app billing.')
+    temp = tmp_path_factory.mktemp('synthetic-evals')
+    with pytest.MonkeyPatch.context() as patch:
+        for field in ('chroma_persist_dir', 'coach_db', 'jobs_dir', 'profiles_dir', 'usage_db', 'flashcards_dir'):
+            patch.setattr(settings, field, str(temp / field))
+        patch.setattr(settings, 'embedded_worker', False)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def require_ollama(disposable_workspace):
     names = _installed_models()
     has_embed = (get_settings().embedding_alias in names) if _gateway() else any("embed" in n for n in names)
     has_chat = _pick_chat_model(names) is not None
-    if os.environ.get('RELEASE_EVAL') == '1':
-        required = {v.strip() for v in os.environ.get('COACH_EVAL_MODELS', '').split(',') if v.strip()}
-        if not required or required - names:
-            pytest.fail('Release aliases missing or unavailable. No grading evidence collected.')
-        if not has_embed or not has_chat:
-            pytest.fail('Release evaluation requires available chat and embedding models.')
+    required = RELEASE_MODELS
+    if required:
+        from app.analysis import get_installed_models
+        settings = get_settings()
+        embedding = settings.ollama_embedding_model
+        if not _gateway():
+            has_embed = bool({embedding, embedding + ':latest'} & names)
+        if set(required) - get_installed_models() or not has_embed:
+            pytest.fail('Required release chat models or configured embedding model unavailable.')
     if not (has_embed and has_chat):
         pytest.skip(
             "Ollama not ready: need an embedding model + a chat model pulled.",
             allow_module_level=False,
         )
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if RELEASE_MODELS and report.when == 'call' and report.passed and not hasattr(report, 'wasxfail'):
+        params = getattr(getattr(item, "callspec", None), "params", {})
+        model = params.get('model', params.get('chat_model'))
+        _passed[model, item.originalname] += 1
+
+
+_passed = Counter()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    models = RELEASE_MODELS
+    if models and not exitstatus:
+        missing = missing_cases(models, _passed)
+        if missing:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+            reporter = session.config.pluginmanager.get_plugin('terminalreporter')
+            if reporter:
+                reporter.write_line(f'Missing required release passes: {missing}', red=True)
