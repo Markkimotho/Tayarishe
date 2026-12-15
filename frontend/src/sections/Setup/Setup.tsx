@@ -62,8 +62,10 @@ function Editor({ profile, workspace, save }: ReturnType<typeof useProfile>) {
 
   const go = (to: number) => { setError(''); setDirection(to > step ? 'forward' : 'back'); setStep(to); };
   const canContinue = step === 0 ? draft.display_name.trim().length > 0 : step === 2 ? draft.subjects.length > 0 : true;
+  const saving = useRef(false);
   const finish = async (asIs = false) => {
-    if (busy) return;
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true); setError('');
     try {
       await save(direct ? { avatar_seed: draft.avatar_seed, accent: draft.accent }
@@ -71,6 +73,7 @@ function Editor({ profile, workspace, save }: ReturnType<typeof useProfile>) {
       navigate(editing ? '/account' : '/prepare', { replace: true });
     } catch (e) {
       setError((e as Error).message || 'Could not save. Please retry.');
+      saving.current = false;
       setBusy(false);
     }
   };

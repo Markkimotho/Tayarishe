@@ -31,17 +31,17 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export async function getProfile(): Promise<Profile> {
-  return only(await json<Record<string, unknown>>(await apiFetch('/api/profile')));
+  return only(await json<Record<string, unknown>>(await apiFetch('/api/profile', { signal: AbortSignal.timeout(15000) })));
 }
 
 export async function putProfile(profile: Profile): Promise<Profile> {
   return only(await json<Record<string, unknown>>(await apiFetch('/api/profile', {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(only(profile as unknown as Record<string, unknown>)),
+    method: 'PUT', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(only(profile as unknown as Record<string, unknown>)),
   })));
 }
 
 export async function getWorkspace(): Promise<string> {
-  return (await json<{ workspace: string }>(await apiFetch('/api/auth/me'))).workspace;
+  return (await json<{ workspace: string }>(await apiFetch('/api/auth/me', { signal: AbortSignal.timeout(15000) }))).workspace;
 }
 
 /** Text-safe accent colours for the web's light surfaces (each passes 4.5:1 on white). */

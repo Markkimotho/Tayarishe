@@ -25,7 +25,7 @@ export function NeedsSetup() {
 
 export function App() {
   const { status } = useProfile();
-  if (status === 'loading') return <p role="status" className="sr-only">Loading your profile…</p>;
+  if (status === 'loading') return <p role="status" style={{ textAlign: 'center', padding: '3rem 1rem' }}>Loading your profile…</p>;
   return (
     <ModelProvider>
       <KnowledgeBaseProvider>

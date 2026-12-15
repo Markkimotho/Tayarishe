@@ -13,7 +13,7 @@ let exposed: ReturnType<typeof useProfile>;
 function Probe() { exposed = useProfile(); return <p>{`${exposed.status}|${exposed.profile.display_name}|${exposed.profile.accent}`}</p>; }
 beforeEach(() => { vi.clearAllMocks(); api.getWorkspace.mockResolvedValue('u-x'); });
 
-it('loads the profile; saves are optimistic and roll back when refused', async () => {
+it('loads the profile and keeps confirmed changes when a later save is refused', async () => {
   api.getProfile.mockResolvedValue(SERVER);
   render(<ProfileProvider><Probe /></ProfileProvider>);
   expect(await screen.findByText('ready|Amani|green')).toBeInTheDocument();
@@ -57,4 +57,19 @@ it('every learner colour is readable: as text on white, white text on it, and de
     expect(contrast(main, '#ffffff')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(deep, soft)).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+it('keeps setup pending, prevents duplicate saves and rejects completion after logout', async () => {
+  api.getProfile.mockResolvedValue(DEFAULT_PROFILE);
+  const view = render(<ProfileProvider><Probe /></ProfileProvider>);
+  await screen.findByText('ready||blue');
+  let resolve!: (value: typeof SERVER) => void;
+  api.putProfile.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const pending = exposed.save({ onboarded: true });
+  await expect(exposed.save({ onboarded: true })).rejects.toThrow('already saving');
+  expect(api.putProfile).toHaveBeenCalledOnce();
+  expect(exposed.profile.onboarded).toBe(false);
+  view.unmount();
+  resolve(SERVER);
+  await expect(pending).rejects.toThrow('Sign-in changed');
 });
