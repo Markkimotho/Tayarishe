@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Deck, DeckSummary } from "../../api/types";
 import { DeckEditor } from "./DeckEditor";
@@ -17,17 +17,25 @@ export function Flashcards() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>({ kind: "list" });
 
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
   const refresh = useCallback(async () => {
+    const id = ++request.current;
+    setLoading(true);
+    setFailed(false);
     try {
       const { decks } = await api.decks();
-      setDecks(decks);
+      if (request.current === id) setDecks(decks);
+    } catch {
+      if (request.current === id) setFailed(true);
     } finally {
-      setLoading(false);
+      if (request.current === id) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refresh();
+    void refresh();
+    return () => { request.current++; };
   }, [refresh]);
 
   return (
@@ -38,12 +46,13 @@ export function Flashcards() {
             <DeckList
               decks={decks}
               loading={loading}
+              failed={failed}
               onOpen={(deckId) => setView({ kind: "edit", deckId })}
               onChanged={refresh}
             />
           )}
           {view.kind === "edit" && (
-            <DeckEditor
+            <DeckEditor key={view.deckId}
               deckId={view.deckId}
               onBack={() => setView({ kind: "list" })}
               onStudy={(deck) => setView({ kind: "study", deck })}

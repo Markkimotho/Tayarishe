@@ -1,3 +1,4 @@
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Deck } from "../../api/types";
@@ -18,65 +19,81 @@ export function DeckEditor({ deckId, onBack, onStudy, onChanged }: Props) {
   const [back, setBack] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
-    setDeck(await api.deck(deckId));
-  };
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deckId]);
+    let live = true;
+    api.deck(deckId).then(data => {
+      if (live) setDeck(data);
+    }).catch(() => {
+      if (live) setError("Could not open this deck.");
+    });
+    return () => { live = false; };
+  }, [deckId, attempt]);
 
-  const addCard = async () => {
-    if (!front.trim() || !back.trim()) return;
+  const write = async (operation: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true);
+    setError("");
     try {
-      setDeck(await api.addCard(deckId, front.trim(), back.trim()));
-      setFront("");
-      setBack("");
+      await operation();
       onChanged();
+    } catch {
+      setError("Could not save this change. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   };
 
-  const removeCard = async (cardId: string) => {
+  const addCard = () => {
+    if (!front.trim() || !back.trim()) return;
+    return write(async () => {
+      setDeck(await api.addCard(deckId, front.trim(), back.trim()));
+      setFront("");
+      setBack("");
+    });
+  };
+
+  const removeCard = (cardId: string) => write(async () => {
     setDeck(await api.deleteCard(deckId, cardId));
-    onChanged();
-  };
+  });
 
-  const removeDeck = async () => {
+  const removeDeck = () => write(async () => {
     await api.deleteDeck(deckId);
-    onChanged();
     onBack();
-  };
+  });
 
+  const backButton = <button type="button" className={styles.linkBtn} disabled={busy} onClick={onBack}>
+    <ArrowLeft size={17} aria-hidden /> All decks
+  </button>;
   if (!deck) {
-    return (
-      <div className={styles.editor}>
-        <Spinner label="Loading deck…" />
-      </div>
-    );
+    return <div className={styles.editor}>
+      {backButton}
+      {error ? <div role="alert" className={styles.error}>
+        {error} <button type="button" className={styles.secondary} onClick={() => {
+          setError(""); setAttempt(n => n + 1);
+        }}>Retry</button>
+      </div> : <Spinner label="Loading deck…" />}
+    </div>;
   }
 
   return (
     <div className={styles.editor}>
       <div className={styles.editorTop}>
-        <button type="button" className={styles.linkBtn} onClick={onBack}>
-          ← All decks
-        </button>
+        {backButton}
         <div className={styles.editorActions}>
           <button
             type="button"
             className={styles.danger}
-            onClick={removeDeck}
+            disabled={busy} onClick={removeDeck}
           >
             Delete deck
           </button>
           <button
             type="button"
             className={styles.primary}
-            disabled={deck.cards.length === 0}
+            disabled={busy || deck.cards.length === 0}
             onClick={() => onStudy(deck)}
           >
             Study ({deck.cards.length})
@@ -84,18 +101,21 @@ export function DeckEditor({ deckId, onBack, onStudy, onChanged }: Props) {
         </div>
       </div>
 
+      {error && <div role="alert" className={styles.error}>{error}</div>}
       <h2 className={styles.editorTitle}>{deck.name}</h2>
       {deck.cards.length > 0 && <StudyExport title={deck.name} deckId={deck.id} />}
 
       <div className={styles.addCard}>
         <input
           className={styles.input}
+          disabled={busy}
           placeholder="Front (question / term)"
           value={front}
           onChange={(e) => setFront(e.target.value)}
         />
         <input
           className={styles.input}
+          disabled={busy}
           placeholder="Back (answer)"
           value={back}
           onChange={(e) => setBack(e.target.value)}
@@ -122,10 +142,10 @@ export function DeckEditor({ deckId, onBack, onStudy, onChanged }: Props) {
               <button
                 type="button"
                 className={styles.cardDelete}
-                aria-label="Delete card"
+                disabled={busy} aria-label="Delete card"
                 onClick={() => removeCard(c.id)}
               >
-                ×
+                <Trash2 size={17} aria-hidden />
               </button>
             </li>
           ))}
