@@ -156,8 +156,19 @@ class Hold:
     meter: Meter
 
 
-def begin(account_id: str, spec: Spec, body: dict) -> Hold:
+def begin(account_id: str, spec: Spec, body: dict, path: str = "") -> Hold:
     """Reserve credits for one action. Raises CreditsRequired, UnpricedModel or BillingUnavailable."""
+    model = body.get('model') if isinstance(body.get('model'), str) else None
+    if spec.action == 'coach_answer':
+        # The immutable session model determines the price and which credit pool may pay.
+        # Use the same workspace and learner lookup as grading, releasing the DB before billing.
+        from app import coach
+        learner = body.get('learner')
+        if not isinstance(learner, str) or not 1 <= len(learner) <= 100:
+            raise HTTPException(422, 'A valid learner is required.')
+        session_id = path.rstrip('/').split('/')[-2]
+        with coach.connect() as db:
+            model = coach.load(db, session_id, learner)['model']
     client = get_client()
     try:
         billing_outbox.flush(client)
@@ -165,7 +176,6 @@ def begin(account_id: str, spec: Spec, body: dict) -> Hold:
         logger.exception('Billing outbox flush failed')
     _ensure_started(client, account_id)
     request_id = uuid.uuid4().hex
-    model = body.get('model') if isinstance(body.get('model'), str) else None
     alias, lines, caps = reservation(spec, body, model)
     client.reserve(account_id, request_id, spec.action, alias, lines)
     return Hold(request_id, account_id, Meter(spec.action, request_id, breaker(caps)))
@@ -239,7 +249,9 @@ class BillingMiddleware:
         if spec.kind == 'model' and spec.calls(body) == 0:
             return await self.app(scope, downstream_receive, send)      # deterministic grading: nothing to bill
         try:
-            hold = await anyio.to_thread.run_sync(begin, workspace_id.get(), spec, body)
+            hold = await anyio.to_thread.run_sync(begin, workspace_id.get(), spec, body, scope['path'])
+        except HTTPException as exc:
+            return await JSONResponse({'detail': exc.detail}, exc.status_code)(scope, downstream_receive, send)
         except CreditsRequired as exc:
             return await credits_response(exc)(scope, downstream_receive, send)
         except AccountClosed:

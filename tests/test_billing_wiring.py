@@ -337,3 +337,46 @@ def test_only_committed_start_is_settled_after_failed_generation_and_replay(bill
     assert client.post(path, json=body).json()['id'] == created.json()['id']
     assert len(billing.paths('/settle')) == 1 and len(billing.paths('/release')) == 2
     assert billing.available == 1_000_000 - 150
+
+
+@pytest.mark.parametrize('saved,default,requested,status', [
+    ('premium-claude', 'open-default', None, 402),
+    ('premium-claude', 'open-default', 'open-fast', 402),
+    ('open-fast', 'premium-claude', None, 200),
+    ('open-fast', 'open-default', 'premium-claude', 200),
+])
+def test_coach_answer_reserves_the_saved_model_only(billing, tmp_path, monkeypatch, saved, default, requested, status):
+    from app import coach
+
+    settings = get_base_settings()
+    monkeypatch.setattr(settings, 'coach_db', str(tmp_path / 'sessions.sqlite3'))
+    monkeypatch.setattr(settings, 'ollama_model', default)
+    billing.purchased = 0
+    with coach.connect() as db:
+        coach.save(db, dict(id='graded', learner='me', model=saved, topic='SQL',
+                            mode='exam', answers=[], last_answer=0, deadline=0, sources=[], grounding='general',
+                            questions=[dict(question='Explain joins', type='free_response', answer='Combine rows',
+                                            topic='SQL', explanation='Match on a key.')]))
+
+    def grade(*args, **kwargs):
+        assert saved == 'open-fast'
+        record(usage(saved))
+        return dict(score=100, feedback='Correct.')
+
+    monkeypatch.setattr(coach, 'validate_answer', grade)
+    body = dict(learner='me', answer='Combine rows on a key', index=0)
+    if requested:
+        body['model'] = requested
+    path = '/api/coach/sessions/graded/answers'
+    assert client.post(path, json=body).status_code == status
+    hold = next(b for _, p, b in billing.calls if p == '/v1/reservations')
+    assert hold['alias'] == saved
+    assert {line['alias'] for line in hold['lines']} == {saved, 'guard'}
+    assert len(billing.paths('/settle')) == int(status == 200)
+
+
+def test_missing_coach_session_never_holds_credits(billing, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_base_settings(), 'coach_db', str(tmp_path / 'sessions.sqlite3'))
+    body = dict(learner='me', answer='An answer', index=0)
+    assert client.post('/api/coach/sessions/unknown/answers', json=body).status_code == 404
+    assert not billing.paths('/v1/reservations')
