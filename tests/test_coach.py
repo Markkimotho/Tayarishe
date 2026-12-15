@@ -762,3 +762,19 @@ def test_elapsed_budget_prevents_repair_and_never_saves_an_incomplete_exam(local
         response = client.post('/api/coach/sessions', json=dict(mode='exam', learner='alice', topic='Physics', model='test:7b', n=5))
     assert response.status_code == 502 and llm.return_value.invoke.call_count == 1
     assert client.get('/api/coach/history?learner=alice').json()['sessions'] == []
+
+
+def test_unsupported_quote_repaired_before_saving_any_question(local_runtime):
+    llm, retrieval = local_runtime
+    one, two = 'Energy is measured in joules.', 'For an ideal gas PV=nRT.'
+    retrieval.return_value.invoke.return_value = [SimpleNamespace(
+        metadata=dict(source='physics.pdf', page=2), page_content=one + ' ' + two)]
+    llm.return_value.invoke.side_effect = [SimpleNamespace(content=json.dumps([
+        dict(QUESTIONS[0], quote=one), dict(QUESTIONS[1], quote=quote)])) for quote in ('A fabricated excerpt.', two)]
+    session = start(evidence='notes')
+    assert session['total'] == 2 and 'citation' not in session['question']
+    assert llm.return_value.invoke.call_count == 2
+    repair = llm.return_value.invoke.call_args
+    assert 'must come from the supplied material' in repair.args[0][0].content
+    assert repair.kwargs['format']['$defs']['Question']['properties']['quote']['enum'] == [one, two]
+    assert submit(session).json()['answers'][0]['citation']['quote'] == one

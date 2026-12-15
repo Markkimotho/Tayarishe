@@ -183,6 +183,8 @@ def generate_questions(
         if question_type != 'mixed' and item['type'] != question_type:
             raise ValueError('Wrong question format')
     def prompt(count, existing, repair, batch_schema, feedback):
+        if strict and repair:
+            evidence.constrain_repair(batch_schema['$defs']['QuizItem'], material)
         return render_prompt('quiz_questions', profile=profile, count=count, topic=topic,
             question_type=question_type, difficulty=difficulty, exam_context=exam_type,
             evidence_mode='documents', context=context, schema=batch_schema, repair=repair,

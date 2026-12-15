@@ -100,7 +100,7 @@ class QuestionBatch(BaseModel):
     questions: list[Question] = Field(min_length=1, max_length=2)
 
 
-def generate_questions(req: Start, model: str, context: str, focus: str) -> list[dict]:
+def generate_questions(req: Start, model: str, context: str, focus: str, material=None) -> list[dict]:
     """Keep each response within the configured output budget, never accept partial JSON."""
     budget = GenerationBudget()
     questions = []
@@ -129,6 +129,8 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
         for attempt in range(2):
             try:
                 budget.check()
+                if attempt and material:
+                    evidence.constrain_repair(batch_schema['$defs']['Question'], material)
                 prompt = render_prompt('coach_questions', profile=req.profile, topic=focus,
                     response_capabilities='text and diagrams' if req.supports_drawing else 'text only, no drawing tasks',
                     mode=req.mode, difficulty=req.difficulty, question_type=required_type,
@@ -146,7 +148,12 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
                 if len(batch.questions) != count:
                     raise ValueError('Wrong question count')
                 existing = {identity(q['question']) for q in questions}
+                checked = []
                 for q in batch.questions:
+                    item = q.model_dump()
+                    if material:
+                        item['citation'] = evidence.locate(q.quote, material)
+                    checked.append(item)
                     if q.drawing_required and not req.supports_drawing:
                         raise ValueError('Use a text-only task. This learner cannot submit a drawing.')
                     if identity(q.question) in existing:
@@ -156,7 +163,7 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
                         raise ValueError('Interview requires written questions')
                     if req.mode != 'interview' and req.question_type != 'mixed' and q.type != req.question_type:
                         raise ValueError('Wrong question format')
-                questions.extend(q.model_dump() for q in batch.questions)
+                questions.extend(checked)
                 break
             except (ValueError, TypeError) as exc:
                 feedback = validation_feedback(exc)
@@ -431,12 +438,12 @@ def _generate(req: Start):
     context = _build_context(docs)
     grounding = 'documents' if docs else 'model-general knowledge'
     try:
-        questions = generate_questions(req, model, context, focus)
+        questions = generate_questions(req, model, context, focus, material)
         if len(questions) != req.n:
             raise ValueError(f'Expected {req.n} questions; received {len(questions)}')
         for q in questions:
-            if material:
-                q['citation'] = evidence.locate(q.get('quote'), material)
+            if material and not q.get('citation'):
+                raise ValueError('Missing evidence')
             if q['type'] == 'mcq' and (set(q['options']) != set('ABCD') or q['answer'] not in q['options']):
                 raise ValueError('Invalid MCQ options')
             if q['type'] == 'true_false' and q['answer'].lower() not in ('true', 'false'):
@@ -630,7 +637,7 @@ def _grade(session: dict, req: Answer, submitted_at: float):
                 _get_llm(session['model'], response_format=schema).invoke([HumanMessage(content=prompt)]).content))
             if candidate.type != expected or (candidate.drawing_required and not session.get('supports_drawing', True)):
                 raise ValueError('Incompatible question')
-            if any(candidate.question.strip().casefold() == old['question'].strip().casefold() for old in session['questions']):
+            if any(identity(candidate.question) == identity(old['question']) for old in session['questions']):
                 raise ValueError('Repeated question')
             item = candidate.model_dump()
             if session.get('material'):

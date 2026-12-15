@@ -261,6 +261,8 @@ def generate_cards(
         format=schema,
     )
     def prompt(count, existing, repair, batch_schema, feedback):
+        if strict and repair:
+            evidence.constrain_repair(batch_schema['$defs']['RecallCard'], material)
         return render_prompt('flashcards', profile=profile, count=count, topic=topic, context=context,
             evidence_mode='documents', schema=batch_schema, repair=repair,
             existing_fronts=[card['front'] for card in existing], validation_feedback=feedback)

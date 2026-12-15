@@ -72,3 +72,24 @@ def locate(quote, material, source=None):
     if len({(m['source'], m['page'], m.get('chunk_id')) for m in matches}) > 1:
         raise ValueError('The excerpt occurs in multiple passages. Include more distinguishing text.')
     return matches[0]
+
+
+def constrain_repair(schema, material):
+    """Guide a failed batch with exact excerpts when the entire selection is short."""
+    choices = {}
+    for doc in material:
+        for text in re.split(r'(?<=[.!?])\s+', ' '.join(doc['text'].split())):
+            if not 12 <= len(text) <= 400:
+                continue
+            choices[text] = None
+            if len(choices) > 16 or sum(map(len, choices)) > 1600:
+                return
+    unambiguous = []
+    for text in choices:
+        try:
+            locate(text, material)
+        except ValueError:
+            continue
+        unambiguous.append(text)
+    if len(unambiguous) >= 2:
+        schema['properties']['quote']['enum'] = unambiguous
