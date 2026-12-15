@@ -707,3 +707,49 @@ def test_interview_discards_formatted_instruction_probe_without_losing_grade(loc
     assert result['answers'][0]['result']['score'] == 45
     assert result['total'] == 2 and 'original set' in result['notice']
     assert 'student_answer' not in str(result)
+
+
+def test_unavailable_optional_probe_never_releases_unchecked_content_or_loses_valid_grade(local_runtime):
+    from app.safety import SafetyError
+    session = start(mode='interview')
+    llm, _ = local_runtime
+    llm.return_value.invoke.side_effect = SafetyError('Unreleased probe')
+    with patch('app.coach.validate_answer', return_value=dict(score=72, feedback='Explain why.')):
+        result = submit(session, 'Start with the assumptions.').json()
+    assert result['index'] == 1 and result['probes'] == 0
+    assert result['answers'][0]['result']['score'] == 72
+    assert 'Unreleased probe' not in str(result)
+    assert 'graded' in result['notice']
+    with patch('app.coach.validate_answer', side_effect=SafetyError('Unchecked grade')):
+        assert submit(session, 'second', 1).status_code == 422
+    resumed = client.get(f"/api/coach/sessions/{session['id']}?learner=alice").json()
+    assert resumed['index'] == 1 and not resumed['pending']
+
+
+def test_disputed_answers_excluded_from_marks_history_and_new_correction_cards(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), 'flashcards_dir', str(tmp_path))
+    session = start(mode='exam')
+    base = f"/api/coach/sessions/{session['id']}"
+    flag = dict(index=0, learner='alice', disputed=True)
+    submit(session, 'B')
+    assert client.post(base + '/dispute', json=flag).status_code == 409
+    with patch('app.coach.validate_answer', return_value=dict(score=90, feedback='Great.')):
+        done = submit(session, 'PV=nRT', 1).json()
+    assert done['summary']['score'] == 45
+    assert 'Watt' in done['answers'][0]['result']['feedback']
+    assert 'Joule' in done['answers'][0]['result']['feedback']
+    assert client.post(base + '/dispute', json=dict(flag, learner='bob')).status_code == 404
+    assert client.post(base + '/dispute', json=dict(flag, index=2)).status_code == 422
+    for _ in range(2):
+        state = client.post(base + '/dispute', json=flag).json()
+        assert state['summary']['score'] == 90 and state['summary']['attempted'] == 1
+        assert state['disputed'] == [0] and state['summary']['missed'] == 0
+        assert len(state['answers']) == 2
+    assert client.get('/api/coach/history?learner=alice').json()['weak_topics'] == []
+    assert client.post(base + '/corrections', json={'learner': 'alice'}).status_code == 422
+    empty = client.post(base + '/dispute', json=dict(flag, index=1)).json()
+    assert empty['summary']['scored'] == 0 and empty['summary']['topics'] == []
+    assert 'higher' not in str(empty['summary']['next_actions'])
+    restored = client.post(base + '/dispute', json=dict(flag, disputed=False)).json()
+    assert restored['summary']['attempted'] == 1 and restored['summary']['missed'] == 1
+    assert client.get('/api/coach/history?learner=alice').json()['weak_topics'] == ['Units']

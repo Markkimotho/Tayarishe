@@ -67,7 +67,7 @@ class QuizItem(BaseModel):
         if self.type == 'mcq' and (any(not text.strip() for text in self.options.values())
                                    or len({' '.join(v.casefold().split()) for v in self.options.values()}) != 4):
             raise ValueError('Options must be nonempty and distinct')
-        if self.type in ('mcq', 'true_false') and not self.explanation:
+        if self.type in ('mcq', 'true_false') and not self.explanation.strip():
             raise ValueError('An explanation is required')
         if self.type == 'true_false' and not isinstance(self.correct, bool):
             raise ValueError('True/false needs a boolean answer')

@@ -234,3 +234,11 @@ def test_validate_short_answer_llm_error_returns_zero(mock_llm_fn):
     assert result["score"] == 0
     assert result["is_correct"] is False
     assert "feedback" in result
+
+
+def test_choice_rationale_cannot_be_only_whitespace():
+    from app.quiz import QuizItem
+    import pytest
+    with pytest.raises(ValueError, match='explanation'):
+        QuizItem(type='true_false', question='Mass is measured in kilograms.', source='Physics',
+                 correct=True, explanation='   ')

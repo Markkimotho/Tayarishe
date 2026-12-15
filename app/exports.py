@@ -134,12 +134,12 @@ def export_study(req: ExportRequest):
     if sum(bool(v) for v in (req.questions, req.session_id, req.deck_id)) != 1:
         raise HTTPException(422, 'Choose one source: questions, a session, or a deck.')
     if req.session_id:
-        from app.coach import connect, load, public
+        from app.coach import _included, connect, load, public
         with connect() as db:
             session = load(db, req.session_id, req.learner, for_update=True)
             if req.kind == 'answers' and not public(session)['done']:
                 raise HTTPException(409, 'Finish the session before exporting its answer key.')
-        req.questions = [ExportQuestion.model_validate(q) for q in session['questions']]
+        req.questions = [ExportQuestion.model_validate(q) for q in _included(session)['questions']]
         req.title = session['topic'][:160]
     elif req.deck_id:
         from app.flashcards import get_deck

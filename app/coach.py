@@ -185,7 +185,17 @@ def save(db, session: dict):
     db.put(session)
 
 
+def _included(session: dict) -> dict:
+    # Preserve the original answers and question order for review and undo.
+    excluded = set(session.get('disputed', []))
+    if not excluded:
+        return session
+    return dict(session, **{field: [item for i, item in enumerate(session[field]) if i not in excluded]
+                            for field in ('questions', 'answers')})
+
+
 def summary(session: dict) -> dict:
+    session = _included(session)
     topics = {}
     for i, question in enumerate(session['questions']):
         entry = topics.setdefault(question.get('topic', session['topic']), {'attempts': 0, 'unanswered': 0,
@@ -217,6 +227,8 @@ def summary(session: dict) -> dict:
             actions.insert(0, f"Try again on {minimum['topic']}. {minimum['result']['hint']}")
     if unanswered:
         actions.insert(0, f'{unanswered} unanswered. Try a shorter set and review your pacing before increasing difficulty.')
+    elif session.get('disputed'):
+        actions.append('Try a fresh set to confirm your progress. Disputed questions are excluded.')
     elif not actions and len(session['answers']) >= 3 and all(a['result']['score'] >= 80 for a in session['answers']):
         actions.append('Revisit this topic at a higher difficulty.')
     elif not actions:
@@ -224,7 +236,7 @@ def summary(session: dict) -> dict:
     rubrics = [a['result']['rubric'] for a in session['answers'] if a['result'].get('rubric')]
     dimensions = {k: round(sum(r[k] for r in rubrics) / len(rubrics), 1)
                   for k in ('reasoning', 'accuracy', 'clarity')} if rubrics else None
-    return dict(missed=sum(a['result']['score'] < 70 for a in session['answers']),
+    return dict(scored=len(session['questions']), missed=sum(a['result']['score'] < 70 for a in session['answers']),
                 timed_out=unanswered if session.get('deadline') and not session.get('finished') else 0,
                 dimensions=dimensions, graded_written=len(rubrics), attempted=len(session['answers']), unanswered=unanswered, score=round(sum(a['result']['score'] for a in session['answers']) /
                             max(1, len(session['questions']))), topics=breakdown, weak=weak,
@@ -257,7 +269,7 @@ def public(session: dict) -> dict:
         durations = [max(0, a['seconds']) for a in session['answers']]
         plan = dict(review_seconds=session['revision_minutes'] * 12,
                     average_seconds=round(sum(durations) / len(durations)) if durations else None)
-    return dict(id=session['id'], revision_plan=plan, topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
+    return dict(id=session['id'], source=session.get('source'), disputed=session.get('disputed', []), revision_plan=plan, topic=session['topic'], subject=session.get('subject', session['topic']), mode=session['mode'],
                 model=session['model'], index=index, revision=session.get('revision', 0), server_time=now,
                 pending=bool(claim and not retry), retry_grade=retry,
                 base_answered=sum(not q.get('probe') for q in session['questions'][:index]),
@@ -317,6 +329,7 @@ def _weak_topics(sessions, now, topic="", source=None):
             continue
         if subject and _topic_key(session.get('subject', session['topic'])) != subject:
             continue
+        session = _included(session)
         if session['mode'] == 'exam':
             for question in session['questions'][len(session['answers']):]:
                 record(question, session['topic'], 0)
@@ -447,7 +460,7 @@ def _generate(req: Start):
             item['key'] = uuid.uuid4().hex
     now = time.time()
     session = dict(planned=req.n, revision_minutes=req.revision_minutes, id=uuid.uuid4().hex, learner=req.learner, topic=focus, subject=req.topic.strip(), mode=req.mode,
-                   supports_drawing=req.supports_drawing,
+                   supports_drawing=req.supports_drawing, source=req.source,
                    profile=req.profile.model_dump(), prompt_version=PROMPT_VERSION,
                    model=model, questions=questions, answers=[], started=now, last_answer=now,
                    deadline=now + req.minutes * 60 if req.mode == 'exam' and req.minutes else 0,
@@ -568,8 +581,11 @@ def _grade(session: dict, req: Answer, submitted_at: float):
                              require_rubric=session['mode'] in ('exam', 'interview'))
     if q['type'] in ('mcq', 'true_false') and result.get('score', 0) < 70:
         result['key_missed'] = [q['topic']]
-        if q.get('explanation') and not result['feedback'].startswith('Could not grade answer:'):
-            result['feedback'] += ' ' + q['explanation']
+        if not result['feedback'].startswith('Could not grade answer:'):
+            options = q.get('options', {})
+            choice = options.get(req.answer.strip().upper(), req.answer.strip())
+            expected = options.get(q['answer'], q['answer'])
+            result['feedback'] = f"You chose {choice}. The expected answer is {expected}. {q.get('explanation', '')}".strip()
     if result['feedback'].startswith('Could not grade answer:'):
         raise HTTPException(502, 'Grading unavailable. No score recorded. Retry your answer.')
     result['score'] = max(0, min(100, int(result['score'])))
@@ -580,6 +596,7 @@ def _grade(session: dict, req: Answer, submitted_at: float):
     else:
         result['hint'] = result.get('hint') or f"Compare your reasoning with: {q['explanation'] or q['answer']}"
     session['answers'].append(dict(question=q['question'], topic=q['topic'],
+        answer_text=q.get('options', {}).get(req.answer.strip().upper(), req.answer),
         answer=req.answer, confidence=req.confidence, seconds=round(submitted_at - session['last_answer']),
         question_type=q['type'], grounding=session['grounding'],
         result=result, citation=q.get('citation'), reference=q['answer'],
@@ -626,9 +643,9 @@ def _grade(session: dict, req: Answer, submitted_at: float):
                 session['probes'] = probes + 1
             else:
                 session['questions'][index + 1] = dict(item, adaptive=True)
-        except SafetyError:
-            raise
         except Exception:
+            # This is an optional, unpublished follow-up. Discard any unsafe or
+            # unavailable candidate. Errors from grading itself still propagate.
             session['notice'] = 'No valid follow-up was available. Your answer was graded and the original set was kept.'
 
 
@@ -671,6 +688,29 @@ def finish_exam(session_id: str, req: Finish):
         return public(session)
 
 
+class Dispute(SessionOwner):
+    index: int = Field(ge=0)
+    disputed: bool
+
+
+@router.post('/sessions/{session_id}/dispute')
+def dispute(session_id: str, req: Dispute):
+    with connect() as db:
+        session = load(db, session_id, req.learner, for_update=True)
+        if not _done(session, time.time()):
+            raise HTTPException(409, 'Finish practice before reviewing questions.')
+        if req.index >= len(session['answers']):
+            raise HTTPException(422, 'Choose a submitted answer.')
+        disputed = set(session.get('disputed', []))
+        if req.disputed:
+            disputed.add(req.index)
+        else:
+            disputed.discard(req.index)
+        session['disputed'] = sorted(disputed)
+        save(db, session)
+        return public(session)
+
+
 @router.post('/sessions/{session_id}/corrections')
 def correction_cards(session_id: str, req: SessionOwner):
     from app.flashcards import create_deck
@@ -678,6 +718,7 @@ def correction_cards(session_id: str, req: SessionOwner):
         session = load(db, session_id, req.learner, for_update=True)
         if not public(session)['done']:
             raise HTTPException(409, 'Finish practice before creating cards.')
+    session = _included(session)
     cards = []
     for index, q in enumerate(session['questions']):
         if index < len(session['answers']) and session['answers'][index]['result']['score'] >= 70:
@@ -689,4 +730,7 @@ def correction_cards(session_id: str, req: SessionOwner):
         cards.append(dict(front=front, back=back, citation=q.get('citation')))
     if not cards:
         raise HTTPException(422, 'No missed questions to review.')
-    return create_deck(f"Corrections · {session['topic']}", cards, deck_id='review-' + session['id'])
+    deck_id = 'review-' + session['id']
+    if session.get('disputed'):
+        deck_id += '-' + hashlib.sha256(json.dumps(session['disputed']).encode()).hexdigest()[:12]
+    return create_deck(f"Corrections · {session['topic']}", cards, deck_id=deck_id)
