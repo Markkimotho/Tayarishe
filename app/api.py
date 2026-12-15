@@ -61,7 +61,7 @@ from app.api_models import (
     SourcesResponse,
 )
 from app.config import get_settings
-from app.model_catalog import catalogue, require_model
+from app.model_catalog import TYPICAL_TOKENS, catalogue, require_model
 from app.coach import router as coach_router
 from app.public_site import router as public_router
 from app.auth import router as auth_router, WorkspaceAuth
@@ -232,8 +232,6 @@ def _sse(events: Iterator[tuple[str, object]], surface: str) -> StreamingRespons
 
 
 # ── Billing (hosted mode) ───────────────────────────────────────────────────
-
-TYPICAL_TOKENS = (2500, 600)   # a typical model call, for "about N credits" estimates
 
 
 @app.get('/api/billing/balance')

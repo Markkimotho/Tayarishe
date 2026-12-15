@@ -102,3 +102,43 @@ def test_gateway_down_is_empty_not_a_crash(gateway, monkeypatch):
     gateway_models.clear_cache()
     assert gateway_models.selectable() == set()
     assert client.get('/api/models').json()['catalogue'] == []
+
+
+def test_published_costs_are_learner_only_and_round_up_once(gateway, monkeypatch):
+    import httpx
+    from app.billing_client import BillingClient
+
+    monkeypatch.setattr(get_base_settings(), 'billing_enabled', True)
+    calls = []
+
+    def prices(request):
+        calls.append(request.url.path)
+        row = dict(alias='open-fast', input_per_m='0.121', output_per_m='0.2021',
+                   cache_read_per_m='0.01', multiplier='1.5')
+        return httpx.Response(200, json={'prices': [row, dict(row, alias='guard'),
+                                                     dict(row, alias='premium-claude', multiplier='NaN')]})
+
+    billing = BillingClient(client=httpx.Client(base_url='http://billing', transport=httpx.MockTransport(prices)))
+    monkeypatch.setattr('app.model_catalog.get_client', lambda: billing)
+    body = client.get('/api/models').json()
+    assert calls == ['/v1/prices']
+    items = {m['id']: m for m in body['catalogue']}
+    assert 'guard' not in items
+    assert items['open-fast']['cost'] == dict(status='metered', input_per_k='0.1815', output_per_k='0.30315',
+                                               cached_per_k='0.015', example_credits='0.636',
+                                               input_tokens=2500, output_tokens=600)
+    assert items['premium-claude']['cost'] == items['open-default']['cost'] == {'status': 'unavailable'}
+    assert items['open-reasoning']['local_reference']['tag'] == 'qwen3:235b'
+    assert 'qwen3:235b' not in body['supported']
+
+
+def test_pricing_outage_preserves_model_selection_without_claiming_free_usage(gateway, monkeypatch):
+    from app.billing_client import BillingUnavailable
+
+    def offline():
+        raise BillingUnavailable()
+
+    monkeypatch.setattr('app.model_catalog.get_client', offline)
+    assert {m['cost']['status'] for m in client.get('/api/models').json()['catalogue']} == {'unmetered'}
+    monkeypatch.setattr(get_base_settings(), 'billing_enabled', True)
+    assert {m['cost']['status'] for m in client.get('/api/models').json()['catalogue']} == {'unavailable'}

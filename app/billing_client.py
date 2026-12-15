@@ -78,6 +78,13 @@ class BillingClient:
             raise BillingUnavailable(f'HTTP {r.status_code}')
         return r.json()
 
+    def prices(self) -> dict:
+        """One published snapshot for the picker, never sent directly to learners."""
+        r = self._send('GET', '/v1/prices', timeout=1.5)
+        if r.status_code != 200:
+            raise BillingUnavailable(f'HTTP {r.status_code}')
+        return r.json()
+
     def estimate(self, alias: str, input_tokens: int, output_tokens: int) -> int:
         r = self._send('POST', '/v1/estimate', json=dict(alias=alias, input_tokens=input_tokens, output_tokens=output_tokens))
         if r.status_code == 422:

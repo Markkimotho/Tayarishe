@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.api import app
@@ -51,3 +52,23 @@ def test_missing_model_preflight():
 def test_latest_alias():
     with patch('app.model_catalog.get_installed_models', return_value={'mistral:latest'}):
         assert require_model('mistral') == 'mistral'
+
+
+def test_large_models_are_opt_in_and_custom_models_have_no_guessed_requirements():
+    from app.analysis import get_chat_models
+    from app.model_profiles import ADVANCED
+
+    items = {m['id']: m for m in catalogue({'custom', 'qwen3:32b'})}
+    assert set(ADVANCED).isdisjoint(get_chat_models())
+    assert all(items[m]['pullable'] and items[m]['local_reference']['tag'] == m for m in ADVANCED)
+    assert items['qwen3:32b']['installed']
+    assert items['qwen3:235b']['availability'] == 'downloadable'
+    assert items['qwen3:235b']['local_reference'] == dict(tag='qwen3:235b', parameters='235B',
+                                                          download_gb=142, memory_gb=192)
+    assert items['custom']['local_reference'] is None
+    assert items['custom']['cost'] == {'status': 'local'}
+    with patch('app.model_catalog.get_installed_models', return_value={'qwen3:32b'}):
+        assert require_model('qwen3:32b') == 'qwen3:32b'
+        with pytest.raises(HTTPException) as exc:
+            require_model('qwen3:235b')
+        assert exc.value.status_code == 409
