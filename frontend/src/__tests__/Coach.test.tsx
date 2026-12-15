@@ -203,3 +203,15 @@ it.each([0, 5])('explains a zero score after %i attempts without recommending ha
   expect(screen.getByText(`${attempts} attempted · ${unanswered} unanswered`)).toBeVisible();
   expect(screen.queryByText(/higher difficulty/i)).toBeNull();
 });
+
+it('offers a deliberate recap across subjects without starting a paid request', async () => {
+  setup();
+  await userEvent.type(screen.getByLabelText('Topic, subject, or syllabus focus'), 'Databases');
+  await userEvent.click(screen.getByRole('button', { name: /Weak-area review/ }));
+  expect(screen.getByLabelText('Topic, subject, or syllabus focus')).toHaveValue('Databases');
+  await userEvent.click(await screen.findByText('Recent weak areas across subjects'));
+  await userEvent.click(screen.getByRole('button', { name: 'Practise Thermodynamics' }));
+  expect(screen.getByLabelText('Topic, subject, or syllabus focus')).toHaveValue('Thermodynamics');
+  expect(screen.getByRole('button', { name: /Learn & recap/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});

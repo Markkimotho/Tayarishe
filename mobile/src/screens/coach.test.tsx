@@ -304,3 +304,22 @@ test.each([0, 5])('separates timeout from mistakes after %i attempts on a zero-s
   expect(await screen.findByText(`${attempts} attempted · ${attempts} missed · ${unanswered} unanswered · ${unanswered} timed out`)).toBeTruthy();
   expect(screen.queryByText(/higher difficulty/i)).toBeNull();
 });
+
+test('a missed item prepares a short recap using its exact notes before generation', async () => {
+  const post = postJson as jest.Mock;
+  post.mockResolvedValueOnce({ id: 'weak', topic: 'Physics', index: 1, total: 1, mode: 'exam', done: true,
+    grounding: 'documents', answers: [{ question: 'Unit?', topic: 'Energy', answer: 'B',
+      citation: { source: 'Units.pdf', page: 1, quote: 'Energy is measured in joules.' },
+      result: { score: 0, feedback: 'Check.' } }], summary: { score: 0, next_actions: [] } })
+    .mockRejectedValueOnce(new Error('Stopped'));
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Physics');
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(await screen.findByText('Confidence unknown')).toBeTruthy();
+  const previous = post.mock.calls.length;
+  await fireEvent.press(screen.getByRole('button', { name: 'Practise question 1 topic · Energy' }));
+  expect(post.mock.calls.length).toBe(previous);
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(post).toHaveBeenLastCalledWith('/api/coach/sessions', expect.objectContaining({
+    topic: 'Energy', source: 'Units.pdf', n: 2, mode: 'recap', evidence: 'notes' }));
+});

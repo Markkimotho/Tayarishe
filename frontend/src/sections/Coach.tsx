@@ -20,7 +20,7 @@ interface Session {
   revision?: number; notice?: string; deadline: number; done: boolean; grounding: string;
   sources: { source: string; page: string | number }[];
   question: { key?: string; type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; probe?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
-  answers: { answer?: string; answer_text?: string; confidence?: number; reference_text?: string; citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
+  answers: { topic?: string; answer?: string; answer_text?: string; confidence?: number; reference_text?: string; citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
   summary: { scored?: number; attempted?: number; unanswered?: number; dimensions?: Result['rubric'];
     skipped?: { question: string; reference: string; explanation?: string }[]; missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; attempts?: number; unanswered?: number; missed: string[] }[]; next_actions: string[] } | null;
 }
@@ -226,6 +226,13 @@ export function Coach() {
             options={[0, 10, 20, 30, 60].map(value => ({ value: String(value), label: value ? `${value} minutes` : 'Untimed' }))} />}
         </div>
         {mode === 'review' && <p>Practice focuses on recent mistakes in your chosen topic and file. If there are none, you’ll get a fresh set on that topic.</p>}
+        {mode === 'review' && !historyFailed && (evidence !== 'notes' || !source) && !!history.weak_topics?.length && <details>
+          <summary>Recent weak areas across subjects</summary>
+          <p>Choose one for a short recap. Check your source before starting.</p>
+          {history.weak_topics.filter(label => label.trim() && label.length <= 500).map(label =>
+            <button key={label} type="button" disabled={busy} className={styles.history}
+              onClick={() => { setTopic(label); setMode('recap'); setN(3); }}>Practise {label}</button>)}
+        </details>}
         <label>Question source <select value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)}>
           <option value="notes">My indexed notes only</option>
           <option value="general">General model knowledge</option>
@@ -271,13 +278,19 @@ export function Coach() {
           <p>{t.missed.join(', ')}</p></div>)}
         {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {session.disputed?.includes(i) ? 'Excluded' : `${a.result.score}%`}</summary>
           {a.answer && <p>Your answer · {a.answer_text ?? a.answer}</p>}
-          {a.confidence && <p>Confidence {a.confidence}/5</p>}
+          <p>{a.confidence ? `Confidence ${a.confidence}/5` : 'Confidence unknown'}</p>
           {!!a.result.key_missed?.length && <p>Review · {a.result.key_missed.join(', ')}</p>}
           {a.citation && <blockquote>{a.citation.quote} · {a.citation.source}, page {a.citation.page}</blockquote>}
           <Markdown>{a.result.feedback}</Markdown>
           <p>Reference answer</p><Markdown>{a.reference_text ?? a.reference}</Markdown>
           {a.explanation && <Markdown>{a.explanation}</Markdown>}
           {a.result.hint && <p>{a.result.hint}</p>}
+          {!session.disputed?.includes(i) && a.result.score < 70 && a.topic && a.topic.length <= 500 &&
+            <button disabled={busy} onClick={() => {
+              setSource(a.citation?.source || session.source || '');
+              setEvidence(a.citation || session.grounding !== 'model-general knowledge' ? 'notes' : 'general');
+              setTopic(a.topic!); setMode('recap'); setN(3); setSession(null);
+            }}>Practise {a.topic}</button>}
           {session.disputed && <button disabled={busy} onClick={() => run(async () => {
             display(await request<Session>(`/sessions/${session.id}/dispute`, { learner, index: i, disputed: !session.disputed?.includes(i) }));
           })}>{session.disputed.includes(i) ? 'Restore question' : 'Dispute and exclude from score'}</button>}

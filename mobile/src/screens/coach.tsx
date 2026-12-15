@@ -118,6 +118,7 @@ export function Coach() {
   const [savedSession, setSavedSession] = useState('');
   const [historyFailed, setHistoryFailed] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [weakTopics, setWeakTopics] = useState<string[]>([]);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [evidence, setEvidence] = useState<'notes' | 'general'>('notes');
   const [budget, setBudget] = useState('');
@@ -137,10 +138,11 @@ export function Coach() {
     let revision = 0;
     const refresh = () => {
       const request = ++revision;
-      getJson<{ sessions: Recent[] }>('/api/coach/history?learner=me')
+      getJson<{ sessions: Recent[]; weak_topics?: string[] }>('/api/coach/history?learner=me')
         .then(data => {
           if (request !== revision) return;
           setRecent(data.sessions);
+          setWeakTopics((data.weak_topics ?? []).filter(label => label.trim() && label.length <= 500));
           setHistoryFailed(false);
         })
         .catch(() => { if (request === revision) setHistoryFailed(true); });
@@ -293,6 +295,12 @@ export function Coach() {
         <Icon name={about.icon} size={18} color={colors.coralDeep} />
         <Text style={[styles.aboutText, { color: colors.text }]}>{about.about}</Text>
       </View>
+      {mode === 'review' && !historyFailed && (evidence !== 'notes' || !source) && weakTopics.length > 0 && <>
+        <Body>Recent weak areas across subjects</Body>
+        <Body muted>Choose one for a short recap. You can check the source before starting.</Body>
+        {weakTopics.map(label => <Button key={label} variant="secondary" disabled={busy}
+          label={`Practise ${label}`} onPress={() => { setTopic(label); setCount('2'); setMode('recap'); }} />)}
+      </>}
       <Body>Question source</Body>
       <Segmented options={[{ value: 'notes', label: 'My notes' }, { value: 'general', label: 'General knowledge' }]} value={evidence} onChange={setEvidence} />
       {evidence === 'notes' && <NoteSource source={source} onChange={setSource} disabled={busy} />}
@@ -400,7 +408,7 @@ export function Coach() {
       {session.answers.map((a, i) => <View key={i} style={styles.actions}>
         <Body>{i + 1}. {a.question} · {session.disputed?.includes(i) ? 'Excluded' : `${a.result.score}/100`}</Body>
         <Body>Your answer · {a.answer_text ?? a.answer}</Body>
-        {!!a.confidence && <Body muted>Confidence {a.confidence}/5</Body>}
+        <Body muted>{a.confidence ? `Confidence ${a.confidence}/5` : 'Confidence unknown'}</Body>
         {!!a.result.key_missed?.length && <Body>Review · {a.result.key_missed.join(', ')}</Body>}
         <FormattedStudy label={`review ${i + 1}`} text={[a.question, a.answer_text ?? a.answer, a.result.feedback, a.reference_text, a.explanation, a.result.hint].filter(Boolean).join('\n\n')} />
         <Body>{a.result.feedback}</Body>
@@ -409,6 +417,12 @@ export function Coach() {
         {a.explanation && <Body>{a.explanation}</Body>}
         {a.result.hint && <Body muted>{a.result.hint}</Body>}
         {a.result.rubric && <Body muted>Reasoning {a.result.rubric.reasoning}/40 · Accuracy {a.result.rubric.accuracy}/40 · Clarity {a.result.rubric.clarity}/20</Body>}
+        {!session.disputed?.includes(i) && a.result.score < 70 && a.topic && a.topic.length <= 500 &&
+          <Button label={`Practise question ${i + 1} topic · ${a.topic}`} variant="secondary" disabled={busy} onPress={() => {
+            setSource(a.citation?.source || session.source || '');
+            setEvidence(a.citation || session.grounding !== 'model-general knowledge' ? 'notes' : 'general');
+            setTopic(a.topic!); setMode('recap'); setCount('2'); setSession(null);
+          }} />}
         {session.disputed && <Button variant="secondary" disabled={busy}
           label={session.disputed.includes(i) ? `Restore question ${i + 1}` : `Dispute question ${i + 1} and exclude from score`}
           onPress={() => void dispute(i)} />}
