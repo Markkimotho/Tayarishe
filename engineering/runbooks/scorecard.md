@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 55a8d5d](https://github.com/Markkimotho/Tayarishe/commit/55a8d5da9bec7ff344c1234f4d48e58be9be98b1) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 16 December 2026 against [candidate 83b0a2a](https://github.com/Markkimotho/Tayarishe/commit/83b0a2a27d638e0a81e58a46536bdb9708d87ca8) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -24,8 +24,8 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
-| Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 191 tests, production build, interrupted upgrades, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, model rate examples, session-based holds, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
+| Web application | 7/10 | 2+3+2+0 | 194 tests, model comparison, production build, interrupted upgrades, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, clean npm 10 and 11 audits, 20 Doctor checks, both exports and embedded math fonts | Verify API origin, signing, entitlements, install and upgrade. |
 | Authentication and sessions | 7/10 | 2+3+2+0 | Local Chromium PKCE flow, cross-tab logout, two accounts, token rotation, delayed 401 and body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
@@ -61,9 +61,28 @@ A separate exploratory run on the same local model replaced literal terms with a
 
 The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
 
+## Model selection and pricing on 16 December 2026
+
+The [P1 audit](acceptance.md#p1-evidence-by-issue) now covers 63 issues. Sixteen have scoped verification, 30 remain partial and 17 need external evidence. All 25 readiness scores remain unchanged. [#106](https://github.com/Markkimotho/Tayarishe/issues/106) needs a hosted account and ledger check. No signed-device or release-model points were added.
+
+- Five credit reservation regressions failed before the fix and passed after it. The saved Coach model controls reservations even when the default changes or a client sends a conflicting model.
+- All six example prices computed from the test price file agreed with the billing service charge formula for 2,500 input and 600 output tokens. The check used synthetic rates and made no payment or provider call.
+- Chromium checked widths of 320, 390 and 1,280 pixels. All 21 entries in the local picker fit. Cancelling a 142 GB download sent no pull request. Six simulated hosted entries displayed their expected prices and allowed selection without a download.
+- The isolated Chroma benchmark with local Nomic embeddings ranked 7/7 topics first, abstained on 3/3 unrelated queries and returned no cross-workspace hits. With competing sources, all seven literal queries and seven variants still ranked first.
+- Only `qwen2.5:0.5b` was installed for local chat. The 12 additional catalogue entries are download options. The Ollama client sent the expected tags and thinking settings for each new choice to a simulated HTTP server. Model speed, memory targets and answer quality still require real hardware and live release models.
+
+[Quality run 49664557949](https://github.com/Markkimotho/Tayarishe/actions/runs/49664557949) passed all four jobs on `035ef49`. [Quality run 49665208363](https://github.com/Markkimotho/Tayarishe/actions/runs/49665208363) passed all four jobs on `83b0a2a` after the reasoning changes. All **1,334 tests** passed with zero failures and zero skips. CI covered PostgreSQL, both archive restores, container startup, browser recovery, mobile lint and type checking, 20 Expo Doctor checks and both platform exports.
+
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Application | 806 | 0 | 0 |
+| Billing | 163 | 0 | 0 |
+| Web | 194 | 0 | 0 |
+| Mobile | 171 | 0 | 0 |
+
 ## P1 verification at 55a8d5d
 
-[Issue-level evidence](acceptance.md#p1-evidence-by-issue) covers 62 P1 issues. Sixteen have local or CI verification for the scoped fix, 30 have incomplete work or failing evaluations and 16 primarily need external evidence. No score increased in this pass. The new tests strengthen existing evidence within the same scoring bands. No release-verification points were awarded.
+The earlier issue review covered 62 P1 issues. Sixteen have local or CI verification for the scoped fix, 30 have incomplete work or failing evaluations and 16 primarily need external evidence. No score increased in this pass. The new tests strengthen existing evidence within the same scoring bands. No release-verification points were awarded.
 
 ### Recovery and review
 

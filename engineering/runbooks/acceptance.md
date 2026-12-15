@@ -643,6 +643,7 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#103](https://github.com/Markkimotho/Tayarishe/issues/103) | Hosted starts now replay one session for the same workspace, request key and settings. Changing settings returns 409. The regression counts one generation and checks separate accounts. | Check interrupted starts and ledger settlement on the release infrastructure. |
 | [#104](https://github.com/Markkimotho/Tayarishe/issues/104) | Invalid flashcard stores return 503. Read errors, disk exhaustion and failed replacement preserve the original file. | Restore a known-good file before editing a damaged library. |
 | [#105](https://github.com/Markkimotho/Tayarishe/issues/105) | Fresh SQLite stores include the lease token. Concurrent upgrades recheck the schema under a write lock. | Repeat the upgrade test on schema changes. |
+| [#106](https://github.com/Markkimotho/Tayarishe/issues/106) | Five regressions cover saved session pricing, omitted or conflicting model choices and missing sessions. All five failed before the fix and passed afterward. | [Check both credit pools on a hosted test account](billing.md#verify-prices-in-model-info) and reconcile the ledger. |
 
 ## Related open issues outside the two checklists
 
@@ -663,7 +664,7 @@ These groups cover the earlier backlog without counting repeated provider work t
 
 ## P1 evidence by issue
 
-The native P1 label covered 60 issues at the start of this pass. Two new data integrity reports bring the total to 62. The table groups 16 verified issues, 30 partial issues and 16 issues awaiting external evidence. It leaves GitHub state unchanged. Verified means the scoped engineering checks passed. Partial includes outstanding product work or a failed live test. External identifies the primary remaining dependency. The original 145 criteria above use a separate denominator.
+The native P1 label covered 60 issues at the start of this pass. Two data integrity reports and one Coach billing report bring the total to 63 as of 16 December 2026. The table groups 16 verified issues, 30 partial issues and 17 issues awaiting external evidence. It leaves GitHub state unchanged. Verified means the scoped engineering checks passed. Partial includes outstanding product work or a failed live test. External identifies the primary remaining dependency. The original 145 criteria above use a separate denominator.
 
 | Evidence | P1 issues | Scope or remaining checks |
 | --- | --- | --- |
@@ -684,3 +685,4 @@ The native P1 label covered 60 issues at the start of this pass. Two new data in
 | External | [#21](https://github.com/Markkimotho/Tayarishe/issues/21) [#22](https://github.com/Markkimotho/Tayarishe/issues/22) [#23](https://github.com/Markkimotho/Tayarishe/issues/23) [#26](https://github.com/Markkimotho/Tayarishe/issues/26) [#27](https://github.com/Markkimotho/Tayarishe/issues/27) [#28](https://github.com/Markkimotho/Tayarishe/issues/28) | Paddle sandbox, Logto and paid provider access are required for the duplicate provider tickets. |
 | External | [#24](https://github.com/Markkimotho/Tayarishe/issues/24) [#29](https://github.com/Markkimotho/Tayarishe/issues/29) [#65](https://github.com/Markkimotho/Tayarishe/issues/65) | The owner must confirm the seller, production domain, support channels and disclosures. |
 | External | [#51](https://github.com/Markkimotho/Tayarishe/issues/51) [#55](https://github.com/Markkimotho/Tayarishe/issues/55) [#64](https://github.com/Markkimotho/Tayarishe/issues/64) [#67](https://github.com/Markkimotho/Tayarishe/issues/67) [#80](https://github.com/Markkimotho/Tayarishe/issues/80) [#87](https://github.com/Markkimotho/Tayarishe/issues/87) [#103](https://github.com/Markkimotho/Tayarishe/issues/103) | Signed devices, store purchases, hosted issuer replay and a coordinated recovery drill require external evidence. |
+| External | [#106](https://github.com/Markkimotho/Tayarishe/issues/106) | Credit reservations use the saved Coach model. Verify a resumed premium session and an open session against a hosted test ledger. |
