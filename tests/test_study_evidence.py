@@ -62,3 +62,16 @@ def test_short_topic_aliases_and_distractors(query, expected, unrelated):
 ])
 def test_technical_distractors_abstain(query, text):
     assert not relevant_documents(query, [Document(page_content=text)])
+
+
+@pytest.mark.parametrize('query,roster,course', [
+    ('AI', 'The AI initials mark a learner on the class list.', 'Artificial intelligence uses search.'),
+    ('AI', 'Student initials: AI. Group B.', 'AI uses heuristics for planning.'),
+    ('ML', 'Her initials are ML.', 'Machine learning requires testing.'),
+    ('ML', 'Initials ML. Add 100 ml of water.', 'ML generalisation errors.'),
+])
+def test_initials_do_not_displace_coursework_or_exclude_a_later_real_mention(query, roster, course):
+    unrelated = Document(page_content=roster)
+    combined = Document(page_content=f'{roster} {course}')
+    assert relevant_documents(query, [unrelated, combined]) == [combined]
+    assert relevant_documents(query, [unrelated]) == []
