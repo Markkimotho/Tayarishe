@@ -9,3 +9,5 @@ export default function DeckRoute() {
   const summary = __DEV__ && (preview === 'strong' || preview === 'learning') ? preview : undefined;
   return <DeckStudy key={`${id}-${face ?? ''}-${preview ?? ''}`} id={id} startFlipped={__DEV__ && face === 'back'} preview={summary} />;
 }
+
+export { ScreenRecovery as ErrorBoundary } from '@/components/screen-recovery';
