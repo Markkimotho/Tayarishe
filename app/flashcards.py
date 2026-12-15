@@ -238,14 +238,11 @@ def generate_cards(
 ) -> list[dict]:
     """Generate flashcards from KB context. Returns [] if nothing usable."""
     settings = get_settings()
-    docs = get_retriever(top_k=top_k, source=source).invoke(topic)
+    docs = evidence.retrieve(get_retriever, topic, top_k, source)
     if not docs:
         return []
     from app.quiz import _build_context
-    selected = []
-    for doc in docs:
-        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
-            selected.append(doc)
+    selected = evidence.fitting(docs, _build_context)
     if not selected:
         return []
     material = evidence.passages(selected)

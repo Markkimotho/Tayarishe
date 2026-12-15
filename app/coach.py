@@ -419,15 +419,10 @@ def _generate(req: Start):
         weak = weak_topics(db, req.learner, req.topic, req.source) if req.mode == 'review' else []
     focus = ', '.join(weak) if weak else req.topic.strip()
     try:
-        candidates = [] if req.evidence == 'general' else get_retriever(top_k=8, source=req.source).invoke(focus)
-    except SafetyError:
-        raise
-    except Exception as exc:
+        candidates = [] if req.evidence == 'general' else evidence.retrieve(get_retriever, focus, 8, req.source)
+    except evidence.NotesUnavailable as exc:
         raise HTTPException(503, 'Notes are unavailable. Retry or explicitly choose general practice.') from exc
-    docs = []
-    for doc in candidates:
-        if doc.page_content.strip() and len(_build_context(docs + [doc])) <= 12000:
-            docs.append(doc)
+    docs = evidence.fitting(candidates, _build_context)
     if req.evidence == 'notes' and not docs:
         raise HTTPException(422, 'No matching indexed notes. Check upload status or choose a more specific topic.')
     material = evidence.passages(docs) if req.evidence == 'notes' else []

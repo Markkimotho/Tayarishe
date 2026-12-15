@@ -142,19 +142,14 @@ def generate_questions(
     Returns a list of question dicts (at most n).
     Returns [] when the knowledge base has no relevant content.
     """
-    retriever = get_retriever(top_k=top_k, source=source)
-    docs = retriever.invoke(topic)
+    docs = evidence.retrieve(get_retriever, topic, top_k, source)
     if not docs:
         logger.warning('No relevant documents found for quiz generation')
         return []
 
-    selected = []
-    for doc in docs:
-        if doc.page_content.strip() and len(_build_context(selected + [doc])) <= 12000:
-            selected.append(doc)
-    if not selected:
+    docs = evidence.fitting(docs, _build_context)
+    if not docs:
         return []
-    docs = selected
     material = evidence.passages(docs)
     context = _build_context(docs)
     schema = QuizBatch.model_json_schema()

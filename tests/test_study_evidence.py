@@ -75,3 +75,46 @@ def test_initials_do_not_displace_coursework_or_exclude_a_later_real_mention(que
     combined = Document(page_content=f'{roster} {course}')
     assert relevant_documents(query, [unrelated, combined]) == [combined]
     assert relevant_documents(query, [unrelated]) == []
+
+
+def test_verified_spans_address_the_exact_indexed_chunk_and_reject_collisions():
+    import hashlib
+    text = 'Page heading.\nForce  equals\n  mass × acceleration. End.'
+    doc = Document(page_content=text, metadata=dict(id='x', source='Physics', page=1))
+    other = Document(page_content=text, metadata=dict(id='y', source='Biology', page=1))
+    material = evidence.passages([doc, other])
+    quote = 'Force equals mass × acceleration.'
+    with pytest.raises(ValueError, match='multiple passages'):
+        evidence.locate(quote, material)
+    ref = evidence.locate(quote, material, 'Physics')
+    assert ref['chunk_id'] == 'x' and ref['content_sha256'] == hashlib.sha256(text.encode()).hexdigest()
+    assert text[ref['start']:ref['end']] == 'Force  equals\n  mass × acceleration.'
+    other.metadata.update(source='Physics')
+    with pytest.raises(ValueError, match='multiple passages'):
+        evidence.locate(quote, evidence.passages([doc, other]), 'Physics')
+
+
+def test_over_budget_passages_cannot_be_cited():
+    oversized = Document(page_content='A unique sentence ' * 800, metadata={'source': 'large'})
+    short = Document(page_content='An eligible sentence.', metadata={'source': 'short'})
+    selected = evidence.fitting([oversized, short], quiz._build_context)
+    assert selected == [short]
+    with pytest.raises(ValueError, match='supplied material'):
+        evidence.locate('A unique sentence', evidence.passages(selected))
+
+
+@pytest.mark.parametrize('module,path', [('quiz', '/api/quiz/generate'), ('flashcards', '/api/flashcards/generate'),
+                                         ('coach', '/api/coach/sessions')])
+def test_notes_outage_never_masquerades_as_empty_material(module, path):
+    from fastapi.testclient import TestClient
+    from app.api import app
+    body = dict(topic='Physics', model='test:7b')
+    if module == 'coach':
+        body.update(learner='test', evidence='notes')
+    with patch('app.model_catalog.get_installed_models', return_value={'test:7b'}), patch(f'app.{module}.get_retriever') as retrieve:
+        client = TestClient(app)
+        retrieve.return_value.invoke.return_value = []
+        assert client.post(path, json=body).status_code == 422
+        retrieve.return_value.invoke.side_effect = TimeoutError('private provider information')
+        response = client.post(path, json=body)
+        assert response.status_code == 503 and 'private provider' not in response.text

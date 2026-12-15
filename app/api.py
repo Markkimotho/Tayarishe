@@ -77,6 +77,7 @@ from app.metering import ActionLimitExceeded
 from app.metered import BillingMiddleware
 from app.workspace import workspace_id
 from app.generation import NoEvidence, GenerationFailed
+from app.evidence import NotesUnavailable
 from app.safety import SafetyError
 from fastapi.responses import JSONResponse
 from app.extraction import extract as load_and_chunk_image, extract as load_and_chunk_pdf
@@ -605,7 +606,12 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
         )
         if not questions:
             raise NoEvidence()
+        if len(questions) < req.n:
+            status = 'partial'
         return questions
+    except NotesUnavailable as exc:
+        status = 'error'
+        raise HTTPException(503, 'Notes are unavailable. Check your connection and retry.') from exc
     except NoEvidence as exc:
         status = 'no_evidence'
         raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc
@@ -674,7 +680,13 @@ def flashcards_generate(req: GenerateDeckRequest) -> Deck:
     start = time.perf_counter()
     status = "success"
     try:
-        return Deck(**fc.generate_deck(req.topic, source=req.source, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+        deck = Deck(**fc.generate_deck(req.topic, source=req.source, n=req.n, model=req.model, deck_name=req.deck_name, profile=profile_store.tailor(req.profile)))
+        if len(deck.cards) < req.n:
+            status = 'partial'
+        return deck
+    except NotesUnavailable as exc:
+        status = 'error'
+        raise HTTPException(503, 'Notes are unavailable. Check your connection and retry.') from exc
     except NoEvidence as exc:
         status = 'no_evidence'
         raise HTTPException(422, 'No matching notes. Upload a file, wait for indexing or change the topic.') from exc

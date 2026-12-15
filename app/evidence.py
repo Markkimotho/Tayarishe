@@ -1,5 +1,32 @@
 """Bind generated items to a passage that was actually provided to the model."""
+import hashlib
+import re
+
 from pydantic import Field
+
+from app.safety import SafetyError
+
+
+class NotesUnavailable(Exception):
+    """The search failed. It did not establish that the notes were empty."""
+
+
+def retrieve(factory, topic, top_k, source):
+    try:
+        return factory(top_k=top_k, source=source).invoke(topic)
+    except SafetyError:
+        raise
+    except Exception as exc:
+        raise NotesUnavailable() from exc
+
+
+def fitting(docs, render, limit=12000):
+    """Keep whole passages, counting the labels and separators in the actual prompt."""
+    selected = []
+    for doc in docs:
+        if doc.page_content.strip() and len(render([*selected, doc])) <= limit:
+            selected.append(doc)
+    return selected
 
 
 def quote_field():
@@ -16,7 +43,7 @@ def require_quote(schema: dict):
 
 def passages(docs):
     return [dict(source=str(d.metadata.get('source', 'unknown')), page=d.metadata.get('page', '?'),
-                 text=d.page_content) for d in docs]
+                 text=d.page_content, chunk_id=d.metadata.get('id')) for d in docs]
 
 
 def locate(quote, material, source=None):
@@ -24,9 +51,24 @@ def locate(quote, material, source=None):
     snippet = ' '.join((quote or '').split())
     if len(snippet) < 12:
         raise ValueError('Include a supporting passage of at least 12 characters')
+    pattern = re.compile(r'\s+'.join(map(re.escape, snippet.split())))
+    matches = []
     for doc in material:
         if source is not None and source != doc['source']:
             continue
-        if snippet in ' '.join(doc['text'].split()):
-            return dict(source=doc['source'], page=doc['page'], quote=snippet)
-    raise ValueError('The excerpt must come from the supplied material')
+        text = doc['text']
+        match = pattern.search(text)
+        if not match:
+            continue
+        citation = dict(source=doc['source'], page=doc['page'], quote=snippet)
+        # Older stored sessions lack stable chunk identifiers. Retain their
+        # citation shape without inventing an ID that cannot be looked up.
+        if doc.get('chunk_id'):
+            citation.update(chunk_id=doc['chunk_id'], start=match.start(), end=match.end(),
+                            content_sha256=hashlib.sha256(text.encode()).hexdigest())
+        matches.append(citation)
+    if not matches:
+        raise ValueError('The excerpt must come from the supplied material')
+    if len({(m['source'], m['page'], m.get('chunk_id')) for m in matches}) > 1:
+        raise ValueError('The excerpt occurs in multiple passages. Include more distinguishing text.')
+    return matches[0]
