@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { onSignedOut } from '@/utils/api';
-import { clearCache } from '@/utils/cache';
+import { clearCache, clearInactiveCaches } from '@/utils/cache';
 import { endPurchases } from '@/utils/purchases';
 import * as session from '@/utils/session';
 
@@ -20,8 +20,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const initial = ++revision.current;
     onSignedOut(() => {
       revision.current++;
-      void session.signOut().catch(() => undefined);
       void clearCache().catch(() => undefined);
+      void session.signOut().catch(() => undefined);
       void endPurchases().catch(() => undefined);
       setNotice('Your session ended. Sign in again to continue.'); setState('signed-out'); });
     session.accessToken().then(token => {
@@ -39,7 +39,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError('');
     try {
       if (await session.signIn() && login === revision.current && await session.accessToken()) {
-        await clearCache().catch(() => undefined);
+        await clearInactiveCaches().catch(() => undefined);
         if (login === revision.current) { setNotice(''); setState('signed-in'); }
       }
     } catch (e) {

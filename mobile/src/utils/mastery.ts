@@ -5,6 +5,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { writeScoped } from './cache';
 import { scoped } from './scope';
 const key = (deckId: string) => scoped(`mastery:${deckId}`);
 
@@ -18,7 +19,9 @@ async function read(storageKey: string): Promise<Set<string>> {
 }
 
 export async function knownCards(deckId: string): Promise<Set<string>> {
-  return read(key(deckId));
+  const storageKey = key(deckId);
+  const result = await read(storageKey);
+  return storageKey === key(deckId) ? result : new Set();
 }
 
 // Serialize read-modify-write operations per deck, including after a storage failure.
@@ -34,7 +37,7 @@ export function recordAnswer(deckId: string, cardId: string, known: boolean): Pr
     if (!Array.isArray(existing)) throw new Error('Invalid saved progress.');
     const ids = new Set(existing.filter((id): id is string => typeof id === 'string'));
     if (known) ids.add(cardId); else ids.delete(cardId);
-    if (storageKey === key(deckId)) await AsyncStorage.setItem(storageKey, JSON.stringify([...ids]));
+    if (storageKey === key(deckId)) await writeScoped(storageKey, JSON.stringify([...ids]));
   }).finally(() => { if (writes.get(storageKey) === next) writes.delete(storageKey); });
   writes.set(storageKey, next);
   return next;
@@ -42,7 +45,9 @@ export function recordAnswer(deckId: string, cardId: string, known: boolean): Pr
 
 /** Mastered cards per deck, capped at the deck's size (cards may have been deleted since). */
 export async function masteryFor(decks: readonly { id: string; card_count: number }[]): Promise<Record<string, number>> {
+  const scope = scoped('');
   const pairs = await AsyncStorage.multiGet(decks.map(d => key(d.id)));
+  if (scope !== scoped('')) return {};
   const result: Record<string, number> = {};
   decks.forEach((d, i) => {
     let count = 0;
