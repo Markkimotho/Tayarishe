@@ -124,6 +124,11 @@ app.include_router(exports_router)
 app.include_router(drawings_router)
 
 
+@app.exception_handler(fc.StoreUnavailable)
+async def flashcard_store_unavailable(request, exc):
+    return JSONResponse(status_code=503, content={'detail': 'Library unavailable. No changes saved. Retry or ask the administrator to check storage.'})
+
+
 @app.exception_handler(SafetyError)
 async def safety_error_handler(request, exc):
     return JSONResponse(status_code=422, content={'detail': str(exc)})

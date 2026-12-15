@@ -95,3 +95,42 @@ def test_generate_deck_persists():
     assert deck["name"] == "My Deck"
     assert len(deck["cards"]) == 1
     assert fc.get_deck(deck["id"]) is not None
+
+
+@pytest.mark.parametrize('broken', [b'[{', b'\xff', b'{}', b'["Private notes"]', b'[{"id":"x","name":"x","cards":null}]'])
+def test_broken_file_cannot_be_overwritten_by_api(temp_store, broken):
+    from fastapi.testclient import TestClient
+    from app.api import app
+    client = TestClient(app)
+    temp_store.write_bytes(broken)
+    for response in (client.get('/api/flashcards'), client.post('/api/flashcards', json={'name': 'New'})):
+        assert response.status_code == 503
+        assert 'Private' not in response.text and str(temp_store) not in response.text
+    assert temp_store.read_bytes() == broken
+
+
+def test_unreadable_file_and_failed_replace_keep_previous_data(temp_store):
+    first = fc.create_deck('First')
+    before = temp_store.read_bytes()
+    for method in ('read_text', 'replace'):
+        with patch.object(Path, method, side_effect=OSError('Private file path')):
+            with pytest.raises(fc.StoreUnavailable):
+                fc.create_deck('Second')
+        assert temp_store.read_bytes() == before
+        assert list(temp_store.parent.iterdir()) == [temp_store]
+    assert fc.add_card(first['id'], 'Q', 'A')
+    assert fc.list_decks()[0]['card_count'] == 1
+
+
+def test_disk_full_while_writing_discards_only_the_temporary_file(temp_store):
+    fc.create_deck('Existing')
+    before = temp_store.read_bytes()
+
+    def partial_write(_decks, handle, **kwargs):
+        handle.write('[{')
+        raise OSError('disk full')
+
+    with patch('app.flashcards.json.dump', side_effect=partial_write), pytest.raises(fc.StoreUnavailable):
+        fc.create_deck('Second')
+    assert temp_store.read_bytes() == before
+    assert list(temp_store.parent.iterdir()) == [temp_store]

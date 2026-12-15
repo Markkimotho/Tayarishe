@@ -7,6 +7,8 @@ base. The store path is configurable so it can live on a mounted volume.
 
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 import uuid
@@ -18,6 +20,7 @@ from app.generation import GenerationFailed, reject_instruction_echo, validated_
 from langchain_core.messages import HumanMessage
 from app.llm import chat_model
 
+from app.api_models import Deck
 from app import closures
 from app import db
 from app import evidence
@@ -40,23 +43,55 @@ def _store_path() -> Path:
     return path
 
 
+class StoreUnavailable(Exception):
+    """An existing library could not be read or safely replaced."""
+
+
 def _load() -> list[dict]:
-    path = _store_path()
-    if not path.exists():
-        return []
     try:
-        return json.loads(path.read_text())
-    except Exception:
-        logger.exception("Failed to read flashcard store; starting empty")
-        return []
+        path = _store_path()
+        try:
+            raw = path.read_text(encoding='utf-8')
+        except FileNotFoundError:
+            if path.is_symlink():
+                raise
+            return []
+        decks = json.loads(raw)
+        if not isinstance(decks, list):
+            raise ValueError('Invalid library')
+        seen = set()
+        for row in decks:
+            deck = Deck.model_validate(row, strict=True)
+            if not deck.id or deck.id in seen or 'cards' not in row:
+                raise ValueError('Invalid deck')
+            if len({card.id for card in deck.cards if card.id}) != len(deck.cards):
+                raise ValueError('Invalid card identities')
+            seen.add(deck.id)
+        return decks  # Keep unknown fields across version changes.
+    except (OSError, ValueError, RecursionError):
+        logger.error('Flashcard library could not be loaded')
+        raise StoreUnavailable() from None
 
 
 def _save(decks: list[dict]) -> None:
     with closures.writing(workspace_id.get()):
-        path = _store_path()
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(decks, indent=2))
-        tmp.replace(path)  # atomic
+        tmp = None
+        try:
+            path = _store_path()
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                             prefix='.decks-', delete=False) as handle:
+                tmp = Path(handle.name)
+                json.dump(decks, handle, indent=2, allow_nan=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            tmp.replace(path)
+        except (OSError, ValueError, RecursionError):
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    logger.error('Temporary library cleanup failed')
+            raise StoreUnavailable() from None
 
 
 def _new_id() -> str:
