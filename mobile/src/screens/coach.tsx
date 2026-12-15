@@ -14,7 +14,7 @@ import { Fonts } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
-import { cached } from '@/utils/cache';
+import { cached, writeScoped } from '@/utils/cache';
 import type { Deck } from './cards';
 import { haptics } from '@/utils/haptics';
 import { scoped } from '@/utils/scope';
@@ -115,6 +115,8 @@ export function Coach() {
   const [error, setError] = useState('');
 
   const [savedSession, setSavedSession] = useState('');
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [evidence, setEvidence] = useState<'notes' | 'general'>('notes');
   const [budget, setBudget] = useState('');
@@ -131,12 +133,21 @@ export function Coach() {
 
   useEffect(() => {
     if (session) return;
-    let live = true;
-    getJson<{ sessions: Recent[] }>('/api/coach/history?learner=me')
-      .then(data => { if (live) setRecent(data.sessions); })
-      .catch(() => { if (live) setError('Could not load practice history.'); });
-    return () => { live = false; };
-  }, [session]);
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      getJson<{ sessions: Recent[] }>('/api/coach/history?learner=me')
+        .then(data => {
+          if (request !== revision) return;
+          setRecent(data.sessions);
+          setHistoryFailed(false);
+        })
+        .catch(() => { if (request === revision) setHistoryFailed(true); });
+    };
+    refresh();
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    return () => { revision++; listener.remove(); };
+  }, [session, historyAttempt]);
 
   const display = async (next: Session, version: number) => {
     const moved = !session || next.id !== session.id || next.index !== session.index ||
@@ -288,6 +299,10 @@ export function Coach() {
       <Button label={busy ? 'Preparing questions…' : 'Start practice'} accent="coral" icon={{ ios: 'play.fill', android: 'play_arrow' }}
         busy={busy} disabled={!topic.trim()} onPress={() => void start()} />
     </Card>}
+    {!session && historyFailed && <>
+      <Notice kind="error" text="Could not load practice history." />
+      <Button label="Retry history" variant="secondary" disabled={busy} onPress={() => setHistoryAttempt(n => n + 1)} />
+    </>}
     {!session && recent.map(item => <Button key={item.id} variant="secondary" disabled={busy}
       label={`${item.completed ? 'Results' : 'Resume'} · ${item.topic} · ${item.mode}`}
       onPress={() => void run(() => fetchSession(item.id))} />)}
@@ -341,7 +356,7 @@ export function Coach() {
           ? <ChoiceAnswers question={session.question} busy={busy} onSelect={submit} /> : <>
           <Field label="Your answer" accent="coral" value={answer} editable={!busy} onChangeText={text => {
             setAnswer(text);
-            if (workspace) void AsyncStorage.setItem(draft(session), text).catch(() => setError('Could not save this draft.'));
+            if (workspace) void writeScoped(draft(session), text).catch(() => setError('Could not save this draft.'));
           }} multiline style={styles.answer} />
           <Button label="Submit answer" accent="coral" icon={{ ios: 'paperplane.fill', android: 'send' }} busy={busy} disabled={!answer.trim()} onPress={() => void submit(answer.trim())} />
         </>}

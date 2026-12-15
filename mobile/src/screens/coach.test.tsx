@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setScope } from '@/utils/scope';
@@ -246,4 +247,22 @@ test.each(['read error', 'invalid key'])('checks recent sessions before risking 
   await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
   expect(await screen.findByText(/Check recent sessions/)).toBeTruthy();
   expect(postJson).not.toHaveBeenCalled();
+});
+
+test('foreground history recovers web work and ignores an older response', async () => {
+  const listener = jest.spyOn(AppState, 'addEventListener');
+  const get = getJson as jest.Mock;
+  let finish!: (value: object) => void;
+  get.mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ sessions: [{ id: 'web', topic: 'Algorithms', mode: 'exam', completed: false }] });
+  try {
+    await render(<Coach />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Retry history' }));
+    const active = listener.mock.calls.filter(([name]) => name === 'change').at(-1)![1];
+    await act(async () => { active('active'); });
+    await act(async () => { finish({ sessions: [] }); });
+    expect(screen.getByRole('button', { name: 'Resume · Algorithms · exam' })).toBeTruthy();
+    expect(screen.queryByText('Could not load practice history.')).toBeNull();
+  } finally { listener.mockRestore(); }
 });
