@@ -1,6 +1,6 @@
 import { creditsMessage } from "./billing";
 // Typed fetch wrapper for the JSON routes. Streaming routes live in stream.ts.
-import { apiFetch } from './access';
+import { apiFetch, credentialLifetime } from './access';
 
 import type {
   ChatMode,
@@ -65,15 +65,21 @@ export const api = {
     }),
   kbClear: () =>
     request<{ cleared: boolean }>("/api/kb", { method: "DELETE" }),
-  kbUpload: (files: File[]) => {
+  kbUpload: async (files: File[]) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f));
     // Let the browser set the multipart boundary; do not send JSON header.
-    return request<IngestResponse | { jobs: IngestionJob[] }>("/api/kb/jobs/upload", {
-      method: "POST",
-      headers: {},
-      body: form,
+    const lifetime = credentialLifetime();
+    const key = crypto.randomUUID();
+    const send = () => request<IngestResponse | { jobs: IngestionJob[] }>("/api/kb/jobs/upload", {
+      method: "POST", headers: { 'Idempotency-Key': key }, body: form,
+      signal: AbortSignal.timeout(120000),
     });
+    try { return await send(); }
+    catch (error) {
+      if (lifetime.aborted || !(error instanceof TypeError || error instanceof SyntaxError)) throw error;
+      return send();
+    }
   },
 
   kbJobs: () => request<{ jobs: IngestionJob[] }>('/api/kb/jobs', { signal: AbortSignal.timeout(15000) }),
