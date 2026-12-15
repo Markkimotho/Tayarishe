@@ -1,14 +1,64 @@
-/**
- * The learner's avatar: a gradient and a geometric motif generated from their seed, with their
- * initial on top. Unique per learner, identical on every device, drawn without images.
- */
+// Web and mobile share the same Blender renders. Keep legacy monograms local too.
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Fonts } from '@/constants/theme';
 import { avatarSpec, initialOf } from '@/utils/avatar';
 
-export function Avatar({ seed, name, size = 44, label }: { seed: string; name: string; size?: number; label?: string }) {
+import { readPortrait, type Portrait, type Pose } from '../../portraits/catalog';
+
+// Metro needs literal asset paths to include all three poses in offline builds.
+const images: Record<Portrait['id'], Record<Pose, number>> = {
+  '01': {
+    left: require('../../portraits/zuri-left.webp'),
+    studio: require('../../portraits/zuri-studio.webp'),
+    right: require('../../portraits/zuri-right.webp'),
+  },
+  '02': {
+    left: require('../../portraits/kai-left.webp'),
+    studio: require('../../portraits/kai-studio.webp'),
+    right: require('../../portraits/kai-right.webp'),
+  },
+  '03': {
+    left: require('../../portraits/nuru-left.webp'),
+    studio: require('../../portraits/nuru-studio.webp'),
+    right: require('../../portraits/nuru-right.webp'),
+  },
+  '04': {
+    left: require('../../portraits/remy-left.webp'),
+    studio: require('../../portraits/remy-studio.webp'),
+    right: require('../../portraits/remy-right.webp'),
+  },
+  '05': {
+    left: require('../../portraits/imani-left.webp'),
+    studio: require('../../portraits/imani-studio.webp'),
+    right: require('../../portraits/imani-right.webp'),
+  },
+  '06': {
+    left: require('../../portraits/leo-left.webp'),
+    studio: require('../../portraits/leo-studio.webp'),
+    right: require('../../portraits/leo-right.webp'),
+  },
+  '07': {
+    left: require('../../portraits/mika-left.webp'),
+    studio: require('../../portraits/mika-studio.webp'),
+    right: require('../../portraits/mika-right.webp'),
+  },
+  '08': {
+    left: require('../../portraits/ari-left.webp'),
+    studio: require('../../portraits/ari-studio.webp'),
+    right: require('../../portraits/ari-right.webp'),
+  },
+};
+
+export function Avatar({ seed, name, size = 44, label, tint }: {
+  seed: string; name: string; size?: number; label?: string; tint?: string;
+}) {
+  const look = readPortrait(seed);
+  if (look) return <Image accessible={!!label} accessibilityLabel={label} accessibilityRole="image"
+    source={images[look.portrait.id][look.pose]} contentFit="cover"
+    style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: tint ?? look.tint }} />;
   const spec = avatarSpec(seed);
   const letter = initialOf(name);
   const m = size / 44;

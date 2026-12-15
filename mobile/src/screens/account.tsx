@@ -310,7 +310,12 @@ function ProfileCard({ profile, seed }: { profile: Profile; seed: string }) {
   const goal = profile.goal === 'exam' && profile.exam_context.trim() ? `Preparing for ${profile.exam_context.trim()}` : GOAL_LINE[profile.goal];
   return <Card style={styles.profile}>
     <View style={styles.profileTop}>
-      <Avatar seed={seed} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+      <PressableScale accessibilityLabel="Change avatar" onPress={() => router.push({ pathname: '/setup', params: { edit: '1', avatar: '1' } })}>
+        <Avatar seed={seed} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+        <View style={[styles.editAvatar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Icon name={{ ios: 'pencil', android: 'edit' }} size={15} color={colors.text} />
+        </View>
+      </PressableScale>
       <View style={styles.flex}>
         <Text accessibilityRole="header" style={[styles.profileName, { color: colors.text }]}>{name || 'Your profile'}</Text>
         <Text style={[styles.profileGoal, { color: colors.textSecondary }]}>{`${goal} · ${profile.level[0].toUpperCase()}${profile.level.slice(1)}`}</Text>
@@ -328,6 +333,7 @@ function ProfileCard({ profile, seed }: { profile: Profile; seed: string }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   profile: { gap: 12 },
+  editAvatar: { position: 'absolute', right: -2, bottom: -2, borderRadius: 14, padding: 4, borderWidth: 1 },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   profileName: { fontFamily: Fonts.display, fontSize: 22, letterSpacing: -0.5 },
   profileGoal: { fontFamily: Fonts.body, fontSize: 15, marginTop: 2 },
