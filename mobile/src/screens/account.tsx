@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { ModelButton } from '@/components/model-button';
 import { HelpLink } from '@/components/help-link';
 import { Avatar } from '@/components/avatar';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, Screen } from '@/components/ui';
@@ -237,6 +238,7 @@ export function Account() {
       </LinearGradient>
     </View>
 
+    <ModelButton />
     <Text accessibilityRole="header" style={[styles.section, { color: colors.text }]}>Buy credits</Text>
     {storeFailed && <Body muted>Store prices unavailable. Refresh your balance to retry.</Body>}
     {!purchasesAvailable()

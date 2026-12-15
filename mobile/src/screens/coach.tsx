@@ -8,10 +8,12 @@ import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
+import { ModelButton } from '@/components/model-button';
 import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type IconName } from '@/components/ui';
 import { REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
+import { useModel } from '@/hooks/use-model';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
 import { cached, writeScoped } from '@/utils/cache';
@@ -104,6 +106,7 @@ const MODES: { value: Mode; label: string; icon: IconName; about: string }[] = [
 type Recent = Pick<Session, 'id' | 'topic' | 'mode'> & { completed: boolean };
 const fetchSession = (id: string) => getJson<Session>(`/api/coach/sessions/${id}?learner=me`);
 export function Coach() {
+  const { model } = useModel();
   const colors = useTheme();
   const reduced = useReducedMotion();
   const [source, setSource] = useState('');
@@ -226,7 +229,7 @@ export function Coach() {
   };
   const start = () => run(async () => {
     const body = {
-      learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
+      ...(model ? { model } : {}), learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
       ...(mode === 'exam' ? { question_type: format } : {}),
       ...(mode === 'exam' && budget ? { revision_minutes: Number(budget) } : {}),
       minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
@@ -288,6 +291,7 @@ export function Coach() {
 
   return <Screen title="Coach" subtitle="Practise for the real thing." accent="coral">
     {!session && <Card>
+      <ModelButton />
       <Field label="What are you preparing for?" accent="coral" value={topic} onChangeText={setTopic} placeholder="Data structures interview" />
       <TopicChips value={topic} onPick={setTopic} accent="coral" />
       <Segmented accent="coral" options={MODES.map(m => ({ value: m.value, label: m.label }))} value={mode} onChange={setMode} />

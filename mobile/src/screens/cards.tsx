@@ -9,9 +9,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
+import { ModelButton } from '@/components/model-button';
 import { Body, Button, Card, Field, Icon, Notice, PressableScale, ProgressBar, Screen } from '@/components/ui';
 import { CASCADE, PRESS_MS, SPRING_RELEASE } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent } from '@/constants/theme';
+import { useModel } from '@/hooks/use-model';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson } from '@/utils/api';
 import { cached } from '@/utils/cache';
@@ -24,6 +26,7 @@ const ART = ['sprout', 'code', 'tutor', 'notes'] as const;
 const COVERS: Accent[] = ['green', 'blue', 'amber', 'coral'];
 
 export function Cards() {
+  const { model } = useModel();
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,7 +55,7 @@ export function Cards() {
   const generate = async () => {
     setBusy(true); setError('');
     try {
-      const deck = await postJson<Deck>('/api/flashcards/generate', { topic: topic.trim(), ...(source ? { source } : {}), n: 10 });
+      const deck = await postJson<Deck>('/api/flashcards/generate', { ...(model ? { model } : {}), topic: topic.trim(), ...(source ? { source } : {}), n: 10 });
       if (!deck?.cards?.length) throw new Error('No cards returned. Check your notes and try again.');
       const next = [{ id: deck.id, name: deck.name, card_count: deck.cards.length }, ...decks.filter(d => d.id !== deck.id)];
       setDecks(next);
@@ -71,6 +74,7 @@ export function Cards() {
   return <Screen title="Flashcards" subtitle="Flip, swipe, remember." accent="green">
     {offline && <Notice text="You're offline. Showing the cards saved on this phone." />}
     <Card>
+      <ModelButton />
       <Field label="Make a deck from your notes about…" accent="green" value={topic} onChangeText={setTopic} placeholder="Cell biology" />
       <TopicChips value={topic} onPick={setTopic} accent="green" />
       <NoteSource source={source} onChange={setSource} disabled={busy} />

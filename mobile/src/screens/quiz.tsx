@@ -7,9 +7,11 @@ import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
+import { ModelButton } from '@/components/model-button';
 import { Body, Button, Card, Field, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
 import { CASCADE, REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
+import { useModel } from '@/hooks/use-model';
 import { useTheme } from '@/hooks/use-theme';
 import { postJson } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
@@ -31,6 +33,7 @@ function usable(q: Question) {
 }
 
 export function Quiz() {
+  const { model } = useModel();
   const colors = useTheme();
   const reduced = useReducedMotion();
   const [source, setSource] = useState('');
@@ -70,7 +73,7 @@ export function Quiz() {
     setBusy(true); setError('');
     try {
       const response = await postJson<Question[]>('/api/quiz/generate', {
-        topic: target.topic, ...(target.source ? { source: target.source } : {}), n: remaining,
+        ...(model ? { model } : {}), topic: target.topic, ...(target.source ? { source: target.source } : {}), n: remaining,
         ...(append ? { exclude_questions: previous.map(q => q.question) } : {}), question_type: 'mcq',
       }, controller.signal);
       if (controller.signal.aborted) return;
@@ -119,6 +122,7 @@ export function Quiz() {
 
   return <Screen title="Quiz" subtitle="Test yourself in a few minutes." accent="amber" right={<StudyArt name="quiz" size={62} />}>
     <Card>
+      <ModelButton />
       <Field label="Topic" accent="amber" value={topic} onChangeText={setTopic} placeholder="Photosynthesis, SQL joins, …" />
       <TopicChips value={topic} onPick={setTopic} accent="amber" />
       <NoteSource source={source} onChange={setSource} disabled={busy} />

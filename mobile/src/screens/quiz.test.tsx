@@ -1,7 +1,9 @@
+import { router } from 'expo-router';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { postJson } from '@/utils/api';
 import { Quiz } from './quiz';
 
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text testID="formatted">{text}</Text>; }; });
 jest.mock('@/utils/api', () => ({ postJson: jest.fn() }));
 
@@ -126,4 +128,10 @@ test('stop waiting cancels the active request and frees the controls', async () 
   await fireEvent.press(screen.getByRole('button', { name: 'Stop waiting' }));
   expect((postJson as jest.Mock).mock.calls.at(-1)[2].aborted).toBe(true);
   expect(screen.getByRole('button', { name: 'Make a quiz' })).toBeEnabled();
+});
+
+test('model comparison is reachable before generating a quiz', async () => {
+  await render(<Quiz />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Model info' }));
+  expect(router.push).toHaveBeenCalledWith('/models');
 });

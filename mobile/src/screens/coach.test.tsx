@@ -5,6 +5,7 @@ import { setScope } from '@/utils/scope';
 import { getJson, postJson } from '@/utils/api';
 import { Coach } from './coach';
 
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-crypto', () => ({
   randomUUID: jest.requireActual('node:crypto').randomUUID,
   CryptoDigestAlgorithm: { SHA256: 'sha256' },

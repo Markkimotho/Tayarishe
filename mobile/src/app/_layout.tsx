@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { postJson } from '@/utils/api';
 import { Colors, Fonts } from '@/constants/theme';
+import { ModelProvider } from '@/hooks/use-model';
 import { ProfileProvider, useProfile } from '@/hooks/use-profile';
 import { SessionProvider, useSession } from '@/hooks/use-session';
 
@@ -30,7 +31,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
   const { state } = useSession();
   // The profile is per account: load it only inside a signed-in session.
   return state === 'signed-in'
-    ? <ProfileProvider><Routes signedIn fontsReady={fontsReady} /></ProfileProvider>
+    ? <ProfileProvider><ModelProvider><Routes signedIn fontsReady={fontsReady} /></ModelProvider></ProfileProvider>
     : <Routes signedIn={false} fontsReady={fontsReady} loading={state === 'loading'} />;
 }
 
@@ -62,6 +63,7 @@ function Routes({ signedIn, fontsReady, loading = false }: { signedIn: boolean; 
   return <Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn && !needsSetup}>
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="models" options={{ presentation: 'modal' }} />
       <Stack.Screen name="deck/[id]" options={{ headerShown: true, title: '', headerTransparent: true, headerBackTitle: 'Decks', headerTintColor: '#ffffff' }} />
     </Stack.Protected>
     <Stack.Protected guard={signedIn}>

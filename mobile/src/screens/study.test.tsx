@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { getJson, postJson, stream } from '@/utils/api';
 import { Study } from './study';
 
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text>{text}</Text>; }; });
 jest.mock('@/utils/upload', () => ({ pickAndUpload: jest.fn(async () => ({ id: 'one', state: 'running' })) }));
 jest.mock('@/utils/api', () => ({ getJson: jest.fn(async () => ({ jobs: [] })), stream: jest.fn(), postJson: jest.fn() }));

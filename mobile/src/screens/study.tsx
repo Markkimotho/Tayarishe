@@ -7,11 +7,13 @@ import { answerBuffer, followReader } from '@/utils/answer-flow';
 import { Avatar } from '@/components/avatar';
 import { MasteryDial } from '@/components/illustrations';
 import Markdown from '@/components/markdown';
+import { ModelButton } from '@/components/model-button';
 import { Body, Button, Card, Field, Icon, Notice, Pill, PressableScale, Screen, Segmented, type IconName } from '@/components/ui';
 import { EASE_IN_OUT, EASE_OUT } from '@/constants/motion';
 import { accentColors, Fonts, Radius } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProfile } from '@/hooks/use-profile';
+import { useModel } from '@/hooks/use-model';
 import { useTheme } from '@/hooks/use-theme';
 import { getJson, postJson, stream } from '@/utils/api';
 import { haptics } from '@/utils/haptics';
@@ -72,6 +74,7 @@ function ScanPreview({ job }: { job: Job }) {
 }
 
 export function Study() {
+  const { model } = useModel();
   const colors = useTheme();
   const dark = useColorScheme() === 'dark';
   const { profile, workspace } = useProfile();
@@ -176,7 +179,7 @@ export function Study() {
     const chunks = answerBuffer(chunk => appendToLast(m => ({ ...m, text: m.text + chunk })));
     buffer.current = chunks;
     try {
-      await stream(MODES[mode].path, MODES[mode].body(text, threads[mode]), event => {
+      await stream(MODES[mode].path, { ...MODES[mode].body(text, threads[mode]), ...(model ? { model } : {}) }, event => {
         if (controller.signal.aborted || failed) return;
         if (event.type === 'token' && event.text.trim()) received = true;
         if (event.type === 'token') chunks.push(event.text);
@@ -311,6 +314,7 @@ export function Study() {
         </>}
       </Card>)}
     </>}
+    <ModelButton />
     <Notice text={error} kind="error" />
     {messages.length > 0 && mode === 'notes' && <Button label="Add notes (PDF or photo)" variant="ghost" accent={accent} compact icon={{ ios: 'plus.circle', android: 'add_circle' }} disabled={uploading || indexing} onPress={() => void upload()} />}
 
