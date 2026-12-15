@@ -129,7 +129,7 @@ export function DeckList({ decks, loading, onOpen, onChanged }: Props) {
       {loading ? (
         <p className={styles.hint}>Loading decks…</p>
       ) : decks.length === 0 ? (
-        <EmptyState
+        <EmptyState icon="cards"
           title="No decks yet"
           description="Create a deck by hand or generate one from your uploaded documents."
         />

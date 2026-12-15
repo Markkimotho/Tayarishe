@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
@@ -6,7 +7,7 @@ import { FormattedStudy, questionText } from '@/components/formatted-study';
 import { Celebration } from '@/components/celebration';
 import { NoteSource } from '@/components/note-source';
 import { TopicChips } from '@/components/topic-chips';
-import { Body, Button, Card, Field, Icon, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
+import { Body, Button, Card, Field, Notice, OptionButton, ProgressBar, Screen, Segmented, type OptionState } from '@/components/ui';
 import { CASCADE, REVEAL, SUBTLE_REVEAL } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -91,7 +92,7 @@ export function Quiz() {
     return letter === chosen ? 'wrong' : 'dim';
   };
 
-  return <Screen title="Quiz" subtitle="Test yourself in a few minutes." accent="amber">
+  return <Screen title="Quiz" subtitle="Test yourself in a few minutes." accent="amber" right={<StudyArt name="quiz" size={62} />}>
     <Card>
       <Field label="Topic" accent="amber" value={topic} onChangeText={setTopic} placeholder="Photosynthesis, SQL joins, …" />
       <TopicChips value={topic} onPick={setTopic} accent="amber" />
@@ -128,9 +129,7 @@ export function Quiz() {
     {finished && <Animated.View entering={reduced ? undefined : REVEAL}><Card tone="soft" accent={ratio >= 0.6 ? 'green' : 'amber'} style={styles.result}>
       {/* Silent: the last answer already gave its haptic in this same moment. */}
       <Celebration play={ratio >= 0.6} haptic={false} />
-      <View style={[styles.trophy, { backgroundColor: ratio >= 0.6 ? colors.green : colors.amber }]}>
-        <Icon name={ratio >= 0.6 ? { ios: 'trophy.fill', android: 'emoji_events' } : { ios: 'arrow.triangle.2.circlepath', android: 'replay' }} size={28} color="#ffffff" />
-      </View>
+      <StudyArt name={ratio >= 0.6 ? 'trophy' : 'sprout'} size={92} />
       <Text style={[styles.scoreBig, { color: colors.text }]}>{`${Math.round(ratio * 100)}%`}</Text>
       <Notice text={`${firstAttempt ? 'Retry score' : 'You scored'} ${score} of ${questions.length}.`} />
       <Body muted center>{ratio === 1 ? 'All correct this round. Try fresh questions to check your understanding.' : ratio >= 0.6 ? 'Nice work. Review the ones you missed and go again.' : 'Every miss is a lesson. Try another round.'}</Body>
@@ -151,6 +150,5 @@ const styles = StyleSheet.create({
   question: { flex: 1, fontFamily: Fonts.heading, fontSize: 18, lineHeight: 24 },
   feedback: { borderRadius: 12, padding: 12 },
   result: { alignItems: 'center', gap: 12, paddingVertical: 24, overflow: 'visible' },
-  trophy: { width: 60, height: 60, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   scoreBig: { fontFamily: Fonts.display, fontSize: 44, letterSpacing: -1.5 },
 });

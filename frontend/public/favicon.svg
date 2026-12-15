@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#194f3c"/><path d="M32 10 54 32 32 54 10 32Z" fill="#c9e6bc"/><path d="m23 32 6 6 13-14" fill="none" stroke="#194f3c" stroke-width="5"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Tayarishe</title>
+  <defs>
+    <linearGradient id="wing" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#47edbd"/><stop offset=".55" stop-color="#0bb88e"/><stop offset="1" stop-color="#007f71"/>
+    </linearGradient>
+    <linearGradient id="breast" x1=".4" y1="0" x2=".35" y2="1">
+      <stop stop-color="#084742"/><stop offset="1" stop-color="#008568"/>
+    </linearGradient>
+  </defs>
+  <path fill="#ff9b12" d="m88 39 36-9c3-.7 4 2.4 1.8 3.7L91 53z"/>
+  <path fill="#00a785" d="M64 77 13 96c-2.3 1-1.8 3.8.7 4l27 1 17-8z"/>
+  <path fill="url(#breast)" d="M44 76C67 57 63 31 83 30c11-1 18 5 20 13l-8 6c-8 6-6 24-24 36l-47 33c-2 1.5-4-.4-2.8-2.6z"/>
+  <path fill="#006151" d="M63 81C38 81 17 72 5 46c-1-2 0-4 3-3l54 15z"/>
+  <path fill="url(#wing)" d="M66 78C41 65 14 40 7 9c-.6-2.5 1.5-4.1 4-3l36 15c16 7 23 24 19 57Z"/>
+  <path fill="#a0f46a" d="M7 7c.8-1.4 2.4-1.6 4-1l36 15c16 7 23 24 19 57C55 48 35 26 7 7Z"/>
+  <circle cx="85" cy="43" r="4.8" fill="#fff"/>
+</svg>

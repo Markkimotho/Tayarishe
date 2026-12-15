@@ -22,12 +22,7 @@
   gap: var(--space-3);
   padding: var(--space-1) var(--space-2) var(--space-5);
 }
-/* The brand mark (same as the phone app's): a deep green diamond holding a mint square. */
-.logo {
-  width: 26px; height: 26px; border-radius: 8px; background: var(--brand); transform: rotate(45deg);
-  display: grid; place-items: center; flex-shrink: 0;
-}
-.logo::after { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--mint); }
+.logo { width: 36px; height: 36px; flex-shrink: 0; background: url("/favicon.svg") center / contain no-repeat; }
 .brandName {
   font-family: var(--font-heading);
   font-weight: 700;

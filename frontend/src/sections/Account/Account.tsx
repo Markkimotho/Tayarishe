@@ -1,3 +1,4 @@
+import { Coins, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ACCENT_COLOURS, type Profile } from '../../api/profile';
@@ -124,7 +125,7 @@ export function Account() {
       {historyState === 'ready' && !history.length && !nextBefore && <p className={styles.muted}>No activity yet.</p>}
       {history.length > 0 &&
         <ul className={styles.history}>{history.map(entry => <li key={entry.id}>
-          <span className={`${styles.rowIcon} ${entry.credits > 0 ? styles.rowPlus : ''}`} aria-hidden>{entry.credits > 0 ? '+' : '✦'}</span>
+          <span className={`${styles.rowIcon} ${entry.credits > 0 ? styles.rowPlus : ''}`} aria-hidden>{entry.credits > 0 ? <Plus size={18} /> : <Coins size={18} />}</span>
           <span className={styles.rowText}>{entry.label}<span className={styles.muted}>{new Date(entry.when).toLocaleString()}</span></span>
           <span className={entry.credits > 0 ? styles.plus : styles.minus}>{signed(entry.credits)}</span>
         </li>)}</ul>}

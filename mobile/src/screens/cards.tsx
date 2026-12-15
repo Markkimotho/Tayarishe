@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -132,9 +133,8 @@ function DeckPlaceholders() {
 }
 
 function EmptyDecks() {
-  const colors = useTheme();
   return <Card tone="soft" accent="green" style={styles.empty}>
-    <View style={[styles.emptyIcon, { backgroundColor: colors.green }]}><Icon name={{ ios: 'rectangle.stack.fill', android: 'style' }} size={26} color="#ffffff" /></View>
+    <StudyArt name="cards" />
     <Body center>No decks yet.</Body>
     <Body muted center>Name a topic above and we will turn your notes into ten cards.</Body>
   </Card>;
@@ -160,5 +160,4 @@ const styles = StyleSheet.create({
   deckName: { fontFamily: Fonts.heading, fontSize: 16, lineHeight: 21 },
   deckCount: { fontFamily: Fonts.bodySemi, fontSize: 14 },
   empty: { alignItems: 'center', gap: 8, paddingVertical: 24 },
-  emptyIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 6, transform: [{ rotateZ: '6deg' }] },
 });

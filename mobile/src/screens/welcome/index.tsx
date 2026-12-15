@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 /**
  * The welcome carousel shown before sign-in.
  *
@@ -91,7 +92,7 @@ export function Welcome() {
     <Blobs scrollX={scrollX} width={width} colors={colors} />
     <Animated.View entering={ENTER_DECORATION} style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
       <View style={styles.brand} accessible accessibilityRole="header" accessibilityLabel="Tayarishe">
-        <View style={[styles.logo, { backgroundColor: colors.brand }]}><View style={[styles.logoInner, { backgroundColor: colors.mint }]} /></View>
+        <StudyArt name="mark" size={36} />
         <Text style={[styles.wordmark, { color: colors.text }]}>Tayarishe</Text>
       </View>
       {page < LAST && <PressableScale onPress={() => goTo(LAST)} accessibilityLabel="Skip" style={styles.skip}>
@@ -195,8 +196,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, minHeight: 52 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logo: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '45deg' }] },
-  logoInner: { width: 12, height: 12, borderRadius: 3 },
   wordmark: { fontFamily: Fonts.heading, fontSize: 17, letterSpacing: -0.3 },
   skip: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill },
   skipText: { fontFamily: Fonts.bodySemi, fontSize: 16 },

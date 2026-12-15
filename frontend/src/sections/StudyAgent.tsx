@@ -60,7 +60,7 @@ export function StudyAgent() {
           </>
         }
         empty={
-          <EmptyState
+          <EmptyState icon="tutor"
             title="Study Agent"
             description="An AI tutor with tools. It can search the web, build a knowledge base, quiz you, grade answers, and explain concepts — all in one conversation."
           >

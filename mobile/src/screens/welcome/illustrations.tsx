@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 /**
  * The four welcome illustrations, drawn with views and moved in 3D with perspective transforms.
  * Every loop runs on the UI thread, only while its slide is showing, and not at all when the
@@ -147,11 +148,7 @@ export function CreditOrbit({ size, active, reduced, colors }: IllustrationProps
   return <Decorative size={size}>
     <View style={[styles.ring, { width: size * 0.9, height: size * 0.32, borderColor: colors.coral }]} />
     {pass(false)}
-    <View style={[styles.mark, { width: mark, height: mark, backgroundColor: colors.brand, shadowColor: colors.brand }]}>
-      <View style={[styles.markInner, { width: mark * 0.62, height: mark * 0.62, backgroundColor: colors.mint }]}>
-        <Icon name={{ ios: 'checkmark', android: 'check' }} size={mark * 0.3} color={colors.brand} />
-      </View>
-    </View>
+    <StudyArt name="mark" size={mark * 1.2} />
     {pass(true)}
   </Decorative>;
 }
@@ -190,8 +187,6 @@ const styles = StyleSheet.create({
   coin: { alignItems: 'center', justifyContent: 'center', backfaceVisibility: 'hidden', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 8 } },
   medalText: { fontFamily: Fonts.display, color: '#ffffff', letterSpacing: -0.5 },
   ring: { position: 'absolute', borderWidth: 2, borderRadius: 999, opacity: 0.25, borderStyle: 'dashed' },
-  mark: { borderRadius: 26, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '45deg' }], shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 10 } },
-  markInner: { borderRadius: 14, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '-45deg' }] },
   tokenSpot: { position: 'absolute' },
   token: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } },
   tokenText: { fontFamily: Fonts.display, fontSize: 14, color: '#ffffff' },

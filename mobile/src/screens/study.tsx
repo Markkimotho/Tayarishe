@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
@@ -257,7 +258,7 @@ export function Study() {
     }} />}
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: gradient[0] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
+      <StudyArt name={mode} />
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{current.hint}</Text>
       <View style={styles.ideas}>
         {ideas.map(idea => <PressableScale key={idea} onPress={() => setInput(idea)} accessibilityLabel={`Use suggestion: ${idea}`}
@@ -271,7 +272,7 @@ export function Study() {
       {m.role === 'you'
         ? <View style={[styles.mine, { backgroundColor: gradient[0] }]}><Text style={styles.mineText}>{m.text}</Text></View>
         : <View style={styles.palRow}>
-          <View style={[styles.avatar, { backgroundColor: colors.brand }]}><View style={[styles.avatarInner, { backgroundColor: colors.mint }]} /></View>
+          <StudyArt name="mark" size={32} />
           <View style={[styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {m.text ? <AnswerMarkdown text={m.text} dark={dark} />
               : busy && i === messages.length - 1 ? <Typing color={ink} /> : null}
@@ -355,7 +356,6 @@ const styles = StyleSheet.create({
   todayTitle: { fontFamily: Fonts.heading, fontSize: 18 },
   todayDetail: { fontFamily: Fonts.body, fontSize: 15, marginBottom: 6 },
   empty: { alignItems: 'center', gap: 14, paddingVertical: 24 },
-  emptyIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '-6deg' }] },
   emptyTitle: { fontFamily: Fonts.heading, fontSize: 18, textAlign: 'center' },
   ideas: { alignSelf: 'stretch', gap: 8 },
   idea: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.md, borderWidth: StyleSheet.hairlineWidth },
@@ -363,8 +363,6 @@ const styles = StyleSheet.create({
   mine: { alignSelf: 'flex-end', maxWidth: '85%', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, borderBottomRightRadius: 6 },
   mineText: { color: '#ffffff', fontFamily: Fonts.body, fontSize: 17, lineHeight: 23 },
   palRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  avatar: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '45deg' }], marginTop: 4 },
-  avatarInner: { width: 13, height: 13, borderRadius: 3 },
   theirs: { flex: 1, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 20, borderTopLeftRadius: 6, borderWidth: StyleSheet.hairlineWidth, gap: 8 },
   sources: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sourcesText: { fontFamily: Fonts.bodySemi, fontSize: 13 },

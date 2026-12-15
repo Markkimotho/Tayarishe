@@ -1,24 +1,18 @@
+import { ArrowRight, Check, GraduationCap, Lightbulb, MessagesSquare, Pencil, RotateCcw, RotateCw, Shuffle } from 'lucide-react';
 import type { Accent, Profile } from '../../api/profile';
 import { ACCENT_COLOURS } from '../../api/profile';
 import { Avatar } from '../../profile/Avatar';
 import { portraits, portraitSeed, readPortrait, recolour, surprise, turn, type Portrait } from '../../../../mobile/portraits/catalog';
 import styles from './Setup.module.css';
 
-const paths = {
-  pencil: 'M15 5l4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z',
-  shuffle: 'M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2q2 0 4-3m6-6q2-3 4-3h2m-3-3 3 3-3 3',
-  check: 'm5 12 4 4L19 6',
-  arrow: 'M4 12h16m-7-7 7 7-7 7',
-  exam: 'm2 9 10-5 10 5-10 5zm4 2v6q6 5 12 0v-6m4-2v7',
-  interview: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm3 5h8m-8 4h5',
-  understand: 'M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8zm1 4h4m-2-4v-6m-2-2 2 2 2-2',
-  left: 'm13 4-4 4 4 4M9 8c8 0 13 2 13 5s-5 5-10 5S2 16 2 13q0-2 2-3',
-  right: 'm11 4 4 4-4 4m4-4C7 8 2 10 2 13s5 5 10 5 10-2 10-5q0-2-2-3',
+const icons = {
+  pencil: Pencil, shuffle: Shuffle, check: Check, arrow: ArrowRight, exam: GraduationCap,
+  interview: MessagesSquare, understand: Lightbulb, left: RotateCcw, right: RotateCw,
 };
 
-export function Glyph({ icon }: { icon: keyof typeof paths }) {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={paths[icon]} /></svg>;
+export function Glyph({ icon }: { icon: keyof typeof icons }) {
+  const Icon = icons[icon];
+  return <Icon size={20} aria-hidden />;
 }
 
 interface Props {
