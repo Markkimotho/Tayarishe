@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate a2c35b9](https://github.com/Markkimotho/Tayarishe/commit/a2c35b9b9e36c201a384c80169ede3a2459dde2e). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate 55a8d5d](https://github.com/Markkimotho/Tayarishe/commit/55a8d5da9bec7ff344c1234f4d48e58be9be98b1). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 48 are verified, 79 are partial, 17 are external, 1 is unverified and 0 are missing. The additional tables bring coverage to all 92 open issues, including the two trackers.
+Across 45 issues and 145 criteria, 52 are verified, 75 are partial, 17 are external, 1 is unverified and 0 are missing. The additional tables bring coverage to all 92 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -168,12 +168,12 @@ The server owns the deadline. Both clients support skip, revisit and confirmed f
 
 `test_coach.py`, `coach.test.tsx`
 
-Review matches explicit course aliases and keeps five recent marks per concept. Selecting a source filters by the citation on each item, including timed omissions. Mobile retries missed quiz rows locally, preserving the first score and daily goal. Persist those misses for cross-session review and test new questions.
+Review matches explicit course aliases and keeps five recent marks per concept. Selecting a source filters by the citation on each item, including timed omissions. Mobile retries missed quiz rows locally, preserving the first score and daily goal. Both clients let the learner choose a recent weakness across subjects or start a short recap from one missed answer. Recaps keep the cited file and require deliberate confirmation. Confidence is shown or marked unknown. Persist Quiz misses for cross-session review and test improvement on new questions.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Scope weaknesses to the selected topic, source or session. Allow an explicit cross-subject review. |
-| 2 | Partial | Expose confidence or mark it unknown. Show question, submitted response, reference, feedback, missed concepts and topic breakdown after completion. |
+| 1 | Verified | Scope weaknesses to the selected topic, source or session. Allow an explicit cross-subject review. |
+| 2 | Verified | Expose confidence or mark it unknown. Show question, submitted response, reference, feedback, missed concepts and topic breakdown after completion. |
 | 3 | Partial | Launch a targeted retry or flashcard from a mistake. Incorporate quiz misses and show improvement on fresh questions. |
 | 4 | Verified | Test unrelated courses, stale misses, alternate topic labels and zero history. |
 
@@ -255,14 +255,14 @@ Web and mobile restrict generation by source before retrieval. Indexed excerpts 
 
 ### [#50](https://github.com/Markkimotho/Tayarishe/issues/50) Keep streamed replies attached to the right conversation and detect incomplete answers
 
-`study.test.tsx`, `api.test.ts`, `sse.test.ts`, `useStreamingChat.test.tsx`
+`study.test.tsx`, `api.test.ts`, `stream.test.ts`, `useStreamingChat.test.tsx`
 
-Mobile flushes on switch, preserves partial text and offers edit before retry. Verify equivalent web status announcements, recovery, navigation and cold restart.
+Mobile flushes on switch. Web and mobile label interrupted, stopped and failed replies. Editing restores the original prompt without resending it. Chromium at 320 and 1280 pixels exercised early EOF, restored prompts and distinct new conversation IDs in all three modes. Cold process recovery remains a separate device check.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Scope messages and drafts by thread and request. Abort or isolate stale work during navigation and expose a deliberate new-thread action. |
-| 2 | Partial | Distinguish completed, interrupted, cancelled and failed responses. Retain partial text with retry and keep the user prompt. |
+| 1 | Verified | Scope messages and drafts by thread and request. Abort or isolate stale work during navigation and expose a deliberate new-thread action. |
+| 2 | Verified | Distinguish completed, interrupted, cancelled and failed responses. Retain partial text with retry and keep the user prompt. |
 | 3 | Verified | Test midstream switching, clean early EOF, error followed by done, fragmented frames and abort. Do not suppress callback faults as JSON parse errors. |
 
 ### [#51](https://github.com/Markkimotho/Tayarishe/issues/51) Block mobile release builds with placeholder endpoints and require device smoke evidence
@@ -597,7 +597,7 @@ One coalesced refresh makes three HTTP requests. After initial load the visible 
 
 `test_spa_serving.py`, `pwa.test.ts`, `check_offline.py`
 
-Built SPA, cold reopen, visible retry, reconnect and private API exclusion checked. Expand upgrade, sign-out and asset loss checks in installed browsers.
+Built SPA, cold reopen, visible retry, reconnect and private API exclusion checked. Chromium verifies failed updates with a missing script and a wrong MIME type before accepting a valid replacement. Verify installed upgrades and sign-out on physical devices.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -628,8 +628,8 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Clean npm 10.9.9 and 11.4.2 installs report zero vulnerabilities. The first CI attempt exposed an incompatible override range. | Verify signed builds. Review deprecated tooling before the next SDK upgrade. |
 | [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. A failed callback stays at sign-in. Local SDK tests cover concurrent token requests and retry. Chromium exercised callback, refresh and cross-tab logout with a synthetic issuer. Real HTTP streams stopped during logout. | Repeat with Logto in supported browsers and rotate credentials during streaming. |
 | [#89](https://github.com/Markkimotho/Tayarishe/issues/89) | Web audit clean after updating cross-spawn, DOMPurify and ws. | Recheck production assets and dependency audit in CI. |
-| [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
-| [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Test upgrade from the previous cache in installed browsers. |
+| [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Five cold starts and two broken updates passed in isolated Chromium. Repeat on installed browsers. |
+| [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Build-specific caches preserve the prior app during failed updates. Test installed browser upgrades on both phone platforms. |
 | [#92](https://github.com/Markkimotho/Tayarishe/issues/92) | Self-hosted profile files are ignored and the read-only image recreation check uses a separate volume. | Check existing operator worktrees and backups. |
 | [#93](https://github.com/Markkimotho/Tayarishe/issues/93) | Partial. Split prompt echoes and history contamination have regressions. Number recall failed at `375527a` and passed at `81a2a79` on the same local model. | Confirm actual recall and stream behavior on the release aliases. |
 | [#94](https://github.com/Markkimotho/Tayarishe/issues/94) | Partial. The quiz gate now counts distinct valid rows against the requested volume. Seven contract tests cover bad responses and the threshold. | Obtain usable generated sets from release aliases and independently grade the keys. |
@@ -663,10 +663,11 @@ These groups cover the earlier backlog without counting repeated provider work t
 
 ## P1 evidence by issue
 
-The native P1 label covered 60 issues at the start of this pass. Two new data integrity reports bring the total to 62. The table groups 15 verified issues, 31 partial issues and 16 issues awaiting external evidence. It leaves GitHub state unchanged. Verified means the scoped engineering checks passed. Partial includes outstanding product work or a failed live test. External identifies the primary remaining dependency. The original 145 criteria above use a separate denominator.
+The native P1 label covered 60 issues at the start of this pass. Two new data integrity reports bring the total to 62. The table groups 16 verified issues, 30 partial issues and 16 issues awaiting external evidence. It leaves GitHub state unchanged. Verified means the scoped engineering checks passed. Partial includes outstanding product work or a failed live test. External identifies the primary remaining dependency. The original 145 criteria above use a separate denominator.
 
 | Evidence | P1 issues | Scope or remaining checks |
 | --- | --- | --- |
+| Verified | [#50](https://github.com/Markkimotho/Tayarishe/issues/50) | Interrupted conversations preserve partial output and support deliberate retry and thread reset. |
 | Verified | [#41](https://github.com/Markkimotho/Tayarishe/issues/41) | Exam timing, attempted errors, per-topic omissions and difficulty advice have backend and UI regressions. |
 | Verified | [#66](https://github.com/Markkimotho/Tayarishe/issues/66) [#72](https://github.com/Markkimotho/Tayarishe/issues/72) | Rotation and workspace-based history have local integration coverage. |
 | Verified | [#74](https://github.com/Markkimotho/Tayarishe/issues/74) [#77](https://github.com/Markkimotho/Tayarishe/issues/77) [#85](https://github.com/Markkimotho/Tayarishe/issues/85) [#92](https://github.com/Markkimotho/Tayarishe/issues/92) | Profile volume recreation, profile ignores, pgvector compatibility and archive recovery are exercised. |
@@ -675,7 +676,7 @@ The native P1 label covered 60 issues at the start of this pass. Two new data in
 | Verified | [#1](https://github.com/Markkimotho/Tayarishe/issues/1) | Token and signed-issuer tests cover protected routes, roles, uploads, deletion, decks and vector isolation. See the [account runbook](accounts.md). |
 | Partial | [#2](https://github.com/Markkimotho/Tayarishe/issues/2) [#3](https://github.com/Markkimotho/Tayarishe/issues/3) | Verify gateway limits, role boundaries and ingestion protections on the release configuration. |
 | Partial | [#4](https://github.com/Markkimotho/Tayarishe/issues/4) [#44](https://github.com/Markkimotho/Tayarishe/issues/44) [#45](https://github.com/Markkimotho/Tayarishe/issues/45) [#46](https://github.com/Markkimotho/Tayarishe/issues/46) [#93](https://github.com/Markkimotho/Tayarishe/issues/93) [#94](https://github.com/Markkimotho/Tayarishe/issues/94) [#96](https://github.com/Markkimotho/Tayarishe/issues/96) [#97](https://github.com/Markkimotho/Tayarishe/issues/97) | Live model results fail. Repeat grounding, grading, Code, quiz and interview journeys for each proposed alias. |
-| Partial | [#42](https://github.com/Markkimotho/Tayarishe/issues/42) [#43](https://github.com/Markkimotho/Tayarishe/issues/43) [#48](https://github.com/Markkimotho/Tayarishe/issues/48) [#49](https://github.com/Markkimotho/Tayarishe/issues/49) [#50](https://github.com/Markkimotho/Tayarishe/issues/50) [#52](https://github.com/Markkimotho/Tayarishe/issues/52) [#56](https://github.com/Markkimotho/Tayarishe/issues/56) | Finish device timing, cross-subject drills, rendering, evidence review, interrupted streams, scans and cost controls. |
+| Partial | [#42](https://github.com/Markkimotho/Tayarishe/issues/42) [#43](https://github.com/Markkimotho/Tayarishe/issues/43) [#48](https://github.com/Markkimotho/Tayarishe/issues/48) [#49](https://github.com/Markkimotho/Tayarishe/issues/49) [#52](https://github.com/Markkimotho/Tayarishe/issues/52) [#56](https://github.com/Markkimotho/Tayarishe/issues/56) | Finish device timing, cross-subject drills, rendering, evidence review, scans and cost controls. |
 | Partial | [#47](https://github.com/Markkimotho/Tayarishe/issues/47) [#62](https://github.com/Markkimotho/Tayarishe/issues/62) [#63](https://github.com/Markkimotho/Tayarishe/issues/63) | Repeat retrieval on release embeddings. Rehearse retention, crash recovery and upload charge reconciliation. |
 | Partial | [#68](https://github.com/Markkimotho/Tayarishe/issues/68) [#69](https://github.com/Markkimotho/Tayarishe/issues/69) [#70](https://github.com/Markkimotho/Tayarishe/issues/70) [#71](https://github.com/Markkimotho/Tayarishe/issues/71) | Exercise slow startup, crash reporting, alerts and sustained staging load. |
 | Partial | [#73](https://github.com/Markkimotho/Tayarishe/issues/73) [#75](https://github.com/Markkimotho/Tayarishe/issues/75) | Test delayed credits, filtered pagination, stale balances and account closure on connected clients. |

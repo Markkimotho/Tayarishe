@@ -27,6 +27,12 @@ The checks validate configuration shape. Also open all three public links signed
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Both quiz clients offer continuation and cancellation. Revision presets reserve a fifth of 5, 10 or 20 minutes for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
+### Offline updates and interrupted streams
+
+Run `npm run build` from the frontend directory so the build stamps a new worker revision when the shell changes. From the repository root, run `python -m scripts.check_offline` against the built app on loopback port 8018. Run `python -m scripts.check_offline_upgrade` to exercise the shipped worker on a temporary origin. A missing script and a response with the wrong MIME type must each leave the original version available in a fresh offline tab. A complete upgrade must replace it. Profile requests must always require the network.
+
+On an installed phone, repeat with a real update, network interruption, sign-out and account change. In Chat, Code and Study Agent, interrupt the reply after the first token. Check that the partial reply remains visible. **Edit and retry** must restore the original question without sending it. A new thread must have a distinct identifier.
+
 ### Deck gestures and artwork
 
 1. Open the installed app in light and dark mode. Inspect the hummingbird in the launcher mask and on startup. Verify the illustrated tutor, notes, code, quiz and empty deck screens with large text.

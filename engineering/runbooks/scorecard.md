@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate a2c35b9](https://github.com/Markkimotho/Tayarishe/commit/a2c35b9b9e36c201a384c80169ede3a2459dde2e) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 55a8d5d](https://github.com/Markkimotho/Tayarishe/commit/55a8d5da9bec7ff344c1234f4d48e58be9be98b1) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -25,7 +25,7 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 185 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 191 tests, production build, interrupted upgrades, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, clean npm 10 and 11 audits, 20 Doctor checks, both exports and embedded math fonts | Verify API origin, signing, entitlements, install and upgrade. |
 | Authentication and sessions | 7/10 | 2+3+2+0 | Local Chromium PKCE flow, cross-tab logout, two accounts, token rotation, delayed 401 and body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
@@ -61,30 +61,38 @@ A separate exploratory run on the same local model replaced literal terms with a
 
 The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
 
-## P1 verification at a2c35b9
+## P1 verification at 55a8d5d
 
-[Issue-level evidence](acceptance.md#p1-evidence-by-issue) covers 62 P1 issues. Fifteen have local or CI verification for the scoped fix, 31 have incomplete work or failing evaluations and 16 primarily need external evidence. No score increased in this pass. The new tests strengthen existing evidence within the same scoring bands. No release-verification points were awarded.
+[Issue-level evidence](acceptance.md#p1-evidence-by-issue) covers 62 P1 issues. Sixteen have local or CI verification for the scoped fix, 30 have incomplete work or failing evaluations and 16 primarily need external evidence. No score increased in this pass. The new tests strengthen existing evidence within the same scoring bands. No release-verification points were awarded.
+
+### Recovery and review
+
+The candidate adds interrupted upgrade checks, targeted review and recovery from an incomplete web reply. A missed question can prepare a short recap using its cited notes. The learner can also choose a weakness across subjects and review the settings before sending a new request. Quiz misses still need cross-session integration and repeat assessment on fresh questions.
+
+At `55a8d5d`, five separate Chromium contexts completed first activation, interception, a fresh offline reopen and authenticated-status recovery. A disposable origin served the built service worker. Both a missing script and an HTML fallback in place of JavaScript left the prior shell executable. A subsequent valid replacement activated. No private profile responses were cached. The real OCR engine also recovered the formula and both diagram labels from synthetic JPEGs in EXIF orientations 1, 6 and 8. These checks do not establish installed phone behavior.
+
+At 320 and 1280 pixels, Chat, Code and Study Agent each retained the partial answer after a synthetic early EOF. **Edit and retry** restored the prompt without a second request. Starting a new session removed the old reply and used a new thread identifier. This browser check used synthetic API frames.
 
 ### Application checks
 
 The [initial run](https://github.com/Markkimotho/Tayarishe/actions/runs/49613799518) passed billing, container and application checks. Its mobile job failed at installation. npm 10.9.9 interpreted the glob override differently from npm 11.4.2. A simpler selector preserved the locked versions. Both clean installs reported zero audit findings. Tooling deprecation warnings remain.
 
-[Quality run 49614583554](https://github.com/Markkimotho/Tayarishe/actions/runs/49614583554) passed all four jobs at `a2c35b9`. Across the four suites, **1,308 tests passed with no failures or skips**. These totals exclude the live evaluations.
+[Quality run 49616394102](https://github.com/Markkimotho/Tayarishe/actions/runs/49616394102) passed all four jobs at `55a8d5d`. Across the four suites, **1,315 tests passed with no failures or skips**. These totals exclude the live evaluations.
 
 | Suite | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: |
 | Application | 794 | 0 | 0 |
 | Billing | 163 | 0 | 0 |
-| Web | 185 | 0 | 0 |
-| Mobile | 166 | 0 | 0 |
+| Web | 191 | 0 | 0 |
+| Mobile | 167 | 0 | 0 |
 
-CI exercised PostgreSQL with pgvector, restored application and billing archives in 90 and 65 ms respectively, recreated the read-only container and ran responsive and offline browser checks. Expo Doctor passed 20/20 checks. Both JavaScript exports passed the font and asset checks. No signed install was tested. Vite reported large bundles and Actions reported the Node 20 runtime transition.
+CI exercised PostgreSQL with pgvector, restored application and billing archives in 89 and 58 ms respectively, recreated the read-only container and ran responsive and offline browser checks. Expo Doctor passed 20/20 checks. Both JavaScript exports passed the font and asset checks. No signed install was tested. Vite reported large bundles and Actions reported the Node 20 runtime transition.
 
 A three-cycle local file-store run with eight synthetic learners completed 144 reads and 72 writes. Read p95 was 53.0 ms and write p95 was 108.0 ms. The process used 0.63 CPU seconds and exposed 25,717 bytes of metrics. The initial cold-start run exposed #105. Concurrent SQLite startup and migration now have explicit coverage. The workload does not measure AI capacity, queue drain or production network latency.
 
 ### Development models
 
-The [strict report](https://github.com/Markkimotho/Tayarishe/blob/fix/launch-readiness/evals/reports/study-v5-strict-qwen2.5-0.5b.json) records the AI code at `8cf4f4c`. Subsequent candidate changes concerned npm compatibility, web exam rendering and exam tests. These runs used local Ollama 0.18.3, Qwen 2.5 0.5B, Nomic embeddings and synthetic data. The release embedding service and paid gateway were unavailable.
+The [strict report](https://github.com/Markkimotho/Tayarishe/blob/fix/launch-readiness/evals/reports/study-v5-strict-qwen2.5-0.5b.json) records the AI code at `8cf4f4c`. Later changes covered npm compatibility, exam rendering, targeted review, streaming, offline caching and tests. They did not change the model or grading implementation. These runs used local Ollama 0.18.3, Qwen 2.5 0.5B, Nomic embeddings and synthetic data. The release embedding service and paid gateway were unavailable.
 
 - Technical retrieval on Chroma took 2,766 ms for the baseline. Seven literal queries ranked first, with three of three abstentions. Seven aliases also ranked first against competing sources. No unrelated workspace hits were returned.
 - The live suite took 338.71 seconds. **Five passed, 15 failed and zero skipped.** One of twelve grading comparisons passed. Conflict abstention, two Code cases and the unsupported-topic check passed. Both notes sessions reached the first submission and returned HTTP 502. Both quiz cases failed at generation. No release-model judgment can be inferred.
