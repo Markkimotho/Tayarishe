@@ -250,6 +250,7 @@ test.each(['read error', 'invalid key'])('checks recent sessions before risking 
 });
 
 test('foreground history recovers web work and ignores an older response', async () => {
+  const alreadyMocked = jest.isMockFunction(AppState.addEventListener);
   const listener = jest.spyOn(AppState, 'addEventListener');
   const get = getJson as jest.Mock;
   let finish!: (value: object) => void;
@@ -264,5 +265,25 @@ test('foreground history recovers web work and ignores an older response', async
     await act(async () => { finish({ sessions: [] }); });
     expect(screen.getByRole('button', { name: 'Resume · Algorithms · exam' })).toBeTruthy();
     expect(screen.queryByText('Could not load practice history.')).toBeNull();
-  } finally { listener.mockRestore(); }
+  } finally { if (!alreadyMocked) listener.mockRestore(); }
+});
+
+test('disputing a completed question updates progress only on acknowledgement and can be undone', async () => {
+  const done = { id: 'completed', topic: 'Units', index: 1, total: 1, mode: 'exam', done: true, disputed: [],
+    answers: [{ question: 'Unit?', answer: 'B', answer_text: 'Watt', result: { score: 0, feedback: 'Check.' } }],
+    summary: { scored: 1, score: 0, next_actions: [] } };
+  const post = postJson as jest.Mock;
+  post.mockResolvedValueOnce(done).mockResolvedValueOnce({ ...done, disputed: [0], summary: { ...done.summary, scored: 0 } })
+    .mockResolvedValueOnce(done);
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Units');
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(await screen.findByText('Your answer · Watt')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Dispute question 1 and exclude from score' }));
+  expect(post).toHaveBeenLastCalledWith('/api/coach/sessions/completed/dispute', { learner: 'me', index: 0, disputed: true });
+  expect(await screen.findByText('No questions left to score.')).toBeTruthy();
+  expect(screen.queryByText('Save correction cards')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Restore question 1' }));
+  expect(post).toHaveBeenLastCalledWith('/api/coach/sessions/completed/dispute', { learner: 'me', index: 0, disputed: false });
+  expect(await screen.findByText('Overall 0/100')).toBeTruthy();
 });

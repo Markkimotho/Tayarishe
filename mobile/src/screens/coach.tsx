@@ -24,14 +24,15 @@ import { coachModeFor } from '@/utils/suggestions';
 type Mode = 'recap' | 'exam' | 'interview' | 'review';
 interface Question { key?: string; probe?: boolean; type: string; question: string; options?: Record<string, string> }
 interface Dimensions { reasoning: number; accuracy: number; clarity: number }
-interface Answer { topic?: string; confidence?: number; citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { rubric?: Dimensions; key_missed?: string[]; score: number; feedback: string; hint?: string } }
+interface Answer { answer_text?: string; topic?: string; confidence?: number; citation?: { source: string; page: string | number; quote: string }; question?: string; answer?: string; reference?: string; reference_text?: string; explanation?: string; result: { rubric?: Dimensions; key_missed?: string[]; score: number; feedback: string; hint?: string } }
 interface Session {
+  disputed?: number[]; source?: string | null;
   topic: string; subject?: string; mode: Mode; deadline: number; grounding: string; sources?: {source: string; page: string | number}[];
   revision_plan?: { average_seconds: number | null; review_seconds: number } | null;
   revision?: number; server_time?: number; planned?: number; base_answered?: number;
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
   notice?: string; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
-  summary: { attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; attempts?: number; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+  summary: { scored?: number; attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; attempts?: number; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
 }
 
 // A remounted screen can retry before its predecessor receives a reply.
@@ -80,7 +81,7 @@ function RevisionReview({ session }: { session: Session }) {
   const topics = session.summary.topics ?? [];
   const untested = topics.filter(t => t.attempts === 0).map(t => t.topic);
   const partial = topics.filter(t => t.attempts && t.unanswered).map(t => t.topic);
-  const corrections = session.answers.filter(a => a.result.score < 70 && a.topic).sort((a, b) =>
+  const corrections = session.answers.filter((a, i) => !session.disputed?.includes(i) && a.result.score < 70 && a.topic).sort((a, b) =>
     Number((b.confidence ?? 0) >= 4) - Number((a.confidence ?? 0) >= 4) || a.result.score - b.result.score);
   const minutes = session.revision_plan.review_seconds / 60;
   const targets = Array.from(new Set(corrections.map(a => a.topic))).slice(0, minutes);
@@ -239,6 +240,22 @@ export function Coach() {
     return next;
   });
 
+  const dispute = async (index: number) => {
+    if (!session?.done || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true); setError('');
+    const disputed = !session.disputed?.includes(index);
+    try {
+      const updated = await postJson<Session>(`/api/coach/sessions/${session.id}/dispute`, { learner: LEARNER, index, disputed });
+      setSession(updated);
+      setSavedSession('');
+    } catch (e) {
+      setError((e as Error).message || 'Could not confirm that change. Please retry.');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
   const saveCards = async () => {
     if (busy || !session?.done) return;
     setBusy(true); setError('');
@@ -265,7 +282,7 @@ export function Coach() {
   const pace = session ? Math.floor(remaining / Math.max(1, session.total - session.index)) : 0;
   const average = session?.revision_plan?.average_seconds;
   const about = MODES.find(m => m.value === mode)!;
-  const good = (session?.summary?.score ?? 0) >= 70;
+  const good = !session?.disputed?.length && (session?.summary?.score ?? 0) >= 70;
 
   return <Screen title="Coach" subtitle="Practise for the real thing." accent="coral">
     {!session && <Card>
@@ -369,8 +386,10 @@ export function Coach() {
 
     {session?.done && session.summary && <Animated.View entering={reduced ? undefined : REVEAL}><Card tone="soft" accent={good ? 'green' : 'coral'} style={styles.summary}>
       <Celebration play={good} />
+      {session.summary.scored === 0 ? <Body>No questions left to score.</Body> : <>
       <ScoreBadge score={session.summary.score} large />
-      <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text>
+      <Text accessibilityRole="header" style={[styles.overall, { color: colors.text }]}>{`Overall ${session.summary.score}/100`}</Text></>}
+      {!!session.disputed?.length && <Body muted>Excluded from progress · {session.disputed.length}. Saved decks stay unchanged.</Body>}
       {session.summary.attempted != null && <Body>{session.summary.attempted} attempted · {session.summary.missed} missed · {session.summary.unanswered} unanswered · {session.summary.timed_out} timed out</Body>}
       {session.summary.dimensions && <Card>
         <Body>Average written marks</Body>
@@ -379,16 +398,20 @@ export function Coach() {
       <RevisionReview session={session} />
       {session.summary.topics?.filter(t => !session.revision_plan || t.attempts !== 0).map(t => <Body key={t.topic}>{t.topic} · {t.score}/100 · {t.unanswered} unanswered</Body>)}
       {session.answers.map((a, i) => <View key={i} style={styles.actions}>
-        <Body>{i + 1}. {a.question} · {a.result.score}/100</Body>
-        <Body>Your answer · {a.answer}</Body>
+        <Body>{i + 1}. {a.question} · {session.disputed?.includes(i) ? 'Excluded' : `${a.result.score}/100`}</Body>
+        <Body>Your answer · {a.answer_text ?? a.answer}</Body>
         {!!a.confidence && <Body muted>Confidence {a.confidence}/5</Body>}
         {!!a.result.key_missed?.length && <Body>Review · {a.result.key_missed.join(', ')}</Body>}
-        <FormattedStudy label={`review ${i + 1}`} text={[a.question, a.answer, a.result.feedback, a.reference_text, a.explanation, a.result.hint].filter(Boolean).join('\n\n')} />
+        <FormattedStudy label={`review ${i + 1}`} text={[a.question, a.answer_text ?? a.answer, a.result.feedback, a.reference_text, a.explanation, a.result.hint].filter(Boolean).join('\n\n')} />
         <Body>{a.result.feedback}</Body>
         {a.citation && <Body muted>{a.citation.source} · {a.citation.page} · “{a.citation.quote}”</Body>}
         {a.reference && <Body>Reference · {a.reference_text ?? a.reference}</Body>}
         {a.explanation && <Body>{a.explanation}</Body>}
         {a.result.hint && <Body muted>{a.result.hint}</Body>}
+        {a.result.rubric && <Body muted>Reasoning {a.result.rubric.reasoning}/40 · Accuracy {a.result.rubric.accuracy}/40 · Clarity {a.result.rubric.clarity}/20</Body>}
+        {session.disputed && <Button variant="secondary" disabled={busy}
+          label={session.disputed.includes(i) ? `Restore question ${i + 1}` : `Dispute question ${i + 1} and exclude from score`}
+          onPress={() => void dispute(i)} />}
       </View>)}
       {session.summary.skipped?.map((q, i) => <View key={i} style={styles.actions}>
         <Body>Unanswered · {q.question}</Body>
@@ -400,11 +423,11 @@ export function Coach() {
         <Text style={[styles.actionsTitle, { color: colors.textSecondary }]}>What to do next</Text>
         {session.summary.next_actions.map((a, i) => <Body key={i}>{`• ${a}`}</Body>)}
       </View>
-      {(session.answers.some(a => a.result.score < 70) || !!session.summary.unanswered) &&
+      {(session.answers.some((a, i) => !session.disputed?.includes(i) && a.result.score < 70) || !!session.summary.unanswered) &&
         (savedSession === session.id ? <Body>Corrections saved in Flashcards.</Body> :
           <Button label="Save correction cards" busy={busy} onPress={() => void saveCards()} />)}
       <Button disabled={busy} label="Review weak areas" accent="coral" onPress={() => {
-        setTopic(session.subject || session.topic || topic); setMode('review'); setCount('2');
+        setSource(session.source ?? ''); setTopic(session.subject || session.topic || topic); setMode('review'); setCount('2');
         setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setSession(null);
       }} />
       <Button disabled={busy} label="Practise again" variant="secondary" accent="coral" icon={{ ios: 'arrow.clockwise', android: 'refresh' }} onPress={() => setSession(null)} />
