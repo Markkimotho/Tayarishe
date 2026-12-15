@@ -35,7 +35,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
 }
 
 function Routes({ signedIn, fontsReady, loading = false }: { signedIn: boolean; fontsReady: boolean; loading?: boolean }) {
-  const { profile, status } = useProfile();
+  const { profile, status, retry: retryProfile } = useProfile();
   const [slow, setSlow] = useState(false);
   const ready = fontsReady && !loading && (!signedIn || status !== 'loading');
   useEffect(() => { if (ready) void SplashScreen.hideAsync(); }, [ready]);
@@ -52,6 +52,7 @@ function Routes({ signedIn, fontsReady, loading = false }: { signedIn: boolean; 
   </View>;
   if (!ready) return slow ? <View style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: 'white' }}>
     <Text accessibilityRole="alert">Startup is taking longer than usual. Check your connection.</Text>
+    {signedIn && status === 'loading' && <Button title="Retry profile" onPress={retryProfile} />}
     {loading && <Button title="Try again" onPress={retry} />}
     <Button title="Return to sign in" onPress={() => void signOut()} />
   </View> : null;

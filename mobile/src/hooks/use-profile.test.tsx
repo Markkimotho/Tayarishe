@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { useEffect } from 'react';
 import { Text } from 'react-native';
+import { setScope } from '@/utils/scope';
 import { getJson, putJson } from '@/utils/api';
 import { DEFAULT_PROFILE, ProfileProvider, useAccent, useProfile } from './use-profile';
 
@@ -66,4 +67,48 @@ test('saving changes at once, and a refused save rolls back', async () => {
 test('outside a signed-in session it falls back to defaults instead of throwing', async () => {
   await render(<Probe />);
   expect(screen.getByText('unavailable||blue')).toBeTruthy();
+});
+
+test('a late background profile read cannot undo an acknowledged edit', async () => {
+  await AsyncStorage.setItem('cache:profile', JSON.stringify(SERVER));
+  let finish!: (value: object) => void;
+  (getJson as jest.Mock).mockImplementation((path: string) => path === '/api/profile'
+    ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ workspace: 'u-x' }));
+  (putJson as jest.Mock).mockResolvedValueOnce({ ...SERVER, display_name: 'New' });
+  await render(<ProfileProvider><Probe /></ProfileProvider>);
+  await waitFor(() => expect(exposed.status).toBe('ready'));
+  await act(() => exposed.save({ display_name: 'New' }));
+  await act(async () => { finish(SERVER); });
+  expect(exposed.profile.display_name).toBe('New');
+  expect(JSON.parse((await AsyncStorage.getItem('cache:profile'))!).display_name).toBe('New');
+});
+
+test('logout while saving rejects a late acknowledgement without rewriting either account', async () => {
+  api(SERVER);
+  await render(<ProfileProvider><Probe /></ProfileProvider>);
+  await waitFor(() => expect(exposed.status).toBe('ready'));
+  (putJson as jest.Mock).mockImplementationOnce(async () => {
+    setScope('second');
+    await AsyncStorage.clear();
+    return SERVER;
+  });
+  try {
+    await expect(exposed.save({ onboarded: true })).rejects.toThrow('Sign-in changed');
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
+  } finally { setScope(''); }
+});
+
+test('stalled profile with incomplete setup times out and retry recovers remote setup', async () => {
+  jest.useFakeTimers();
+  try {
+    await AsyncStorage.setItem('cache:profile', JSON.stringify(DEFAULT_PROFILE));
+    (getJson as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    await render(<ProfileProvider><Probe /></ProfileProvider>);
+    await act(async () => { await jest.advanceTimersByTimeAsync(12001); });
+    expect(exposed.status).toBe('unavailable');
+    api(SERVER);
+    await act(() => exposed.retry());
+    expect(exposed.status).toBe('ready');
+    expect(exposed.profile.onboarded).toBe(true);
+  } finally { jest.useRealTimers(); }
 });

@@ -4,8 +4,10 @@
  * Cached under the current login. Navigation changes only after the server confirms setup.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { writeScoped } from '@/utils/cache';
+import { withDeadline } from '@/utils/deadline';
 import { scoped } from '@/utils/scope';
 import type { Accent } from '@/constants/theme';
 import { getJson, putJson } from '@/utils/api';
@@ -25,7 +27,7 @@ export const DEFAULT_PROFILE: Profile = {
 type Status = 'loading' | 'ready' | 'unavailable';
 interface ProfileValue {
   profile: Profile; status: Status; workspace: string;
-  /** Save changes; resolves when the server has them, rejects (and rolls back) if it refused. */
+  retry: () => void;
   save: (changes: Partial<Profile>) => Promise<void>;
 }
 
@@ -39,50 +41,73 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [cacheKey] = useState(() => scoped('profile'));
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [status, setStatus] = useState<Status>('loading');
-  const [workspace, setWorkspace] = useState('');
+  // A new login has a verified workspace prefix. Legacy UUID namespaces
+  // stay isolated and get their workspace from the server when online.
+  const [workspace, setWorkspace] = useState(() => /^cache:(u-[a-z0-9-]+)\./.exec(cacheKey)?.[1] ?? '');
+
+  const [attempt, setAttempt] = useState(0);
+  const revision = useRef(0);
+  const mounted = useRef(false);
+  const saving = useRef(false);
+  const retry = useCallback(() => {
+    setStatus('loading');
+    setAttempt(n => n + 1);
+  }, []);
 
   useEffect(() => {
-    let live = true;
+    mounted.current = true;
+    const version = ++revision.current;
+    const current = () => mounted.current && version === revision.current && cacheKey === scoped('profile');
     (async () => {
-      const cachedRaw = await AsyncStorage.getItem(cacheKey).catch(() => null);
-      // A cached, set-up profile opens the app at once. A cached profile that is not set up yet waits
-      // for the server, which may know better (set up on another device): no setup screen by mistake.
+      const raw = await withDeadline(AsyncStorage.getItem(cacheKey), 2000).catch(() => null);
+      if (!current()) return;
+      // Only a completed setup may open offline. Another device may already
+      // have completed a cached partial setup.
       let cached: Profile | null = null;
-      try { cached = cachedRaw ? only(JSON.parse(cachedRaw)) : null; } catch { cached = null; }
-      if (cached && live) { setProfile(cached); if (cached.onboarded) setStatus('ready'); }
+      try { cached = raw ? only(JSON.parse(raw)) : null; } catch { /* damaged copy */ }
+      if (cached) {
+        setProfile(cached);
+        if (cached.onboarded) setStatus('ready');
+      }
       try {
-        const [fresh, me] = await Promise.all([getJson<Record<string, unknown>>('/api/profile'), getJson<{ workspace: string }>('/api/auth/me')]);
-        if (!live) return;
-        setProfile(only(fresh)); setWorkspace(me.workspace); setStatus('ready');
-        await AsyncStorage.setItem(cacheKey, JSON.stringify(only(fresh))).catch(() => undefined);
+        const [fresh, me] = await withDeadline(Promise.all([
+          getJson<Record<string, unknown>>('/api/profile'), getJson<{ workspace: string }>('/api/auth/me'),
+        ]));
+        if (!current()) return;
+        const clean = only(fresh);
+        setWorkspace(me.workspace);
+        setProfile(clean);
+        setStatus('ready');
+        await writeScoped(cacheKey, JSON.stringify(clean)).catch(() => undefined);
       } catch {
-        if (live) setStatus(cached ? 'ready' : 'unavailable');
+        if (current()) setStatus(cached?.onboarded ? 'ready' : 'unavailable');
       }
     })();
-    return () => { live = false; };
-  }, [cacheKey]);
+    return () => { mounted.current = false; };
+  }, [cacheKey, attempt]);
 
   const save = useCallback(async (changes: Partial<Profile>) => {
-    const before = profile;
-    const next = { ...profile, ...changes };
-
+    const current = () => mounted.current && cacheKey === scoped('profile');
+    if (!current()) throw new Error('Sign-in changed. Reopen your account.');
+    if (saving.current) throw new Error('Your profile is already saving.');
+    saving.current = true;
     try {
-      const stored = await putJson<Record<string, unknown>>('/api/profile', next);
-      const clean = only(stored);
+      const clean = only(await putJson<Record<string, unknown>>('/api/profile', { ...profile, ...changes }));
+      if (!current()) throw new Error('Sign-in changed. Reopen your account.');
+      // A late startup GET cannot roll back this acknowledged edit.
+      revision.current++;
       setProfile(clean);
-      await AsyncStorage.setItem(cacheKey, JSON.stringify(clean)).catch(() => undefined);
-    } catch (e) {
-      setProfile(before);
-      throw e;
-    }
+      await withDeadline(writeScoped(cacheKey, JSON.stringify(clean)), 2000).catch(() => undefined);
+      if (!current()) throw new Error('Sign-in changed. Reopen your account.');
+    } finally { saving.current = false; }
   }, [profile, cacheKey]);
 
-  const value = useMemo(() => ({ profile, status, workspace, save }), [profile, status, workspace, save]);
+  const value = useMemo(() => ({ profile, status, workspace, save, retry }), [profile, status, workspace, save, retry]);
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
 
 const SIGNED_OUT: ProfileValue = {
-  profile: DEFAULT_PROFILE, status: 'unavailable', workspace: '',
+  profile: DEFAULT_PROFILE, status: 'unavailable', workspace: '', retry: () => {},
   save: async () => { throw new Error('Sign in to save your profile.'); },
 };
 

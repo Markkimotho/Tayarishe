@@ -25,7 +25,7 @@ const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits:
 export function Account() {
   const colors = useTheme();
   const { signOut } = useSession();
-  const { profile, workspace } = useProfile();
+  const { profile, workspace, status, retry } = useProfile();
   const accent = profile.accent;
   const [balance, setBalance] = useState<Balance | null>(null);
   const [packs, setPacks] = useState<Pack[]>([]);
@@ -215,6 +215,7 @@ export function Account() {
   };
 
   return <Screen title="Account" accent={accent}>
+    {status === 'unavailable' && <Button label="Retry profile" variant="secondary" onPress={retry} />}
     <ProfileCard profile={profile} seed={`${workspace}:${profile.avatar_seed}`} />
     <Notice text={notice} />
     <Notice text={error} kind="error" />

@@ -48,7 +48,8 @@ export function Setup({ editing = false, avatarOnly = false }: { editing?: boole
   const context = useProfile();
   if (context.status === 'loading') return <View />;
   if (context.status !== 'ready') return <View style={styles.scroll}>
-    <Notice text="Could not load your profile. Reopen your account to try again." kind="error" />
+    <Notice text="Could not load your profile. Check your connection." kind="error" />
+    <Button label="Retry profile" onPress={context.retry} />
     <Button label="Go back" onPress={() => router.back()} />
   </View>;
   return <Editor editing={editing} direct={editing && avatarOnly && context.profile.onboarded} />;
