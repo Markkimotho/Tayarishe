@@ -97,7 +97,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci && npm test && npm run build
         working-directory: frontend
-      - run: test -s frontend/dist/index.html && python -m pytest tests -q
+      - name: Run application tests and staged network reads on the disposable service
+        env:
+          RUN_NETWORK_READS: '1'
+        run: |
+          test -s frontend/dist/index.html
+          python -c 'from tests.support.pg import available; assert available(), "Disposable PostgreSQL service unavailable"'
+          python -m pytest tests -q -rs
       - name: Use PostgreSQL 16 archive tools with the PostgreSQL 16 service
         run: |
           if [ ! -x /usr/lib/postgresql/16/bin/pg_restore ]; then
