@@ -22,7 +22,7 @@ from app.model_catalog import require_model
 from app.quiz import _build_context, _extract_json, _get_llm, validate_answer
 from app.retriever import get_retriever
 from app.prompt_library import PROMPT_VERSION, PromptProfile, render_prompt
-from app.generation import validation_feedback
+from app.generation import reject_instruction_echo, validation_feedback
 from app.safety import SafetyError
 from app.drawing_requirements import normalize_requirement
 
@@ -65,6 +65,8 @@ class Question(BaseModel):
 
     @model_validator(mode='after')
     def validate_answer_shape(self):
+        reject_instruction_echo(self.question, self.answer, self.topic, self.explanation, self.drawing_prompt,
+                                *self.options.values())
         normalize_requirement(self)
         if self.drawing_required and self.type in ('mcq', 'true_false'):
             raise ValueError('Drawing tasks require a written-answer question')

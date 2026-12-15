@@ -12,8 +12,8 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field
-from app.generation import GenerationFailed, validated_batches
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from app.generation import GenerationFailed, reject_instruction_echo, validated_batches
 
 from langchain_core.messages import HumanMessage
 from app.llm import chat_model
@@ -220,6 +220,11 @@ class RecallCard(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     front: str = Field(min_length=1)
     back: str = Field(min_length=1)
+
+    @model_validator(mode='after')
+    def original_material(self):
+        reject_instruction_echo(self.front, self.back)
+        return self
 
 
 class CardBatch(BaseModel):

@@ -6,7 +6,7 @@ import re
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
-from app.generation import GenerationFailed, validated_batches
+from app.generation import GenerationFailed, reject_instruction_echo, validated_batches
 from app.safety import SafetyError, check_language
 from app.drawing_requirements import normalize_requirement
 
@@ -57,6 +57,8 @@ class QuizItem(BaseModel):
 
     @model_validator(mode='after')
     def valid_answer(self):
+        reject_instruction_echo(self.question, self.sample_answer, self.explanation, self.drawing_prompt,
+                                *self.options.values(), *self.key_concepts)
         normalize_requirement(self)
         if self.drawing_required and self.type != 'short_answer':
             raise ValueError('Drawing tasks require a written-answer question')

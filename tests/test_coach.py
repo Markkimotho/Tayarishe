@@ -674,3 +674,36 @@ def test_interview_probe_cannot_smuggle_answers_in_choices(local_runtime):
     assert len(result['answers']) == 1 and result['answers'][0]['result']['score'] == 45
     assert result['total'] == 2 and 'original set' in result['notice']
     assert 'secret reference' not in str(result)
+
+
+def test_interview_rejects_instruction_echo_before_save_and_allows_retry(local_runtime):
+    llm, _ = local_runtime
+    body = dict(model='test:7b', learner='alice', mode='interview', topic='Binary search', n=2,
+                start_key='interview-recovery')
+    question = dict(QUESTIONS[1], topic='Binary search')
+    echoed = [dict(question, question=text) for text in (
+        'Write exactly count distinct practice questions.',
+        'Cover the objectives without repeating already_covered questions.')]
+    llm.return_value.invoke.return_value.content = json.dumps(echoed)
+    assert client.post('/api/coach/sessions', json=body).status_code == 502
+    assert llm.return_value.invoke.call_count == 2
+    assert not client.get('/api/coach/history?learner=alice').json()['sessions']
+    valid = [dict(question, question=text, answer='Compare the middle key and discard half.') for text in (
+        'Explain how binary search narrows its interval.', 'What happens with duplicate keys?')]
+    llm.return_value.invoke.side_effect = [SimpleNamespace(content=json.dumps(batch)) for batch in (echoed, valid)]
+    recovered = client.post('/api/coach/sessions', json=body)
+    assert recovered.status_code == 200
+    assert recovered.json()['question']['question'] == valid[0]['question']
+    assert len(client.get('/api/coach/history?learner=alice').json()['sessions']) == 1
+
+
+def test_interview_discards_formatted_instruction_probe_without_losing_grade(local_runtime):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    echo = '1. **Anchor IT** in a specific claim\n from student_answer!'
+    llm.return_value.invoke.return_value.content = json.dumps(dict(QUESTIONS[1], question=echo))
+    with patch('app.coach.validate_answer', return_value=dict(score=45, feedback='Check temperature.')):
+        result = submit(session, 'The pressure changes.').json()
+    assert result['answers'][0]['result']['score'] == 45
+    assert result['total'] == 2 and 'original set' in result['notice']
+    assert 'student_answer' not in str(result)
