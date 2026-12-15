@@ -60,12 +60,21 @@ The offline quality report checks the dataset and schema. It does not measure li
 
 | Issues | Implemented on this branch | Still required |
 | --- | --- | --- |
-| #40 #66 #68 #72 | Per-login cache keys, shared refresh, recoverable startup, confirmed onboarding and OIDC workspace history | Exercise revoked and rotated credentials, repeated sign-in, offline expiry, late responses and cross-device history with Logto. |
+| #40 #66 #68 #72 #88 #103 | Workspace-bound starts, isolated caches, shared refresh, startup retries, confirmed onboarding and browser logout across tabs | Exercise revoked and rotated credentials, repeated sign-in, offline expiry, late responses and cross-device history with Logto. |
 | #51 #59 #67 #69 | Release-origin check, pinned lint dependencies, higher contrast buttons, a route error screen and sanitized diagnostic event | Supply real preview and production origins, sign builds, test assistive technology, test native crash collection and verify symbolication. |
 | #55 #73 #75 #76 | Keychain receipt recovery, account and transaction matching, focus refresh, held credits, paging, closure warning and neutral pricing copy | Test termination both before and after the native receipt arrives. A pending transaction with no identifier needs support reconciliation before another purchase. Verify cancellation, delayed credit, duplicate webhook, refunds and concurrent equal purchases in both store sandboxes. |
 | #61 #65 | Missing identity configuration stops account deletion. Public help separates hosted from self-hosted use. | Set SUPPORT_URL, PRIVACY_URL and TERMS_URL to reviewed HTTPS destinations. Verify support contact, retention and provider disclosures. Exercise partial deletion, durable retry and re-registration with a disposable identity. |
 
 Test the same signed version on iOS and Android. Include a small display, large text, low storage and offline transitions. Attach build IDs and device OS versions to #51. A JavaScript export cannot validate store signing, native SDK configuration or entitlements.
+
+### Cross-device recovery and isolation
+
+1. Use two disposable accounts and a signed phone build. Start a two-question session in a browser. Resume it on the phone, submit one answer, clear the browser storage and sign back in. Check the same session ID and next question. Reverse the direction and compare results, feedback and weak topics.
+2. Open two browser tabs. Log out in one tab during a streamed answer in the other. The other tab should lock and remove private drafts. Sign in as the second learner and check that the first session returns 404 and its history, credits and decks are absent.
+3. On the phone, interrupt discovery and profile loading separately. Retry without deleting saved credentials. Verify that an expired token cannot open private data offline. Restore connectivity and verify that a revoked grant signs out. During another run, switch accounts before an offline read and a setup save finish.
+4. Verify the purchase account and old cache are detached after revocation, deletion and logout. Include an upgrade from a login that used only a random namespace. New logins use the verified workspace and a new random namespace. A pending deletion must still allow access to the deletion retry.
+
+Record build IDs, outcomes and redacted request IDs. Keep tokens, callback parameters and answers out of release evidence.
 
 ## Storage, recovery and operations
 
@@ -111,6 +120,8 @@ The quality workflow now requires its own PostgreSQL service and runs the authen
 ## Interrupted session creation
 
 Apply migration `005_coach_starts` before enabling the updated clients. A start request can include a random `start_key` of 16 to 80 letters, digits, underscores or hyphens. Reuse it only for the identical submitted settings. On a retry during generation the server returns 409. A later replay returns the current session, including any progress already saved. Changing settings requires a new key. Existing clients without a key retain the previous behavior.
+
+Hosted starts use the authenticated workspace when matching the key and settings. An older client retrying its original learner ID can still find its existing record. Shared self-hosted deployments keep explicit learner IDs. A new start key requests new work even when the topic matches.
 
 A workspace-scoped lease expires after ten minutes. The next start cleans expired leases. Only the current token can atomically publish a session and remove the lease. A retry after expiry may incur another provider call. The fake ledger test verifies one eligible settlement across failure, success and replay. A temporary hold can still block a replay before it reaches the route. Mobile stores a random start key under a digest of the login scope and settings before sending. The recovery entry contains no raw topic or filename. Unconfirmed attempts can be retried with the same settings in the same login. Two overlapping screens share the pending request. Unreadable recovery data blocks submission. A failed cleanup can replay a previously confirmed session. The browser keeps its key in memory only. Check recent sessions before retrying after a reload, a change of login or a storage failure.
 

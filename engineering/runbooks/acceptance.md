@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate c666068](https://github.com/Markkimotho/Tayarishe/commit/c6660684616aebb85e92fa0fca4a83fab821fa0f). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate c88e9ba](https://github.com/Markkimotho/Tayarishe/commit/c88e9ba1abfc79ce476937698769428889399d47). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 89 open issues, including the two trackers.
+Across 45 issues and 145 criteria, 45 are verified, 82 are partial, 17 are external, 1 is unverified and 0 are missing. The additional tables bring coverage to all 90 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -17,7 +17,7 @@ The baseline was draft [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82
 | `d329b3c` | Landing workspace preview and tests | `5529432`, `b8caa44` |
 | `58c9786` | Selected question format schemas, study setup and browser coverage | `9995143`, `595a235` |
 
-GitHub now reports #82 merged at branch head `35e5951`. Subsequent work went to `fix/launch-readiness` through normal fast-forward pushes. No successor PR was open at review. The local main worktree remains at `079b370`, and `feat/preparation-coach` remains four commits ahead of its remote. Quality checks for the branch require manual dispatch while there is no open PR.
+GitHub now reports #82 merged at branch head `35e5951`. Subsequent work went to `fix/launch-readiness` through normal fast-forward pushes. PR #102 subsequently merged. The tree on remote main at `0314c89` matched `e6177f9` before the identity fixes. No successor PR was open at review. The local main worktree remains at `079b370`, and `feat/preparation-coach` remains four commits ahead of its remote. Quality checks for the branch require manual dispatch while there is no open PR.
 
 ## Order for the remaining work
 
@@ -27,7 +27,7 @@ Use the first column to sequence changes that depend on each other. Independent 
 | --- | --- | --- |
 | 1. Session integrity | #39 #41 #42 #83 | Submit at the deadline and retry a lost response. Both clients must agree on a single result, with no early solution or duplicate settlement. |
 | 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 #100 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
-| 3. Identity and deletion | #1 #22 #27 #32 #40 #60 #61 #66 #68 #72 #88 | Switch accounts during reads, writes and retries. Check stale completions, workspace isolation and deletion after restart. |
+| 3. Identity and deletion | #1 #22 #27 #32 #40 #60 #61 #66 #68 #72 #88 #103 | Switch accounts during reads, writes and retries. Check stale completions, workspace isolation and deletion after restart. |
 | 4. Ingestion and evidence | #3 #18 #35 #36 #37 #38 #47 #49 #52 #62 #63 | Upload mixed and rotated material. Check exact ownership and source support through generation, rejection, retry and cleanup. |
 | 5. Model quality | #2 #4 #7 #8 #23 #28 #44 #45 #46 #93 #94 #96 #97 | Reject instruction echoes, verify answer keys and compare unseen correct, partial and incorrect answers before using scores for mastery. |
 | 6. Revision and progress | #43 #53 #54 #56 #57 | Retain the original attempt, confirm targeted practice and measure improvement on new material across devices. |
@@ -44,7 +44,7 @@ Use the first column to sequence changes that depend on each other. Independent 
 | B · Interview | Scripted adaptive probes, late misconceptions and dimension validation. Local grading and probe generation failed | Compare paired reasoning, alternative methods and confident errors with independent marks per release model. |
 | C · Review | Time presets, correction cards, recent attempts and pacing | Connect quiz misses to saved Coach history, expand aliases cautiously and measure transfer on fresh questions. |
 | D · Interaction | Batched text, reader detachment, partial-answer recovery, serialized card decisions and embedded fonts | Compare signed phones and installed browsers under interruption, long input and assistive technology. |
-| E · Identity | Simulated PKCE rotation, request generations and scoped drafts | Cross-device hosted sessions, offline revocation, restart and credential changes against real Logto remain open. |
+| E · Identity | Chromium signed in through a local test issuer, resumed mobile API work after clearing storage and signed out across tabs. Expo refreshed twice against a rotating HTTP issuer. | Verify Logto redirects, revocation, offline restart and account switching on signed devices. |
 | F · Closure | Workspace fences, retry stages and synthetic deletion | Verify real identity removal, interrupted cleanup, retention and accurate public disclosures. |
 | G · Payments | PostgreSQL ledger and simulated transaction matching | Test two identical purchases, refunds, holds and process termination in Apple, Google, RevenueCat and Paddle sandboxes. |
 | H · Operations | Disposable PostgreSQL migrations, archive and network reads | Rehearse coordinated rollback, backlog recovery, restore objectives, alert delivery and mixed traffic. |
@@ -129,15 +129,15 @@ Pending grades reconcile and drafts follow question identity. Mobile saves the s
 
 ### [#40](https://github.com/Markkimotho/Tayarishe/issues/40) Isolate offline study data across expired sessions and account changes
 
-`session.test.ts`, `cache.test.ts`, `purchases.test.ts`
+`session.test.ts`, `cache.test.ts`, `use-session.test.tsx`, `purchases.test.ts`
 
-Random login scope and guarded completions. Race cache writes and purchase handoff with offline expiry and account rotation on a shared phone.
+New logins bind the cache to the verified workspace and a fresh login ID. Existing keychain UUIDs remain isolated until the next login. Tests cover account changes during offline reads and cleanup, startup revocation, purchase detachment and retry after an outage. Verify upgrades, failed keychain deletion and real store identity on a shared phone.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Partial | Namespace persisted data by stable account/workspace and check ownership before fallback. |
 | 2 | Partial | Ensure expiry, deletion, sign-out and account changes detach the previous cache and purchase identity. Ignore stale completions. |
-| 3 | Unverified | Test shared-device transitions and offline startup. Distinguish transient refresh outages from revoked sessions so a network loss does not unnecessarily erase access. |
+| 3 | Partial | Test shared-device transitions and offline startup. Distinguish transient refresh outages from revoked sessions so a network loss does not unnecessarily erase access. |
 
 ### [#41](https://github.com/Markkimotho/Tayarishe/issues/41) Fix timed exam results that recommend harder questions after 0/5
 
@@ -439,15 +439,15 @@ Public help exists. Obtain approved disclosure text, retention and support detai
 
 ### [#66](https://github.com/Markkimotho/Tayarishe/issues/66) Serialize native session refresh and ignore stale authentication completions
 
-`session.test.ts`, `api.test.ts`
+`session.test.ts`, `rotation.test.ts`, `api.test.ts`
 
-Shared refresh, revocation and delayed responses exercised with simulated sessions. Test simultaneous real screen reads against a rotating issuer.
+Three simultaneous API calls used a single rotating refresh credential across two successive expiries. Expo sent both token requests to a single-use loopback HTTP issuer. Discovery, resource responses and SecureStore were simulated. Production Logto remains a release check.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Verified | Use one in-flight refresh per active account, share its result and clear it on completion. |
 | 2 | Verified | A stale response cannot erase or restore another session. Verify ordering across logout, account change, transient outage and expiry. |
-| 3 | Partial | Run the regression with simultaneous profile, balance and deck requests, including a rotating test issuer. |
+| 3 | Verified | Run the regression with simultaneous profile, balance and deck requests, including a rotating test issuer. |
 
 ### [#67](https://github.com/Markkimotho/Tayarishe/issues/67) Restore readable native button contrast across themes and learner accents
 
@@ -463,14 +463,14 @@ The active primary gradient passes the proposed 4.5 to 1 text target across all 
 
 ### [#68](https://github.com/Markkimotho/Tayarishe/issues/68) Prevent indefinite splash screens and preserve onboarding when saving fails
 
-`setup.test.tsx`, `use-profile.test.tsx`, `AccessGateOidc.test.tsx`
+`setup.test.tsx`, `use-profile.test.tsx`, `use-session.test.tsx`, `profile.test.tsx`, `AccessGateOidc.test.tsx`
 
-Onboarding now waits for the save before leaving. Chromium retained the selected character, pose, colour and study preferences through a simulated HTTP 503, retry and reload with local SQLite-backed study services and a file-backed profile. Native component tests cover retry and direct edits. Verify hung discovery, offline launch and logout during setup across app lifecycle changes.
+Both clients wait for confirmed saves. Tests cover timed-out discovery, cached launch, incomplete setup, retry, conflicting saves and logout during a save. Chromium retained appearance and study preferences after an injected 503 and retry. Check background suspension and process termination during setup on signed devices.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Bound startup waits and provide a visible retry or appropriate offline path. Handle discovery and profile failures independently. |
-| 2 | Partial | Keep the setup draft, show a retryable error and navigate after acknowledgement. Avoid duplicate saves from Skip and Finish. |
+| 1 | Verified | Bound startup waits and provide a visible retry or appropriate offline path. Handle discovery and profile failures independently. |
+| 2 | Verified | Keep the setup draft, show a retryable error and navigate after acknowledgement. Avoid duplicate saves from Skip and Finish. |
 | 3 | Partial | Test first launch, cached launch, timeout, failed save, backgrounding and logout while saving. |
 
 ### [#69](https://github.com/Markkimotho/Tayarishe/issues/69) Detect native crashes and provide a recoverable error state before public rollout
@@ -511,15 +511,15 @@ Bounded labels and staged reads exercised. Agree budgets and run mixed staging w
 
 ### [#72](https://github.com/Markkimotho/Tayarishe/issues/72) Keep hosted study history consistent across devices and browser resets
 
-`test_session_stores.py`, `test_auth_oidc.py`
+`test_cross_device.py`, `test_session_stores.py`, `test_auth_oidc.py`, `Coach.test.tsx`, `coach.test.tsx`
 
-Server scoping and workspace isolation exist. Exercise legacy associations, cleared browser storage and two-device history against hosted login.
+Hosting uses the verified workspace for starts, history and replay. Older sessions remain available by ID within that workspace. Signed test tokens covered both directions, weak topics, scores and a second account. Chromium resumed a mobile API session after clearing browser storage. Repeat with signed apps and hosted Logto.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Use one durable server-side identity for single-user hosted workspaces. Preserve explicit learner separation for genuinely shared self-hosted workspaces. |
-| 2 | Partial | Migrate or safely associate existing records and prove account boundaries are retained. |
-| 3 | Unverified | Test cross-device resume, cleared browser storage and consistent review history with real API payloads. |
+| 1 | Verified | Use one durable server-side identity for single-user hosted workspaces. Preserve explicit learner separation for genuinely shared self-hosted workspaces. |
+| 2 | Verified | Migrate or safely associate existing records and prove account boundaries are retained. |
+| 3 | Verified | Test cross-device resume, cleared browser storage and consistent review history with real API payloads. |
 
 ### [#73](https://github.com/Markkimotho/Tayarishe/issues/73) Show an accurate credit balance and complete history after app use and network failures
 
@@ -626,7 +626,7 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#85](https://github.com/Markkimotho/Tayarishe/issues/85) | PostgreSQL 16 tools match the archive server. Local app and billing restores passed. | Restore and downstream Chromium passed in candidate CI. Repeat for the release revision. |
 | [#86](https://github.com/Markkimotho/Tayarishe/issues/86) | SDK 58 alignment passed Expo Doctor and clean bundle tests. | Candidate CI passed. Test native upgrade paths. |
 | [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Failing dependency review. Mobile reports 22 moderate findings. | Assess compatible dependency paths, update safely and verify native installs. |
-| [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. Credential changes now abort in-flight body reads. Localhost streams exercised logout and token rotation. Discovery retries in `AccessGateOidc.test.tsx`. | Rotate real credentials during streaming and logout. |
+| [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. A failed callback stays at sign-in. Local SDK tests cover concurrent token requests and retry. Chromium exercised callback, refresh and cross-tab logout with a synthetic issuer. Real HTTP streams stopped during logout. | Repeat with Logto in supported browsers and rotate credentials during streaming. |
 | [#89](https://github.com/Markkimotho/Tayarishe/issues/89) | Web audit clean after updating cross-spawn, DOMPurify and ws. | Recheck production assets and dependency audit in CI. |
 | [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
 | [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Test upgrade from the previous cache in installed browsers. |
@@ -640,6 +640,7 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#99](https://github.com/Markkimotho/Tayarishe/issues/99) | A billing 404 hid the entire local profile. Chromium now reaches avatar editing after the 404 and preserves unrelated study preferences through reload. Unit tests check the absence of hosted purchase and deletion controls. | Repeat in an installed browser and confirm existing self-hosted learner records retain their monograms. |
 | [#100](https://github.com/Markkimotho/Tayarishe/issues/100) | The shared avatar catalogue inherited Expo settings in web-only CI. A dedicated TypeScript configuration now lets a clean web installation pass all 166 tests and build without mobile dependencies. | Retain the web-only job when updating shared assets. |
 | [#101](https://github.com/Markkimotho/Tayarishe/issues/101) | Failed library and deck reads offer retry. Web drafts survive a failed write. Mouse and touch checks cover horizontal swipes, vertical scrolling, short drags, overlapping decisions and a missed-card round. | Verify on installed touch browsers and signed devices with slow networks and assistive technology. |
+| [#103](https://github.com/Markkimotho/Tayarishe/issues/103) | Hosted starts now replay one session for the same workspace, request key and settings. Changing settings returns 409. The regression counts one generation and checks separate accounts. | Check interrupted starts and ledger settlement on the release infrastructure. |
 
 ## Related open issues outside the two checklists
 

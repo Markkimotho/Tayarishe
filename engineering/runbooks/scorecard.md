@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate c666068](https://github.com/Markkimotho/Tayarishe/commit/c6660684616aebb85e92fa0fca4a83fab821fa0f) on `fix/launch-readiness` after #82 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate c88e9ba](https://github.com/Markkimotho/Tayarishe/commit/c88e9ba1abfc79ce476937698769428889399d47) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -15,7 +15,7 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | AI grading | 5/10 | 1+3+1+0 | Strict rubrics pass deterministic tests. Local Qwen failed 11 of 12 paired cases | Run the 13 cases per release model, then compare partial credit and false passes against a larger human-marked set. |
 | Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, offline cache failures, failed read recovery, touch gestures and missed-card review | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
 | Conversational tutoring | 6/10 | 2+3+1+0 | Mode drafts, cancellation, late frames and Code prompt echo protection. Live recall varied across runs | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
-| Mobile session reliability | 6/10 | 2+3+1+0 | Shared refresh, isolated caches, pending-grade resume, delayed 401 protection and login-scoped start recovery on remount | Verify stored keys through process death, live rotation, offline expiry and multiple accounts. |
+| Mobile session reliability | 7/10 | 2+3+2+0 | Expo refresh against a rotating HTTP issuer, offline retries, account-scoped caches, late responses and practice recovery | Verify stored keys through process death, live rotation, offline expiry and multiple accounts. |
 | Testing infrastructure | 8/10 | 3+3+2+0 | Four clean suites, JavaScript exports, PostgreSQL restore, real local embeddings and Chromium smoke | Require live model and signed-device gates on the release candidate and keep CI green. |
 | Production readiness | 5/10 | 2+2+1+0 | Release configuration checks, smoke scripts and monitoring overlay | Supply configured environments, rehearse rollback and record go/no-go approvals. |
 
@@ -25,10 +25,10 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 170 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 176 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
-| Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed 401, obsolete tokens and in-flight body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
+| Authentication and sessions | 7/10 | 2+3+2+0 | Local Chromium PKCE flow, cross-tab logout, two accounts, token rotation, delayed 401 and body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
 | Accessibility | 6/10 | 2+3+1+0 | Shared control labels, focus indicators, accents and 101 gradient samples per theme and accent in contrast.test.ts | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
 | Payment experience | 6/10 | 2+3+1+0 | Exact receipt recovery during catalogue outages, stale balance, holds, failed history, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
 | Backup and disaster recovery | 6/10 | 2+2+2+0 | Two isolated archive restores with data checks and replay | Recover Logto, files, outbox and databases together from encrypted backups. Measure data loss and downtime. |
@@ -60,6 +60,23 @@ At the earlier baseline, three runs achieved **7/7 top one, 7/7 recall at three,
 A separate exploratory run on the same local model replaced literal terms with artificial intelligence, machine learning, C plus plus, C sharp, Golang, linear time and Structured Query Language. All seven pages still ranked first. A second PDF with 100 ml, ordinary verbs, C, a musical chord, NoSQL and constant time returned 0/7 false matches. A synthetic second owner retrieved zero SQL passages from the first workspace. These observations are outside the suite count.
 
 The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
+
+## Account recovery verification at c88e9ba
+
+[Quality workflow 49440800170](https://github.com/Markkimotho/Tayarishe/actions/runs/49440800170) completed all four jobs on the code candidate. The following documentation commit records those results.
+
+| Suite | Passed | Failed | Skipped | Additional evidence |
+| --- | ---: | ---: | ---: | --- |
+| Application | 760 | 0 | 0 | Signed test tokens, SQLite and PostgreSQL replay, separate workspaces, restore and staged network reads |
+| Billing | 163 | 0 | 0 | Disposable PostgreSQL, archive restore and reconciliation |
+| Web | 176 | 0 | 0 | Production build, callback failure, session isolation, responsive Chromium and offline navigation |
+| Mobile | 153 | 0 | 0 | 23 suites, lint, TypeScript, 20/20 Expo Doctor checks and both JavaScript exports |
+| **Total** | **1,252** | **0** | **0** | Excludes repeated local runs and independent browser exercises |
+
+- The original mobile retry created a second hosted session after a web request. The same key and settings now return one session. The API tests check one generation, conflicting settings, legacy IDs, score, weak topics and denial to a second account.
+- A separate local Chromium run exercised the browser SDK with synthetic discovery, authorization, JWKS, refresh and logout endpoints. A signed mobile API request created a session. The browser resumed it, resumed the next question after clearing storage and signing in again, then locked when another tab signed out. The second account had no access to the first account’s history. Profile and Coach calls used the application API with temporary storage. Model generation and unrelated services were simulated.
+- Mobile session reliability gained one integration point. The Expo refresh code sent single-use credentials to a loopback HTTP issuer. Three simultaneous profile, balance and deck requests used one refresh per expiry for two successive rotations. Resource responses and native storage were simulated. New sessions bind offline data to the verified workspace and login. Older UUID namespaces remain in use until the next login.
+- Release points remain zero. Test live Logto and provider revocation, signed iOS and Android restarts, storage failures, deletion and purchase identity on a shared device. The CI AI gate checked dataset structure only. The browser build still reports large chunks.
 
 ## Deck and artwork verification at c666068
 
