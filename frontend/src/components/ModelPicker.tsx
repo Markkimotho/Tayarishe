@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { X } from 'lucide-react';
+import { ModelDetails } from './ModelDetails';
 import { streamPost } from '../api/stream';
 import { useModelContext } from "../context/ModelContext";
 import { Select, type SelectOption } from "./Select";
@@ -11,19 +13,25 @@ export function ModelPicker() {
   const [msg, setMsg] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const infoId = useId();
+  const [preview, setPreview] = useState('');
+  const detail = catalogue?.find(m => m.id === (preview || selected));
   useEffect(() => { dialog.current?.close(); setMsg(null); }, [selected]);
 
   const info = catalogue?.find(m => m.id === selected);
   const isInstalled = info?.installed ?? installed.includes(selected);
   const canPull = info?.pullable !== false;  // hosted deployments manage models for you
 
-  const options: SelectOption[] = [...new Set([...supported, ...(selected ? [selected] : [])])].map((m) => ({
-    value: m,
-    label: m,
-    hint: !online ? (canPull ? 'unavailable: Ollama offline' : 'unavailable: service offline') : catalogue?.find(entry => entry.id === m)?.tier === 'premium' ? 'premium' : catalogue?.find(entry => entry.id === m)?.installed || installed.includes(m) ? "installed" : catalogue?.find(entry => entry.id === m)?.availability ?? 'unknown',
-  }));
+  const options: SelectOption[] = [...new Set([...supported, ...(selected ? [selected] : [])])].map(value => {
+    const entry = catalogue?.find(m => m.id === value);
+    const ready = entry?.installed ?? installed.includes(value);
+    const hint = !online ? (canPull ? 'unavailable: Ollama offline' : 'unavailable: service offline')
+      : entry?.tier ?? (ready ? 'installed' : entry?.local_reference ? `${entry.local_reference.download_gb} GB` : entry?.availability ?? 'unknown');
+    return { value, label: value, hint };
+  });
 
   const pull = async () => {
+    const size = info?.local_reference?.download_gb;
+    if (size && size >= 9 && !window.confirm(`Download ${selected} (about ${size} GB) to the Ollama server? Plan for ${info?.local_reference?.memory_gb} GB of RAM and extra free disk space.`)) return;
     setPulling(true);
     setMsg(`Pulling ${selected}…`);
     try {
@@ -48,6 +56,7 @@ export function ModelPicker() {
           ariaLabel="Model"
           value={selected}
           options={options}
+          disabled={pulling}
           onChange={setSelected}
           placeholder="Model"
         />
@@ -57,24 +66,41 @@ export function ModelPicker() {
           type="button"
           className={styles.pull}
           onClick={pull}
-          disabled={pulling}
+          disabled={pulling || !online}
         >
           {pulling ? "Pulling…" : "Pull"}
         </button>
       )}
       {info && <>
         <button type="button" className={styles.infoButton} aria-haspopup="dialog"
-          onClick={() => dialog.current?.showModal()}>Model info</button>
+          onClick={() => {
+            setPreview(selected);
+            dialog.current?.showModal();
+            if (dialog.current) dialog.current.scrollTop = 0;
+            if (!canPull) void refresh();
+          }}>Model info</button>
         <dialog ref={dialog} className={styles.info} aria-labelledby={infoId}
           onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-          <div className={styles.infoHeader}><h2 id={infoId}>{selected}</h2>
-            <button type="button" autoFocus aria-label="Close model info" onClick={() => dialog.current?.close()}>Close</button></div>
-          <p className={styles.availability}>{!online ? (canPull ? 'Ollama is offline' : 'The model service is offline') : isInstalled ? (canPull ? 'Installed and ready' : 'Available') : 'Not installed'}</p>
-          <h3>Best for</h3><p>{info.recommended_use}</p>
-          <h3>Resources</h3><p>{info.resources}</p>
-          <dl><div><dt>Tool calling</dt><dd>{info.tools == null ? 'Not verified' : info.tools ? 'Supported' : 'Not supported'}</dd></div>
-            <div><dt>Structured output</dt><dd>{info.structured_output == null ? 'Not verified' : info.structured_output ? 'Supported' : 'Not supported'}</dd></div></dl>
-          <p className={styles.note}>Capabilities depend on the installed model version. Practice answers still need checking.</p>
+          <div className={styles.infoHeader}>
+            <div>
+              <span className={styles.eyebrow}>{canPull ? 'Self-hosted' : `Hosted · ${detail?.tier ?? 'Managed'}`}</span>
+              <h2 id={infoId}>{detail?.id ?? selected}</h2>
+            </div>
+            <button type="button" autoFocus aria-label="Close model info" onClick={() => dialog.current?.close()}><X aria-hidden size={20} /></button>
+          </div>
+          <div className={styles.body}>
+            {catalogue.length > 1 && <div className={styles.compare}>
+              <select aria-label="Compare models" value={preview || selected} onChange={e => setPreview(e.target.value)}>
+                {catalogue.map(m => <option key={m.id} value={m.id}>{m.id}{m.id === selected ? ' · selected' : ''}</option>)}
+              </select>
+              {preview && preview !== selected && <button type="button" className={styles.pull} disabled={pulling}
+                onClick={() => { dialog.current?.close(); setSelected(preview); }}>Select model</button>}
+            </div>}
+            {detail && <>
+              <p className={styles.availability}>{!online ? (canPull ? 'Ollama is offline' : 'The model service is offline') : detail.installed ? (canPull ? 'Installed and ready' : 'Available') : 'Not installed'}</p>
+              <ModelDetails info={detail} online={online} />
+            </>}
+          </div>
         </dialog>
       </>}
       {msg && <span role="status" className={styles.msg}>{msg}</span>}

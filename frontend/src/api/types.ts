@@ -6,12 +6,20 @@ export interface Health {
 }
 
 export interface Models {
+  default_model?: string | null;
   supported: string[];
   installed: string[];
   catalogue?: ModelInfo[];
 }
 
+export type ModelCost =
+  | { status: 'local' | 'unmetered' | 'unavailable' }
+  | { status: 'metered'; input_per_k: string; output_per_k: string; cached_per_k: string;
+      input_tokens: number; output_tokens: number; example_credits: string };
+
 export interface ModelInfo {
+  cost?: ModelCost;
+  local_reference?: { tag: string; parameters: string; download_gb: number; memory_gb: number } | null;
   id: string; installed: boolean; availability: string;
   recommended_use: string; tools: boolean | null;
   structured_output: boolean | null; resources: string;

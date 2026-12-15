@@ -53,3 +53,50 @@ it('keeps Pull for self-hosted models that are not installed', () => {
   render(<ModelPicker />);
   expect(screen.getByRole('button', { name: 'Pull' })).toBeInTheDocument();
 });
+
+it('prices a hosted example separately from local hardware and never offers a hosted download', async () => {
+  mocks.catalogue = [{ id: 'glm4:9b', installed: true, availability: 'installed', tools: null, structured_output: null,
+    recommended_use: 'Study.', resources: 'Hosted', tier: 'premium', pullable: false,
+    cost: { status: 'metered', input_per_k: '0.1815', output_per_k: '0.30315', cached_per_k: '0.015',
+      input_tokens: 2500, output_tokens: 600, example_credits: '0.636' },
+    local_reference: { tag: 'qwen3:235b', parameters: '235B', download_gb: 142, memory_gb: 192 } }];
+  render(<ModelPicker />);
+  await userEvent.click(screen.getByRole('button', { name: 'Model info' }));
+  expect(screen.getByText(/0.636 credits/)).toBeVisible();
+  expect(screen.getByText('0.1815')).toBeVisible();
+  expect(screen.getByText('0.30315')).toBeVisible();
+  expect(screen.getByText(/requires purchased credits/)).toBeVisible();
+  expect(screen.getByText('Self-hosted alternative')).toBeVisible();
+  expect(screen.getByText('192 GB')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Pull' })).toBeNull();
+});
+
+it('shows an unavailable price without suggesting free use', async () => {
+  mocks.catalogue = [{ id: 'glm4:9b', installed: true, availability: 'installed', tools: null, structured_output: null,
+    recommended_use: 'Study.', resources: 'Hosted', tier: 'open', pullable: false, cost: { status: 'unavailable' } }];
+  render(<ModelPicker />);
+  await userEvent.click(screen.getByRole('button', { name: 'Model info' }));
+  expect(screen.getByText(/Price unavailable/)).toBeVisible();
+  expect(screen.queryByText(/0 Tayarishe credits/)).toBeNull();
+});
+
+it('previews another size without changing the selection and allows cancelling a large download', async () => {
+  const entry = { id: 'glm4:9b', installed: false, availability: 'downloadable', tools: null, structured_output: null,
+    recommended_use: 'Study.', resources: 'Local', pullable: true,
+    local_reference: { tag: 'glm4:9b', parameters: '9B', download_gb: 10, memory_gb: 16 } };
+  mocks.catalogue = [entry, { ...entry, id: 'qwen3:235b',
+    local_reference: { tag: 'qwen3:235b', parameters: '235B', download_gb: 142, memory_gb: 192 } }];
+  render(<ModelPicker />);
+  await userEvent.click(screen.getByRole('button', { name: 'Model info' }));
+  await userEvent.selectOptions(screen.getByLabelText('Compare models'), 'qwen3:235b');
+  expect(screen.getByText('~142 GB')).toBeVisible();
+  expect(screen.getByText('0 Tayarishe credits')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Close model info' }));
+  expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('glm4:9b');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  mocks.stream.mockClear();
+  await userEvent.click(screen.getByRole('button', { name: 'Pull' }));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('10 GB'));
+  expect(mocks.stream).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});

@@ -142,7 +142,10 @@ proposes and explains code; it does not run it. Test suggestions in your own env
     id: 'models', title: 'Models and availability', group: 'Help',
     body: `## Models and availability
 
-Start with an installed model. **Model info** explains known or unverified capabilities.
+Use **Model info** to compare models before switching. Hosted estimates show
+credits for one example call. An activity can make several calls. Self-hosted
+options show the expected download size and a memory estimate when known.
+Try a larger reasoning model for multi-step interviews or a coding model for debugging.
 Use **Pull** to download an available model when permitted; shared installations
 require an administrator for downloads. Wait for it to be ready before studying.
 

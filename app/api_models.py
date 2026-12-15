@@ -22,6 +22,7 @@ class HealthResponse(BaseModel):
 
 
 class ModelsResponse(BaseModel):
+    default_model: str | None = None
     supported: list[str]
     installed: list[str]
     catalogue: list[dict] = []

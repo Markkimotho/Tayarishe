@@ -398,7 +398,9 @@ def health() -> HealthResponse:
 def models() -> ModelsResponse:
     installed = get_installed_models()
     entries = catalogue(installed, get_chat_models())
+    default = get_settings().ollama_model
     return ModelsResponse(
+        default_model=default if any(m['id'] == default and m['installed'] for m in entries) else None,
         supported=[m['id'] for m in entries],
         installed=sorted(installed),
         catalogue=entries,

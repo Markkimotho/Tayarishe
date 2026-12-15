@@ -60,7 +60,7 @@ export function ModelProvider({ children }: { children: ReactNode }) {
       setModelCount(health.model_count);
       setSelectedState((cur) => {
         if (cur) return cur;
-        const next = models.installed[0] ?? models.supported[0] ?? "";
+        const next = models.default_model ?? models.installed[0] ?? models.supported[0] ?? "";
         if (next) localStorage.setItem(storageKey, next);
         return next;
       });

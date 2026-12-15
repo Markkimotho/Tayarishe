@@ -31,6 +31,7 @@ client = TestClient(app)
 
 def test_gateway_catalogue_lists_selectable_aliases_with_tiers(gateway):
     body = client.get('/api/models').json()
+    assert body['default_model'] == 'open-default'
     assert [m['id'] for m in body['catalogue']] == ['open-default', 'open-fast', 'open-reasoning', 'premium-claude']
     assert [m['tier'] for m in body['catalogue']] == ['open', 'open', 'open', 'premium']
     assert all(m['installed'] and m['pullable'] is False for m in body['catalogue'])
