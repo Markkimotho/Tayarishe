@@ -9,6 +9,7 @@ as long as the process lives, keyed by thread_id (mirrors app/quiz_agent.py).
 """
 
 import logging
+import re
 from collections.abc import Iterator
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -31,6 +32,26 @@ _checkpointer = MemorySaver()
 SYSTEM_PROMPT = render_prompt('code_assistant')
 
 _graph = None
+
+# The local model can copy the tail of the system message. The graph emits
+# chunks before invoke returns, so check both the stream and the saved turn.
+_ECHOES = ('<task_data>', '</task_data>', 'apply the task and output contract above')
+_ECHO_PATTERN = re.compile('|'.join(map(re.escape, _ECHOES)), re.ASCII | re.IGNORECASE)
+_PREFIXES = frozenset(marker[:i] for marker in _ECHOES for i in range(1, len(marker)))
+_MAX_PREFIX = max(map(len, _PREFIXES))
+_ERROR = 'Code assistant error. The reply was incomplete. Retry or choose another model.'
+
+
+def _echo_start(text: str) -> int:
+    match = _ECHO_PATTERN.search(text)
+    return match.start() if match else -1
+
+
+def _hold_prefix(text: str) -> int:
+    for n in range(min(len(text), _MAX_PREFIX), 0, -1):
+        if text[-n:].lower() in _PREFIXES:
+            return n
+    return 0
 
 
 def _get_llm(model: str | None = None) -> BaseChatModel:
@@ -68,7 +89,12 @@ def _build_graph():
     def call_model(state: MessagesState, config) -> dict:
         cfg = config.get("configurable", {})
         llm = _get_llm(cfg.get("model"))
-        messages = [SystemMessage(content=render_prompt('code_assistant', profile=cfg.get('profile')))]
+        instructions = render_prompt('code_assistant', profile=cfg.get('profile'))
+        if len(state['messages']) > 1:
+            instructions += ('\nAnswer the latest user message using the preceding conversation. '
+                             'For a recall question give the remembered detail directly. '
+                             'Never repeat the system message or learner profile.')
+        messages = [SystemMessage(content=instructions)]
 
         if cfg.get("use_kb"):
             last_human = next(
@@ -90,6 +116,8 @@ def _build_graph():
 
         messages.extend(state["messages"])
         response = llm.invoke(messages)
+        if not isinstance(response.content, str) or _echo_start(response.content) >= 0:
+            raise ValueError('Invalid code reply')
         return {"messages": [response]}
 
     builder.add_node("call_model", call_model)
@@ -125,7 +153,7 @@ def invoke_code_assistant(
         logger.exception("Code assistant invocation failed")
         if isinstance(exc, SafetyError):
             return str(exc)
-        return f"Code assistant error: {exc}"
+        return _ERROR
 
 
 def stream_code_assistant(
@@ -143,6 +171,7 @@ def stream_code_assistant(
     """
     graph = get_graph()
     try:
+        pending = ''
         for msg_chunk, _metadata in graph.stream(
             {"messages": [HumanMessage(content=message)]},
             config={"configurable": {"thread_id": scoped_thread(thread_id), "model": model, "use_kb": use_kb,
@@ -150,10 +179,23 @@ def stream_code_assistant(
             stream_mode="messages",
         ):
             token = getattr(msg_chunk, "content", "")
-            if token:
-                yield ("token", token)
+            if not token:
+                continue
+            pending += token
+            start = _echo_start(pending)
+            if start >= 0:
+                if start:
+                    yield ("token", pending[:start])
+                yield ("error", _ERROR)
+                return
+            safe = len(pending) - _hold_prefix(pending)
+            if safe:
+                yield ("token", pending[:safe])
+                pending = pending[safe:]
+        if pending:
+            yield ("token", pending)
     except Exception as exc:
         logger.exception("Code assistant stream failed")
         if isinstance(exc, SafetyError):
             raise
-        yield ("error", f"Code assistant error: {exc}")
+        yield ("error", _ERROR)
