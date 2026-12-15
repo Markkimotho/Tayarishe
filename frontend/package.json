@@ -21,6 +21,7 @@
     "prebuild": "node scripts/drawing-assets.mjs && node scripts/study-assets.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
+    "postbuild": "node scripts/version-worker.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"

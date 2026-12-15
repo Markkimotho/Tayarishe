@@ -128,4 +128,5 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl -fsS --retry 20 --retry-delay 2 --retry-connrefused http://127.0.0.1:8018/health/live
           python -m scripts.check_offline
+          python -m scripts.check_offline_upgrade
           python -m scripts.check_responsive
