@@ -7,6 +7,7 @@ import * as AuthSession from 'expo-auth-session';
 import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
+import { withDeadline } from './deadline';
 import { setScope } from './scope';
 import { API_URL, APP_SCHEME } from '@/constants/config';
 
@@ -16,6 +17,7 @@ interface Stored { scope?: string; accessToken: string; refreshToken?: string; e
 const KEY = 'tayarishe.tokens';
 let active: Promise<string | null> | null = null;
 let generation = 0;
+let detached = false;
 export const sessionVersion = () => generation;
 
 // Serialize keychain mutations. A logout must finish deleting the old credential
@@ -28,6 +30,7 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
 }
 function invalidate() {
   generation++;
+  detached = true;
   active = null;
   setScope('signed-out');
 }
@@ -35,16 +38,18 @@ const EARLY = 60_000;              // refresh a minute before expiry
 let config: NativeConfig | null = null;
 let discovery: AuthSession.DiscoveryDocument | null = null;
 
-export function resetForTests() { config = null; discovery = null; }
+export function resetForTests() { config = null; discovery = null; detached = false; }
 
 async function setup(): Promise<{ config: NativeConfig; discovery: AuthSession.DiscoveryDocument }> {
   if (!config) {
-    const response = await fetch(`${API_URL}/api/auth/status`);
-    const status = await response.json();
+    const status = await withDeadline(fetch(`${API_URL}/api/auth/status`).then(response => {
+      if (!response.ok) throw new Error('Could not reach sign-in. Please retry.');
+      return response.json();
+    }));
     if (status.mode !== 'oidc' || !status.native?.client_id) throw new Error('Sign-in is not set up on this server yet.');
     config = status.native as NativeConfig;
   }
-  discovery ??= await AuthSession.fetchDiscoveryAsync(`${config.endpoint}/oidc`);
+  discovery ??= await withDeadline(AuthSession.fetchDiscoveryAsync(`${config.endpoint}/oidc`));
   return { config, discovery };
 }
 
@@ -55,7 +60,7 @@ async function save(tokens: { accessToken: string; refreshToken?: string; expire
 }
 
 async function load(): Promise<Stored | null> {
-  const raw = await SecureStore.getItemAsync(KEY);
+  const raw = await withDeadline(SecureStore.getItemAsync(KEY));
   try { return raw ? (JSON.parse(raw) as Stored) : null; } catch { return null; }
 }
 
@@ -72,19 +77,35 @@ export async function signIn(): Promise<boolean> {
   });
   const result = await request.promptAsync(d);
   if (epoch !== generation || result.type !== 'success') return false;
-  const tokens = await AuthSession.exchangeCodeAsync({
+  const tokens = await withDeadline(AuthSession.exchangeCodeAsync({
     clientId: c.client_id, code: result.params.code, redirectUri: redirectUri(),
     extraParams: { code_verifier: request.codeVerifier ?? '', resource: c.resource },
-  }, d);
+  }, d));
+  if (epoch !== generation) return false;
+  // Bind new offline data to a verified account AND a fresh login, even on a shared phone.
+  const workspace = await withDeadline(fetch(`${API_URL}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${tokens.accessToken}` },
+  }).then(async response => {
+    // The learner still needs access to Account to finish a pending deletion.
+    if (response.status === 409) return 'closing';
+    if (response.ok) {
+      const me = await response.json();
+      if (typeof me.workspace === 'string' && /^u-[a-z0-9-]+$/.test(me.workspace)) return me.workspace;
+    }
+    throw new Error('Could not verify this account. Please sign in again.');
+  }));
   if (epoch !== generation) return false;
   invalidate();
   const login = generation;
-  await serialize(() => save(tokens));
-  return login === generation;
+  await serialize(() => save(tokens, undefined, `${workspace}.${randomUUID()}`));
+  if (login !== generation) return false;
+  detached = false;
+  return true;
 }
 
 /** A valid access token, refreshed if needed, or null when the learner must sign in again. */
 export function accessToken(): Promise<string | null> {
+  if (detached) return Promise.resolve(null);
   if (!active) {
     const epoch = generation;
     active = readToken(epoch).finally(() => { if (generation === epoch) active = null; });
@@ -103,19 +124,28 @@ async function readToken(epoch: number): Promise<string | null> {
   }
   setScope(stored.scope);
   if (stored.expiresAt - EARLY > Date.now()) return stored.accessToken;
-  if (!stored.refreshToken) { await serialize(() => SecureStore.deleteItemAsync(KEY)); return null; }
+  if (!stored.refreshToken) return stored.expiresAt > Date.now() ? stored.accessToken : expire();
   try {
     const { config: c, discovery: d } = await setup();
-    const fresh = await AuthSession.refreshAsync({ clientId: c.client_id, refreshToken: stored.refreshToken, extraParams: { resource: c.resource } }, d);
+    if (epoch !== generation) return null;
+    const fresh = await withDeadline(AuthSession.refreshAsync({ clientId: c.client_id, refreshToken: stored.refreshToken, extraParams: { resource: c.resource } }, d));
     if (epoch !== generation) return null;
     await serialize(() => save(fresh, stored.refreshToken, stored.scope));
     return epoch === generation ? fresh.accessToken : null;
   } catch (error) {
     if (epoch !== generation) return null;
-    if ((error as { code?: string }).code !== 'invalid_grant' && (error as Error).message !== 'invalid_grant') throw error;
-    await serialize(() => SecureStore.deleteItemAsync(KEY));
-    return null;
+    if ((error as { code?: string }).code === 'invalid_grant' || (error as Error).message === 'invalid_grant') return expire();
+    // An early refresh can fail while the existing credential is still usable.
+    if (stored.expiresAt > Date.now()) return stored.accessToken;
+    throw error;
   }
+}
+
+async function expire(): Promise<null> {
+  detached = true;
+  setScope('signed-out');
+  await serialize(() => SecureStore.deleteItemAsync(KEY)).catch(() => undefined);
+  return null;
 }
 
 export async function signOut(): Promise<void> {
@@ -128,7 +158,7 @@ export async function signOut(): Promise<void> {
   try {
     if (stored?.refreshToken) {
       const { config: c, discovery: d } = await setup();
-      await AuthSession.revokeAsync({ token: stored.refreshToken, clientId: c.client_id }, d);
+      await withDeadline(AuthSession.revokeAsync({ token: stored.refreshToken, clientId: c.client_id }, d));
     }
   } catch {
     /* offline or already revoked: still sign out locally */

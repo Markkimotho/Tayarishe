@@ -1,3 +1,4 @@
+import { scoped } from './scope';
 import * as session from './session';
 
 const mockStore: Record<string, string> = {};
@@ -29,7 +30,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAuth.configs.length = 0;
   session.resetForTests();
-  global.fetch = jest.fn(async () => ok(status)) as unknown as typeof fetch;
+  global.fetch = jest.fn(async (url: string) => ok(url.endsWith('/me') ? { workspace: 'u-first' } : status)) as unknown as typeof fetch;
 });
 
 test('signing in uses PKCE, asks for a refresh token and an access token for our API, and keeps tokens in the keychain', async () => {
@@ -41,6 +42,7 @@ test('signing in uses PKCE, asks for a refresh token and an access token for our
   expect(mockAuth.exchangeCodeAsync).toHaveBeenCalledWith(expect.objectContaining({ code: 'code-1', clientId: 'native-app',
     extraParams: { code_verifier: 'verifier-123', resource: 'https://api.example.com' } }), expect.anything());
   expect(await session.accessToken()).toBe('at-1');
+  expect(scoped('profile')).toMatch(/^cache:u-first\./);
   expect(JSON.parse(mockStore['tayarishe.tokens']).refreshToken).toBe('rt-1');
 });
 
@@ -105,4 +107,35 @@ test('refresh returning after logout cannot repopulate the keychain', async () =
   });
   expect(await session.accessToken()).toBeNull();
   expect(mockStore['tayarishe.tokens']).toBeUndefined();
+});
+
+test('no credentials are saved if the new account cannot be verified', async () => {
+  mockAuth.promptAsync.mockResolvedValue({ type: 'success', params: { code: 'code' } });
+  mockAuth.exchangeCodeAsync.mockResolvedValue({ accessToken: 'unknown' });
+  global.fetch = jest.fn(async () => ok(status)) as unknown as typeof fetch;
+  await expect(session.signIn()).rejects.toThrow('verify this account');
+  expect(mockStore['tayarishe.tokens']).toBeUndefined();
+});
+
+test('revocation detaches private storage, even during an early refresh', async () => {
+  mockStore['tayarishe.tokens'] = JSON.stringify({ scope: 'first', accessToken: 'old', refreshToken: 'rt', expiresAt: Date.now() + 30000 });
+  mockAuth.refreshAsync.mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce({ code: 'invalid_grant' });
+  expect(await session.accessToken()).toBe('old');
+  expect(await session.accessToken()).toBeNull();
+  expect(scoped('profile')).toBe('cache:signed-out:profile');
+  expect(mockStore['tayarishe.tokens']).toBeUndefined();
+});
+
+test('hung discovery can retry with the same expired credential', async () => {
+  jest.useFakeTimers();
+  try {
+    mockStore['tayarishe.tokens'] = JSON.stringify({ scope: 'a', accessToken: 'old', refreshToken: 'rt', expiresAt: 1 });
+    mockAuth.fetchDiscoveryAsync.mockImplementationOnce(() => new Promise(() => {}));
+    const pending = expect(session.accessToken()).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(12001);
+    await pending;
+    mockAuth.refreshAsync.mockResolvedValueOnce({ accessToken: 'new', refreshToken: 'next' });
+    expect(await session.accessToken()).toBe('new');
+    expect(scoped('profile')).toBe('cache:a:profile');
+  } finally { jest.useRealTimers(); }
 });

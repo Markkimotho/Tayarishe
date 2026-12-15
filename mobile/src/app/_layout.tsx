@@ -44,9 +44,15 @@ function Routes({ signedIn, fontsReady, loading = false }: { signedIn: boolean; 
     const timer = setTimeout(() => { setSlow(true); void SplashScreen.hideAsync(); }, 12000);
     return () => clearTimeout(timer);
   }, [ready]);
-  const { signOut } = useSession();
+  const { state, notice, signOut, retry } = useSession();
+  if (state === 'unavailable') return <View style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: 'white' }}>
+    <Text accessibilityRole="alert">{notice}</Text>
+    <Button title="Try again" onPress={retry} />
+    <Button title="Sign out" onPress={() => void signOut()} />
+  </View>;
   if (!ready) return slow ? <View style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: 'white' }}>
     <Text accessibilityRole="alert">Startup is taking longer than usual. Check your connection.</Text>
+    {loading && <Button title="Try again" onPress={retry} />}
     <Button title="Return to sign in" onPress={() => void signOut()} />
   </View> : null;
   // A learner who has not made the app theirs yet starts there (if the profile could not be loaded,
