@@ -27,6 +27,13 @@ The checks validate configuration shape. Also open all three public links signed
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
+### Deck gestures and artwork
+
+1. Open the installed app in light and dark mode. Inspect the hummingbird in the launcher mask and on startup. Verify the illustrated tutor, notes, code, quiz and empty deck screens with large text.
+2. Open a three-card deck. Verify the fan settles on press and the next question stays hidden during a flip. Scroll a long answer and then swipe horizontally from its text. A short drag or interruption should return the same card. A committed swipe and a simultaneous tap must count once.
+3. Mark one card for review. Check the score and repeat only that card, then restart the full deck. Repeat with reduced motion and a screen reader. Verify the hidden faces stay silent.
+4. Simulate a failed load, retry and reopen. Reject a web save and verify both fields remain editable. Repeat offline with and without a cached deck. Capture device and browser versions, frame timings and screen-reader behavior under #101.
+
 ### Avatar and profile checks
 
 1. Start with a fresh synthetic profile. Choose **Pick avatar** before entering a name. Change character, turn the head and choose a colour. **Done** should return to setup without writing a profile.

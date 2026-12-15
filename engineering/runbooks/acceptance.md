@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate 10ff7a5](https://github.com/Markkimotho/Tayarishe/commit/10ff7a5bb126caebb8e2571ee613dd467ceb9c6f). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate c666068](https://github.com/Markkimotho/Tayarishe/commit/c6660684616aebb85e92fa0fca4a83fab821fa0f). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 88 open issues, including the two trackers.
+Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 89 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -31,7 +31,7 @@ Use the first column to sequence changes that depend on each other. Independent 
 | 4. Ingestion and evidence | #3 #18 #35 #36 #37 #38 #47 #49 #52 #62 #63 | Upload mixed and rotated material. Check exact ownership and source support through generation, rejection, retry and cleanup. |
 | 5. Model quality | #2 #4 #7 #8 #23 #28 #44 #45 #46 #93 #94 #96 #97 | Reject instruction echoes, verify answer keys and compare unseen correct, partial and incorrect answers before using scores for mastery. |
 | 6. Revision and progress | #43 #53 #54 #56 #57 | Retain the original attempt, confirm targeted practice and measure improvement on new material across devices. |
-| 7. Interaction and recovery | #9 #48 #50 #67 #69 #78 #79 #80 #90 #91 #95 #99 | Verify offline cold starts, cancellation, focus, readability and frame times on signed devices and installed browsers. |
+| 7. Interaction and recovery | #9 #48 #50 #67 #69 #78 #79 #80 #90 #91 #95 #99 #101 | Verify offline cold starts, cancellation, focus, readability and frame times on signed devices and installed browsers. |
 | 8. Payments and entitlements | #21 #25 #26 #30 #55 #73 #75 #76 | Use sandbox accounts. Reconcile holds, spend, refunds and replay by transaction and account before recommending another purchase. |
 | 9. Operations and disclosures | #5 #10 #24 #29 #31 #65 #70 #71 | Confirm seller and domain, approved disclosures, support response, monitoring and delivery of a resolved incident. |
 | 10. Release decision | #51 #58 #81 | Verify release configuration, repeat gates on one revision and collect independent device, model, billing and recovery evidence. |
@@ -59,7 +59,7 @@ Static review and component tests cannot measure a device frame budget. No signe
 | Sign-in, splash and setup | Shared token refresh, editable setup draft, save error handling | Interrupt discovery, failed profile save, keyboard focus, large type and callback after logout. |
 | Study and web chat | Per-mode mobile drafts, pending text flush, memoized answers and reader-controlled following | Switch while streaming code and math. Verify focus, older scroll position, error announcements and restart behavior. |
 | Upload, Quiz and Coach | Indexed-file selector, explicit failure paths, written answers, server timers and resume | Try slow and empty generation, expired login, clock change, revisiting and force-quit after submit. |
-| Cards and deck | Scrollable faces, hidden reverse side, interrupted exit reset and serialized storage | Reverse a swipe, double tap, rotate, background and repeat via buttons with screen readers. Check exactly one decision. |
+| Cards and deck | Animated deck covers, uncached retry, scrollable answers, interrupted exit reset, serialized storage and a separate missed-card round | Reverse a swipe, double tap, rotate, background and repeat via buttons with screen readers. Check exactly one decision. |
 | Account and payment | Pending purchases, history, balance and closure confirmation | Test stale, reserved and unknown amounts, account changes and support handoff using sandbox receipts. |
 | Shared navigation and feedback | Accessible controls, reduced-motion branches and loading indicators | Verify safe areas, focus order, contrast, keyboard traversal, error boundaries, back navigation and recovery at large text. |
 
@@ -639,6 +639,7 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#98](https://github.com/Markkimotho/Tayarishe/issues/98) | All four quality jobs passed with action runtime warnings. GitHub forced actions declaring Node.js 20 to run on Node.js 24. | Review the three workflows together, isolate upgrades from app changes and repeat quality and documentation builds without deploying. |
 | [#99](https://github.com/Markkimotho/Tayarishe/issues/99) | A billing 404 hid the entire local profile. Chromium now reaches avatar editing after the 404 and preserves unrelated study preferences through reload. Unit tests check the absence of hosted purchase and deletion controls. | Repeat in an installed browser and confirm existing self-hosted learner records retain their monograms. |
 | [#100](https://github.com/Markkimotho/Tayarishe/issues/100) | The shared avatar catalogue inherited Expo settings in web-only CI. A dedicated TypeScript configuration now lets a clean web installation pass all 166 tests and build without mobile dependencies. | Retain the web-only job when updating shared assets. |
+| [#101](https://github.com/Markkimotho/Tayarishe/issues/101) | Failed library and deck reads offer retry. Web drafts survive a failed write. Mouse and touch checks cover horizontal swipes, vertical scrolling, short drags, overlapping decisions and a missed-card round. | Verify on installed touch browsers and signed devices with slow networks and assistive technology. |
 
 ## Related open issues outside the two checklists
 
