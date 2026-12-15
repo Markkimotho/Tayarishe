@@ -1,4 +1,4 @@
-import { randomUUID } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
@@ -32,6 +32,47 @@ interface Session {
   id: string; index: number; total: number; done: boolean; question: Question | null; answers: Answer[];
   notice?: string; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
   summary: { attempted?: number; missed?: number; timed_out?: number; dimensions?: Dimensions; topics?: { topic: string; attempts?: number; score: number; unanswered: number }[]; skipped?: { question: string; reference: string; explanation?: string; citation?: Answer['citation'] }[]; unanswered?: number; score: number; next_actions: string[] } | null;
+}
+
+// A remounted screen can retry before its predecessor receives a reply.
+const starts = new Map<string, Promise<Session>>();
+
+async function startPractice(body: Record<string, unknown>) {
+  const scope = scoped('coach-start:');
+  const checkLogin = () => {
+    if (scoped('coach-start:') !== scope) throw new Error('Sign-in changed. Reopen practice.');
+  };
+  // Keep topics and filenames out of the recovery record.
+  const key = scope + await digestStringAsync(CryptoDigestAlgorithm.SHA256, JSON.stringify([scope, body]));
+  checkLogin();
+  const existing = starts.get(key);
+  if (existing) return existing;
+
+  const send = async () => {
+    const saved = await AsyncStorage.getItem(key).catch(() => {
+      throw new Error('Could not check for an earlier attempt. Check recent sessions before retrying.');
+    });
+    checkLogin();
+    if (saved !== null && !/^[a-zA-Z0-9_-]{16,80}$/.test(saved)) {
+      throw new Error('Invalid recovery details. Check recent sessions or sign in again.');
+    }
+    const id = saved ?? randomUUID();
+    if (saved === null) {
+      await AsyncStorage.setItem(key, id).catch(() => {
+        throw new Error('Could not save recovery details. Free up space and try again.');
+      });
+      if (scoped('coach-start:') !== scope) await AsyncStorage.removeItem(key).catch(() => undefined);
+      checkLogin();
+    }
+    const session = await postJson<Session>('/api/coach/sessions', { ...body, start_key: id });
+    // A failed cleanup should replay this session rather than risk a second charge.
+    await AsyncStorage.removeItem(key).catch(() => undefined);
+    checkLogin();
+    return session;
+  };
+  const request = send().finally(() => starts.delete(key));
+  starts.set(key, request);
+  return request;
 }
 
 function RevisionReview({ session }: { session: Session }) {
@@ -169,7 +210,6 @@ export function Coach() {
     setCount(time === '5' ? '2' : time === '10' ? '5' : '10');
     setMinutes(String(Math.floor(Number(time) * 0.8)));
   };
-  const pendingStart = useRef<{ signature: string; key: string } | null>(null);
   const start = () => run(async () => {
     const body = {
       learner: LEARNER, topic: topic.trim(), mode, n: Number(count), difficulty,
@@ -178,11 +218,7 @@ export function Coach() {
       minutes: mode === 'exam' ? Number(minutes) : 0, evidence, supports_drawing: false,
       ...(evidence === 'notes' && source ? { source } : {}),
     };
-    const signature = JSON.stringify(body);
-    if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: randomUUID() };
-    const next = await postJson<Session>('/api/coach/sessions', { ...body, start_key: pendingStart.current.key });
-    pendingStart.current = null;
-    return next;
+    return startPractice(body);
   });
   const submit = (text: string) => run(async () => {
     const next = await postJson<Session>(`/api/coach/sessions/${session!.id}/answers`, { learner: LEARNER, answer: text, index: session!.index, ...(session!.revision ? { revision: session!.revision } : {}), confidence: session!.retry_grade?.confidence ?? Number(confidence) });

@@ -1,8 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { setScope } from '@/utils/scope';
 import { getJson, postJson } from '@/utils/api';
 import { Coach } from './coach';
 
-jest.mock('expo-crypto', () => ({ randomUUID: jest.requireActual('node:crypto').randomUUID }));
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.requireActual('node:crypto').randomUUID,
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async (algorithm: string, text: string) =>
+    jest.requireActual('node:crypto').createHash(algorithm).update(text).digest('hex'),
+}));
 jest.mock('@/components/markdown', () => { const { Text } = jest.requireActual('react-native'); return function MockMarkdown({ text }: { text: string }) { return <Text testID="formatted">{text}</Text>; }; });
 jest.mock('@/utils/api', () => ({ getJson: jest.fn(async (path: string) => { if (path.includes('/history')) return { sessions: [] }; throw new Error('offline'); }), postJson: jest.fn() }));
 
@@ -167,4 +174,76 @@ test('returning to a finished diagnostic separates untested material from priori
   expect(await screen.findByText(/Correct first · Joins/)).toBeTruthy();
   expect(screen.getByText(/Still untested · Indexes/)).toBeTruthy();
   expect(screen.queryByText('Indexes · 0/100 · 1 unanswered')).toBeNull();
+});
+
+test('a lost start survives remount only for the same login and clears after confirmation', async () => {
+  const mock = postJson as jest.Mock;
+  mock.mockClear().mockRejectedValue(new Error('Lost response'));
+  const retry = async () => {
+    const view = await render(<Coach />);
+    await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Private interview');
+    await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+    await view.unmount();
+    return mock.mock.calls.at(-1)[1].start_key;
+  };
+  try {
+    setScope('scopeA');
+    const first = await retry();
+    const keys = await AsyncStorage.getAllKeys();
+    expect(JSON.stringify(await AsyncStorage.multiGet(keys))).not.toContain('Private interview');
+    setScope('scopeB');
+    expect(await retry()).not.toBe(first);
+    setScope('scopeA');
+    mock.mockResolvedValueOnce({ id: 'replay', index: 0, total: 1, done: false,
+      question: question('Describe a pool.'), answers: [], summary: null });
+    expect(await retry()).toBe(first);
+    expect(await retry()).not.toBe(first);
+  } finally { setScope(''); }
+});
+
+test('does not send a start if recovery cannot be saved or the login changed during storage', async () => {
+  (postJson as jest.Mock).mockClear();
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Retries');
+  const start = () => fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(new Error('Disk full'));
+  await start();
+  expect(postJson).not.toHaveBeenCalled();
+  expect(screen.getByText(/free up space/i)).toBeTruthy();
+  try {
+    (AsyncStorage.setItem as jest.Mock).mockImplementationOnce(async () => { setScope('another'); });
+    await start();
+    expect(postJson).not.toHaveBeenCalled();
+  } finally { setScope(''); }
+});
+
+test('remount while preparing shares the same request and result', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise(resolve => { finish = resolve; });
+  (postJson as jest.Mock).mockClear().mockReturnValueOnce(pending);
+  const open = async () => {
+    const view = await render(<Coach />);
+    await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Shared generation');
+    await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+    return view;
+  };
+  const first = await open();
+  await first.unmount();
+  await open();
+  expect(postJson).toHaveBeenCalledTimes(1);
+  await act(async () => finish({ id: 'once', index: 0, total: 1, done: false,
+    question: question('How do retries work?'), answers: [], summary: null }));
+  expect(await screen.findByText('How do retries work?')).toBeTruthy();
+});
+
+test.each(['read error', 'invalid key'])('checks recent sessions before risking a duplicate on %s', async problem => {
+  (postJson as jest.Mock).mockClear();
+  await render(<Coach />);
+  await fireEvent.changeText(screen.getByLabelText('What are you preparing for?'), 'Recovery');
+  const load = AsyncStorage.getItem as jest.Mock;
+  if (problem === 'read error') load.mockRejectedValueOnce(new Error('I/O error'));
+  else load.mockResolvedValueOnce('broken');
+  await fireEvent.press(screen.getByRole('button', { name: 'Start practice' }));
+  expect(await screen.findByText(/Check recent sessions/)).toBeTruthy();
+  expect(postJson).not.toHaveBeenCalled();
 });
