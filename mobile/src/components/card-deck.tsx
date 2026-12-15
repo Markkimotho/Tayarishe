@@ -2,9 +2,9 @@
  * A deck of flashcards: flip the top card with a tap, throw it right for "Got it" and left for
  * "Still learning". The next two cards wait underneath.
  *
- * Motion (gestures + animate-expo + choreograph skills):
+ * Motion:
  *  - Flip: rotateY 0° → 180° with perspective, 300ms strong ease-in-out; the card lifts 6% at the
- *    halfway point so it reads as an object turning over, not a picture swapping.
+ *    halfway point to bring the edge forward.
  *  - Drag: while the finger is down the card IS the finger (1:1, from wherever it was caught, with a
  *    slight tilt). One value drives everything linked to it: the GOT IT / AGAIN stamps fade in by
  *    direction, and the cards underneath rise toward the top as it leaves.
@@ -23,7 +23,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { EASE_IN_OUT, EASE_OUT, FLIP_MS, SPRING_RELEASE } from '@/constants/motion';
+import { EASE_IN_OUT, EASE_OUT, FLIP_MS, REVEAL, SPRING_RELEASE } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { swipeOutcome } from '@/utils/swipe';
 
@@ -32,12 +32,12 @@ export type Answer = 'known' | 'learning';
 
 export interface DeckControls { answer: (choice: Answer) => void }
 
-export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, renderBack, renderWaiting, height = 380, controls }: {
+export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, renderBack, renderWaiting, height = 380, controls, initialDeal = false }: {
   cards: DeckCard[]; flipped: boolean; onFlip: () => void; onAnswer: (answer: Answer) => void;
   renderFront: (card: DeckCard) => ReactNode; renderBack: (card: DeckCard) => ReactNode; height?: number;
   /** The face of a card waiting underneath (defaults to its front). */
   renderWaiting?: (card: DeckCard) => ReactNode;
-  controls: Ref<DeckControls>;
+  controls: Ref<DeckControls>; initialDeal?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -113,7 +113,7 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
   const learningStamp = useAnimatedStyle(() => ({ opacity: interpolate(x.get(), [-110, -20], [1, 0], Extrapolation.CLAMP) }));
 
   if (!top) return null;
-  return <View style={{ height: height + 52 }}>
+  return <Animated.View entering={initialDeal && !reduced ? REVEAL : undefined} style={{ height: height + 52 }}>
     {cards.slice(1, 3).map((card, i) => ({ card, depth: i + 1 })).reverse().map(({ card, depth }) =>
       <Behind key={card.id} depth={depth} x={x} width={width} height={height} reduced={reduced}>{(renderWaiting ?? renderFront)(card)}</Behind>)}
     <View style={[styles.slot, { height }]}>
@@ -137,7 +137,7 @@ export function CardDeck({ cards, flipped, onFlip, onAnswer, renderFront, render
         </Animated.View>
       </GestureDetector>
     </View>
-  </View>;
+  </Animated.View>;
 }
 
 /** A waiting card: 5% smaller and 24pt lower per step back, so its edge shows; rises as the top card leaves. */
@@ -149,13 +149,20 @@ function Behind({ depth, x, width, height, reduced, children }: {
     const step = depth - progress;
     return { opacity: interpolate(step, [0, 1, 2], [1, 0.85, 0.6]), transform: [{ translateY: step * 24 }, { scale: 1 - step * 0.05 }] };
   });
+  // Leave the backing visible, but reveal the next question only during a swipe.
+  const reveal = useAnimatedStyle(() => ({
+    opacity: reduced ? 0 : interpolate(Math.abs(x.get()), [0, width * .24], [0, 1], Extrapolation.CLAMP),
+  }));
   return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={[styles.slot, { height }, style]}>{children}</Animated.View>;
+    style={[styles.slot, styles.backing, { height }, style]}>
+    <Animated.View style={[styles.fill, reveal]}>{children}</Animated.View>
+  </Animated.View>;
 }
 
 const styles = StyleSheet.create({
   slot: { position: 'absolute', left: 0, right: 0, top: 0 },
   fill: { flex: 1 },
+  backing: { backgroundColor: '#edf9f3', borderRadius: 28 },
   face: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backfaceVisibility: 'hidden' },
   stamp: { position: 'absolute', top: 30, paddingHorizontal: 12, paddingVertical: 4, borderWidth: 3, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.94)' },
   stampKnown: { left: 22, borderColor: '#16a06a', transform: [{ rotateZ: '-14deg' }] },

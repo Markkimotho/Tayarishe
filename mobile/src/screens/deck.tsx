@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -7,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CardDeck, type Answer, type DeckCard, type DeckControls } from '@/components/card-deck';
 import { Celebration } from '@/components/celebration';
 import { MasteryDial, SproutArt, TrophyArt } from '@/components/illustrations';
-import { Body, Icon, Notice, PressableScale, Screen, type IconName } from '@/components/ui';
+import { Body, Button, Icon, Notice, PressableScale, Screen, type IconName } from '@/components/ui';
 import { EASE_OUT } from '@/constants/motion';
 import { Fonts } from '@/constants/theme';
 import { getJson } from '@/utils/api';
@@ -27,6 +28,7 @@ export function DeckStudy(props: DeckProps) {
 }
 
 function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
+  const [attempt, setAttempt] = useState(0);
   const [warning, setWarning] = useState('');
   const [deck, setDeck] = useState<Deck | null>(null);
   const [offline, setOffline] = useState(false);
@@ -42,6 +44,7 @@ function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
     cached(`deck:${id}`, () => getJson<Deck>(`/api/flashcards/${encodeURIComponent(id)}`))
       .then(r => {
         if (!live) return;
+        if (!r.value) throw new Error('This deck is unavailable.');
         if (!r.saved) setWarning('Could not save this deck offline. Check available storage.');
         setDeck(r.value); setOffline(r.offline); setRound(r.value?.cards ?? []);
         if (preview && r.value) {                               // development only: open on the summary
@@ -52,7 +55,7 @@ function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
       })
       .catch(e => { if (live) setError((e as Error).message); });
     return () => { live = false; };
-  }, [id, preview]);
+  }, [id, preview, attempt]);
 
   const { height: screenHeight } = useWindowDimensions();
   const cardHeight = Math.round(Math.min(480, Math.max(320, screenHeight * 0.46)));
@@ -68,7 +71,10 @@ function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
   };
   const press = (a: Answer) => controls.current?.answer(a);
 
-  if (error) return <Screen title="Deck" accent="green"><Notice text={error} kind="error" /></Screen>;
+  if (error) return <Screen title="Deck" accent="green">
+    <Notice text={error} kind="error" />
+    <Button label="Retry opening deck" onPress={() => { setError(''); setAttempt(n => n + 1); }} />
+  </Screen>;
   if (!deck) return <Screen title="Deck" accent="green"><Body muted>Loading…</Body></Screen>;
   if (deck.cards.length === 0) return <Screen title={deck.name} accent="green"><Body muted>This deck has no cards yet.</Body></Screen>;
 
@@ -87,7 +93,7 @@ function DeckRound({ id, startFlipped = false, preview }: DeckProps) {
     <Segments cards={round} position={position} results={results} />
 
     {!done ? <>
-      <CardDeck key={current.id} controls={controls} cards={round.slice(position, position + 3)} height={cardHeight}
+      <CardDeck initialDeal={position === 0} key={current.id} controls={controls} cards={round.slice(position, position + 3)} height={cardHeight}
         flipped={flipped} onFlip={() => setFlipped(f => !f)} onAnswer={answer}
         renderFront={card => <Front card={card} deckName={deck.name} />} renderBack={card => <Back card={card} />} />
       <View style={styles.controls}>
@@ -131,7 +137,7 @@ function Front({ card, deckName }: { card: DeckCard; deckName: string }) {
     <View style={[styles.blob, { backgroundColor: '#fff1d6', width: 120, height: 120, bottom: -50, left: -40 }]} />
     <View style={styles.faceTop}>
       <View style={[styles.chip, { backgroundColor: '#dbf4e8' }]}><Text numberOfLines={1} style={[styles.chipText, { color: '#156b4d' }]}>{deckName}</Text></View>
-      <Icon name={{ ios: 'questionmark.circle.fill', android: 'help' }} size={22} color="#1fa774" />
+      <StudyArt name="mark" size={33} />
     </View>
     <ScrollView nestedScrollEnabled contentContainerStyle={styles.readable}>
       <Text style={[styles.cardText, { color: INK }]}>{card.front}</Text>
@@ -144,7 +150,7 @@ function Front({ card, deckName }: { card: DeckCard; deckName: string }) {
 function Back({ card }: { card: DeckCard }) {
   return <View style={[styles.face, styles.backShadow]}>
     <LinearGradient colors={['#e9f8d9', '#a6e3b9']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.rounded]} />
-    <View style={styles.watermark}><Icon name={{ ios: 'sparkles', android: 'auto_awesome' }} size={140} color="rgba(21,107,77,0.10)" /></View>
+    <View style={styles.watermark} pointerEvents="none"><StudyArt name="mark" size={144} /></View>
     <View style={styles.faceTop}>
       <View style={[styles.chip, { backgroundColor: 'rgba(21,107,77,0.14)' }]}><Text style={[styles.chipText, { color: '#156b4d' }]}>Answer</Text></View>
       <Icon name={{ ios: 'lightbulb.fill', android: 'lightbulb' }} size={22} color="#156b4d" />
@@ -153,7 +159,7 @@ function Back({ card }: { card: DeckCard }) {
       <Text style={[styles.cardText, { color: INK }]}>{card.back}</Text>
       {card.citation && <Text style={{ color: INK }}>{card.citation.source} · {card.citation.page} · “{card.citation.quote}”</Text>}
     </ScrollView>
-    <View style={styles.hint}><Text style={[styles.hintText, { color: '#2f6b55' }]}>Swipe right if you knew it</Text></View>
+    <View style={styles.hint}><Text style={[styles.hintText, { color: '#2f6b55' }]}>Swipe left to review or right if you knew it</Text></View>
   </View>;
 }
 
@@ -238,7 +244,7 @@ const styles = StyleSheet.create({
   backShadow: { shadowColor: '#06140e', shadowOpacity: 0.3, shadowRadius: 26, shadowOffset: { width: 0, height: 16 } },
   rounded: { borderRadius: 30 },
   blob: { position: 'absolute', width: 170, height: 170, borderRadius: 999, opacity: 0.8 },
-  watermark: { position: 'absolute', right: -20, bottom: -20 },
+  watermark: { opacity: .08, position: 'absolute', right: -20, bottom: -20 },
   faceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chip: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, maxWidth: '75%' },
   chipText: { fontFamily: Fonts.bodyBold, fontSize: 13 },
