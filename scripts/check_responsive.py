@@ -117,6 +117,38 @@ def main():
             page.get_by_text('67%', exact=True).wait_for()
             page.get_by_role('button', name='Review missed (1)').click()
             page.get_by_text('1 / 1 · known 0').wait_for()
+        # Mouse drags do not exercise browser touch-action arbitration. A swipe that
+        # starts on scrollable answer text must still reach the card's pointer handler.
+        touch = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
+        touch.route('**/api/**', api)
+        touch.route('**/api/flashcards/demo', lambda route: route.fulfill(json=dict(
+            id='demo', name='Algorithms', cards=[
+                dict(id=str(i), front=f'Prompt {i}', back='Long explanation. ' * 75) for i in range(3)])))
+        touch.on('pageerror', lambda error: errors.append(str(error)))
+        touch.goto(f'{base}/flashcards')
+        touch.get_by_role('button', name=re.compile('Algorithms')).tap()
+        touch.get_by_role('button', name='Study (3)').tap()
+        touch.get_by_role('button', name='Show answer').tap()
+        flipped = touch.get_by_role('button', name='Show question')
+        flipped.wait_for()
+        flipped.evaluate('el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished))')
+        text = flipped.evaluate_handle('el => document.getElementById(el.getAttribute("aria-describedby"))')
+        rect = text.as_element().bounding_box()
+        cx, cy = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
+        session = touch.context.new_cdp_session(touch)
+
+        def drag(dx, dy):
+            for i in range(11):
+                session.send('Input.dispatchTouchEvent', dict(type='touchMove' if i else 'touchStart',
+                    touchPoints=[dict(x=cx + dx * i / 10, y=cy + dy * i / 10)]))
+            session.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
+
+        drag(0, -90)
+        touch.wait_for_function('el => el.scrollTop > 0', arg=text)
+        assert flipped.is_visible()
+        drag(155, 0)
+        touch.get_by_text('2 / 3 · known 1').wait_for()
+        touch.close()
         page.goto(base)
         page.get_by_role('heading', name=re.compile('Study deeply')).wait_for()
         page.screenshot(path=str(output / 'landing.png'), full_page=True)
