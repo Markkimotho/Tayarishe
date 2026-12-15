@@ -13,7 +13,7 @@ test('make a quiz, answer it, see the score', async () => {
   await render(<Quiz />);
   await fireEvent.changeText(screen.getByLabelText('Topic'), 'Mechanics');
   await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
-  expect(postJson).toHaveBeenCalledWith('/api/quiz/generate', { topic: 'Mechanics', n: 5, question_type: 'mcq' });
+  expect(postJson).toHaveBeenCalledWith('/api/quiz/generate', { topic: 'Mechanics', n: 5, question_type: 'mcq' }, expect.any(AbortSignal));
   await fireEvent.press(await screen.findByRole('button', { name: 'A. Newton' }));
   expect(screen.getByText(/Correct\./)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'A. Watt' }));
@@ -98,4 +98,32 @@ test('retries just the misses locally without counting repeat answers toward the
   expect(study).toHaveBeenCalledTimes(2);
   expect(postJson).toHaveBeenCalledTimes(1);
   study.mockRestore();
+});
+
+test('continuation keeps the original topic and answers and rejects duplicates', async () => {
+  const first = { question: 'Force?', options: { A: 'Newton', B: 'Joule' }, correct: 'A' };
+  (postJson as jest.Mock).mockResolvedValueOnce([first]).mockResolvedValueOnce([
+    { ...first, question: ' FORCE? ' }, { ...first, question: 'Energy?', correct: 'B' },
+  ]);
+  await render(<Quiz />);
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Units');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'A. Newton' }));
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Changed');
+  await fireEvent.press(screen.getByRole('button', { name: 'Generate remaining 4' }));
+  expect(postJson).toHaveBeenLastCalledWith('/api/quiz/generate', {
+    topic: 'Units', n: 4, question_type: 'mcq', exclude_questions: ['Force?'],
+  }, expect.any(AbortSignal));
+  expect(await screen.findByText('1 of 2 answered')).toBeTruthy();
+  expect(screen.getByText('Energy?')).toBeTruthy();
+});
+
+test('stop waiting cancels the active request and frees the controls', async () => {
+  (postJson as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+  await render(<Quiz />);
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Units');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Stop waiting' }));
+  expect((postJson as jest.Mock).mock.calls.at(-1)[2].aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Make a quiz' })).toBeEnabled();
 });

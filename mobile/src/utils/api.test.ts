@@ -86,3 +86,12 @@ test('a stream consumer failure is not mislabeled as a disconnect', async () => 
   const fault = new Error('render fault');
   await expect(stream('/stream', {}, () => { throw fault; })).rejects.toBe(fault);
 });
+
+test('cancelling before authentication completes prevents a quiz request', async () => {
+  global.fetch = jest.fn();
+  const controller = new AbortController();
+  const pending = postJson('/api/quiz/generate', {}, controller.signal);
+  controller.abort();
+  await expect(pending).rejects.toThrow('cancelled');
+  expect(global.fetch).not.toHaveBeenCalled();
+});

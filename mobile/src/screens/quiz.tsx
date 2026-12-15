@@ -1,5 +1,5 @@
 import { StudyArt } from '@/components/study-art';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
@@ -42,7 +42,14 @@ export function Quiz() {
   const [error, setError] = useState('');
 
   const [firstAttempt, setFirstAttempt] = useState('');
-  const generating = useRef(false);
+  const generating = useRef<AbortController | null>(null);
+  const [plan, setPlan] = useState<{ topic: string; source: string; n: number } | null>(null);
+  useEffect(() => () => generating.current?.abort(), []);
+  const cancel = () => {
+    generating.current?.abort();
+    generating.current = null;
+    setBusy(false);
+  };
   const answeredRows = useRef(new Set<number>());
 
   const begin = (rows: Question[], original = '') => {
@@ -53,20 +60,38 @@ export function Quiz() {
     setError('');
   };
 
-  const generate = async () => {
-    if (generating.current || !topic.trim()) return;
-    generating.current = true;
+  const generate = async (append = false) => {
+    const target = append ? plan : { topic: topic.trim(), source, n: Number(count) };
+    if (generating.current || !target?.topic) return;
+    const controller = new AbortController();
+    generating.current = controller;
+    const previous = append ? questions : [];
+    const remaining = target.n - previous.length;
     setBusy(true); setError('');
     try {
-      const response = await postJson<Question[]>('/api/quiz/generate', { topic: topic.trim(), ...(source ? { source } : {}), n: Number(count), question_type: 'mcq' });
-      const next = Array.isArray(response) ? response.filter(usable).slice(0, Number(count)) : [];
+      const response = await postJson<Question[]>('/api/quiz/generate', {
+        topic: target.topic, ...(target.source ? { source: target.source } : {}), n: remaining,
+        ...(append ? { exclude_questions: previous.map(q => q.question) } : {}), question_type: 'mcq',
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      const normalize = (q: Question) => q.question.trim().replace(/\s+/g, ' ').toLowerCase();
+      const seen = new Set(previous.map(normalize));
+      const next = Array.isArray(response) ? response.filter(usable).filter(q => {
+        const key = normalize(q);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, remaining) : [];
       if (!next.length) throw new Error('No usable questions returned. Check your notes and try again.');
-      begin(next);
-      if (next.length < Number(count)) setError(`Only ${next.length} of ${count} questions were ready.`);
+      setPlan(target);
+      if (append) setQuestions([...previous, ...next]);
+      else begin(next);
     } catch (e) {
-      setError((e as Error).message);
+      if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
-      generating.current = false; setBusy(false);
+      if (generating.current === controller) {
+        generating.current = null; setBusy(false);
+      }
     }
   };
 
@@ -101,7 +126,16 @@ export function Quiz() {
       <Button label={busy ? 'Writing your quiz…' : 'Make a quiz'} accent="amber" icon={{ ios: 'wand.and.stars', android: 'auto_fix_high' }}
         busy={busy} disabled={!topic.trim()} onPress={() => void generate()} />
     </Card>
+    {busy && <Card>
+      <Body muted>Work already started may use credits.</Body>
+      <Button label="Stop waiting" variant="secondary" onPress={cancel} />
+    </Card>}
     <Notice text={error} kind="error" />
+    {plan && !firstAttempt && questions.length > 0 && questions.length < plan.n && <Card>
+      <Body muted>{`Only ${questions.length} of ${plan.n} questions were ready for ${plan.topic}. Extra questions may use credits.`}</Body>
+      <Button label={`Generate remaining ${plan.n - questions.length}`} variant="secondary"
+        disabled={busy} onPress={() => void generate(true)} />
+    </Card>}
 
     {!!firstAttempt && <Body muted>{firstAttempt} · Practising missed questions only.</Body>}
     {questions.length > 0 && <View style={styles.progress}>

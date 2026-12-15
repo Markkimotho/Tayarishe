@@ -42,21 +42,24 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   const { token, scope } = await authorised();
   if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 120000);
+  const abort = () => controller.abort();
+  if (init.signal?.aborted) throw new Error('Request cancelled.');
+  init.signal?.addEventListener('abort', abort);
+  const timeout = setTimeout(abort, 120000);
   try {
-    const response = await fetch(`${API_URL}${path}`, { ...init, signal: init.signal ?? controller.signal,
+    const response = await fetch(`${API_URL}${path}`, { ...init, signal: controller.signal,
       headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } });
     if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
     if (!response.ok) throw await failure(response, scope);
     const result = response.status === 204 ? undefined : await response.json();
     if (scope !== scoped('')) throw new ApiError('Sign-in changed.', 401);
     return result as T;
-  } finally { clearTimeout(timeout); }
+  } finally { clearTimeout(timeout); init.signal?.removeEventListener('abort', abort); }
 }
 
 export const getJson = <T>(path: string) => request<T>(path);
-export const postJson = <T>(path: string, body: unknown) =>
-  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+export const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) =>
+  request<T>(path, { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const putJson = <T>(path: string, body: unknown) =>
   request<T>(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const deleteRequest = (path: string) => request<void>(path, { method: 'DELETE' });
