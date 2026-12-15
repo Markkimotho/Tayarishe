@@ -38,6 +38,38 @@ const newThread = () => Math.random().toString(36).slice(2, 12);
 const greeting = (hour: number) => hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 const ENTER_BUBBLE = FadeInDown.duration(150).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] });
 
+function ScanPreview({ job }: { job: Job }) {
+  const [preview, setPreview] = useState<{ text: string; possible_labels: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const check = async () => {
+    if (preview) { setPreview(null); return; }
+    setFailed(false);
+    setLoading(true);
+    try {
+      setPreview(await getJson<{ text: string; possible_labels: string }>(
+        `/api/kb/jobs/${encodeURIComponent(job.id)}/preview`));
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <>
+    <Button variant="secondary" busy={loading} label={preview ? 'Hide extracted text' :
+      `Check extracted text from ${job.source || 'scan'}`} onPress={() => void check()} />
+    {failed && <Notice kind="error" text="Could not load this scan. Check your connection or upload a clearer copy." />}
+    {preview && <>
+      <Body muted>First excerpt only. Check symbols and numbers against your original before practising.</Body>
+      <Body>{preview.text}</Body>
+      {!!preview.possible_labels && <>
+        <Body muted>Unverified labels · excluded from practice</Body>
+        <Body>{preview.possible_labels}</Body>
+      </>}
+    </>}
+  </>;
+}
+
 export function Study() {
   const colors = useTheme();
   const dark = useColorScheme() === 'dark';
@@ -266,6 +298,7 @@ export function Study() {
         {job.state === 'completed' && <Body>{(job.result?.chunks_added ?? 0) > 0
           ? `Indexed · ${job.result?.chunks_added} new chunks.`
           : 'No new text indexed. Check existing sources or try a clearer copy.'}</Body>}
+        {job.state === 'completed' && job.result?.ocr_preview && <ScanPreview job={job} />}
         {job.state === 'failed' && <>
           <Notice kind="error" text={job.error || 'Indexing failed.'} />
           <Button label={`Retry indexing ${job.source || job.id.slice(0, 8)}`} disabled={uploading} onPress={() => {
