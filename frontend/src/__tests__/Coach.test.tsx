@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { resetAccessForTests, setTokenProvider } from '../api/access';
+import { ProfileProvider } from '../profile/ProfileContext';
 import { Coach } from '../sections/Coach';
 
 vi.mock('../context/ModelContext', () => ({ useModelContext: () => ({ selected: 'deepseek-r1:7b' }) }));
@@ -18,7 +20,7 @@ beforeEach(() => {
     ok: true, json: async () => init ? session : { sessions: [], weak_topics: ['Thermodynamics'] },
   }));
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { resetAccessForTests(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const setup = () => render(<MemoryRouter><Coach /></MemoryRouter>);
 
 describe('Preparation coach', () => {
@@ -108,4 +110,39 @@ it('retries lost starts with the original key until the settings change', async 
   expect(keys[0]).toBeTruthy();
   expect(keys[0]).toBe(keys[1]);
   expect(keys[2]).not.toBe(keys[0]);
+});
+
+it('recovers hosted phone history after reconnect without relying on a local learner or another workspace draft', async () => {
+  setTokenProvider(async () => 'jwt');
+  localStorage.setItem('tayarishe.learner', 'old-browser');
+  sessionStorage.setItem('coach-draft:u-first:session1:q1', 'private');
+  const saved = { ...session, question: { ...session.question, key: 'q1', type: 'free_response', options: {} } };
+  let offline = true;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.includes('/history') && offline) throw new TypeError('offline');
+    const data = url.includes('/history') ? { sessions: [saved], weak_topics: [] }
+      : url.endsWith('/me') ? { workspace: 'u-second' } : url.endsWith('/profile') ? { onboarded: true } : saved;
+    return new Response(JSON.stringify(data));
+  });
+  render(<MemoryRouter><ProfileProvider><Coach /></ProfileProvider></MemoryRouter>);
+  await screen.findByText('Retry history');
+  offline = false;
+  window.dispatchEvent(new Event('online'));
+  await userEvent.click(await screen.findByText(/Resume/));
+  const field = await screen.findByLabelText('Your reasoning');
+  expect(field).toHaveValue('');
+  await userEvent.type(field, 'second');
+  expect(sessionStorage.getItem('coach-draft:u-second:session1:q1')).toBe('second');
+  expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/api/coach/history?learner=me');
+  expect(localStorage.getItem('tayarishe.learner')).toBe('old-browser');
+});
+
+it('self-hosted practice remains usable when local storage is blocked', async () => {
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+  try {
+    setup();
+    await userEvent.type(screen.getByLabelText('Topic, subject, or syllabus focus'), 'Physics');
+    await userEvent.click(screen.getByRole('button', { name: 'Start preparation' }));
+    expect(await screen.findByText('Which unit measures energy?')).toBeInTheDocument();
+  } finally { get.mockRestore(); }
 });

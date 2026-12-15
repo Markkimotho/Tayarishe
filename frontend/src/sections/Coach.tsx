@@ -6,7 +6,8 @@ import { Select } from '../components/Select';
 import { StudyExport } from '../components/StudyExport';
 import { DrawingWorkspace } from '../components/DrawingWorkspace';
 import styles from './Coach.module.css';
-import { apiFetch } from '../api/access';
+import { useProfile } from '../profile/ProfileContext';
+import { apiFetch, hasHostedSession } from '../api/access';
 
 interface Result { score: number; feedback: string; key_missed: string[]; hint: string; rubric?: { reasoning: number; accuracy: number; clarity: number } | null }
 interface Session {
@@ -20,8 +21,13 @@ interface Session {
 }
 const learnerKey = 'tayarishe.learner';
 function learnerId() {
-  let id = localStorage.getItem(learnerKey);
-  if (!id) { id = crypto.randomUUID(); localStorage.setItem(learnerKey, id); }
+  if (hasHostedSession()) return 'me';
+  try {
+    const existing = localStorage.getItem(learnerKey);
+    if (existing) return existing;
+  } catch { /* In restricted browsers keep the learner in memory. */ }
+  const id = crypto.randomUUID();
+  try { localStorage.setItem(learnerKey, id); } catch { /* Session only. */ }
   return id;
 }
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -36,6 +42,8 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
 export function Coach() {
   const { selected } = useModelContext();
   const [learner] = useState(learnerId);
+  const { workspace } = useProfile();
+  const draftOwner = hasHostedSession() ? workspace : learner;
   const [topic, setTopic] = useState('');
   const [evidence, setEvidence] = useState('notes');
   const [mode, setMode] = useState('recap');
@@ -54,10 +62,10 @@ export function Coach() {
   const active = useRef(false);
   const pendingStart = useRef<{ signature: string; key: string } | null>(null);
   const reader = useRef<AbortController | null>(null);
-  const draftKey = (s: Session) => `coach-draft:${learner}:${s.id}:${s.question?.key ?? s.index}`;
+  const draftKey = (s: Session) => `coach-draft:${draftOwner}:${s.id}:${s.question?.key ?? s.index}`;
   function edit(text: string) {
     setAnswer(text);
-    if (!session) return;
+    if (!session || !draftOwner) return;
     try { sessionStorage.setItem(draftKey(session), text); }
     catch { setError('Draft storage is unavailable. Keep this tab open.'); }
   }
@@ -68,16 +76,39 @@ export function Coach() {
     if (!session || next.done || next.index !== session.index || next.revision !== session.revision) {
       let saved = '';
       try {
-        if (session && (next.done || next.index > session.index)) sessionStorage.removeItem(draftKey(session));
-        if (!next.done) saved = sessionStorage.getItem(draftKey(next)) ?? '';
+        if (draftOwner && session && (next.done || next.index > session.index)) sessionStorage.removeItem(draftKey(session));
+        if (draftOwner && !next.done) saved = sessionStorage.getItem(draftKey(next)) ?? '';
       } catch { setError('Draft storage is unavailable. Keep this tab open.'); }
       setAnswer(saved); setConfidence(3); setFeedback(false);
     }
     setSession(next);
   }
   const [history, setHistory] = useState<{ sessions: { id: string; topic: string; mode: string; completed: boolean }[]; weak_topics: string[] }>({ sessions: [], weak_topics: [] });
-  const refresh = () => request<typeof history>(`/history?learner=${encodeURIComponent(learner)}`).then(setHistory);
-  useEffect(() => { refresh().catch(e => setError(e.message)); }, [learner]);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  useEffect(() => {
+    if (session) return;
+    let version = 0;
+    function refresh() {
+      if (document.hidden) return;
+      const current = ++version;
+      request<typeof history>(`/history?learner=${encodeURIComponent(learner)}`)
+        .then(data => {
+          if (current !== version) return;
+          setHistory(data);
+          setHistoryFailed(false);
+        })
+        .catch(() => { if (current === version) setHistoryFailed(true); });
+    }
+    refresh();
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      version++;
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [session, learner, historyAttempt]);
   const expired = Boolean(session?.deadline && clock >= session.deadline * 1000);
   const read = (id: string, signal?: AbortSignal) =>
     request<Session>(`/sessions/${id}?learner=${encodeURIComponent(learner)}`, undefined, signal);
@@ -149,7 +180,7 @@ export function Coach() {
         if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: crypto.randomUUID() };
         display(await request<Session>('/sessions', { ...body, start_key: pendingStart.current.key }));
         pendingStart.current = null;
-        setFeedback(false); await refresh();
+        setFeedback(false);
       }); }}>
         <h3>Study session</h3>
         <div className={styles.modes}>{[
@@ -179,12 +210,14 @@ export function Coach() {
         </select></label>
         <button className={styles.primary} disabled={busy || !topic.trim()}>{busy ? 'Preparing your session…' : 'Start preparation'}</button>
       </form>
+      {historyFailed && <p role="alert">Could not load practice history.{' '}
+        <button type="button" onClick={() => setHistoryAttempt(n => n + 1)}>Retry history</button></p>}
       {history.sessions.length > 0 && <section className={styles.card}><h3>Your recent sessions</h3>
         {history.sessions.map(s => <button className={styles.history} key={s.id} disabled={busy} onClick={() => resume(s.id)}>
           <span>{s.topic}</span><span>{s.mode} · {s.completed ? 'Results' : 'Resume'} →</span></button>)}</section>}
     </> : <section className={styles.card}>
       <div className={styles.row}><p>{session.mode} · {session.model}</p>
-        <button disabled={busy} onClick={() => { setSession(null); setAnswer(''); refresh().catch(e => setError(e.message)); }}>Back to preparation</button></div>
+        <button disabled={busy} onClick={() => { setSession(null); setAnswer(''); }}>Back to preparation</button></div>
       <p className={styles.grounding}>{session.grounding === 'documents' ? 'Grounded in your documents' : 'General model knowledge · verify important facts'}</p>
       {session.sources.length > 0 && <details><summary>Source material</summary><ul>{session.sources.map((s, i) => <li key={i}>{s.source} · page {s.page}</li>)}</ul></details>}
       {session.deadline > 0 && !session.done && !session.pending && !session.retry_grade && <p role="timer">Time remaining: {Math.max(0, Math.ceil((session.deadline * 1000 - clock) / 1000))} seconds</p>}
@@ -212,7 +245,7 @@ export function Coach() {
           {a.citation && <blockquote>{a.citation.quote} · {a.citation.source}, page {a.citation.page}</blockquote>}
           <Markdown>{a.result.feedback}</Markdown><Markdown>{a.explanation || a.reference}</Markdown></details>)}
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
-        <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); refresh().catch(e => setError(e.message)); }}>Practise weak areas</button>
+        <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
       </> : session.question && <form key={session.question.key ?? session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); submit(); }}>
         {session.notice && <p role="status">{session.notice}</p>}
