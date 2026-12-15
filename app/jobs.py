@@ -1,5 +1,6 @@
 """Ingestion queue with leases, heartbeats and workspace-scoped access (SQLite files or Postgres)."""
 import errno
+import hashlib
 import json
 import logging
 import threading
@@ -7,12 +8,12 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from prometheus_client import Gauge, Counter
 
 from app.config import get_base_settings
-from app.jobs_store import SqliteStore, get_store, QueueFull
+from app.jobs_store import BatchConflict, BatchReplay, SqliteStore, get_store, QueueFull
 from app.workspace import workspace_id, identity_id, request_id
 from app.upload_safety import validate_upload
 
@@ -108,28 +109,44 @@ def retry_job(job_id: str):
 
 
 @router.post('/upload', status_code=202)
-async def upload_jobs(files: list[UploadFile] = File(...)):
+async def upload_jobs(files: list[UploadFile] = File(...),
+                      idempotency_key: str | None = Header(None, pattern=r'^[a-zA-Z0-9_-]{16,80}$')):
     settings = get_base_settings()
     if len(files) > settings.upload_max_files:
         raise HTTPException(413, 'Too many files')
     staged = []
+    manifest = []
     try:
-        for file in files:
+        for index, file in enumerate(files):
             name = Path((file.filename or 'file').replace(chr(92), '/')).name
             data = await file.read(settings.upload_max_bytes + 1)
             try:
                 validate_upload(data, name, file.content_type or 'application/octet-stream')
             except ValueError:
-                raise HTTPException(415, 'Upload violates file type, signature or size limits') from None
+                raise HTTPException(415, f'File {index + 1} ({name[:100]}) failed the type, signature or size check. '
+                                         'No files were queued. Remove or replace that file and retry.') from None
             folder = Path(settings.jobs_dir) / 'files' / workspace_id.get()
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / (uuid.uuid4().hex + Path(name).suffix.lower())
-            staged.append((uuid.uuid4().hex, 'file', dict(path=str(path.resolve()), source=name)))
+            job_id = uuid.uuid4().hex
+            if idempotency_key:
+                scope = [workspace_id.get(), identity_id.get(), idempotency_key, index]
+                job_id = hashlib.sha256(json.dumps(scope).encode()).hexdigest()[:32]
+                manifest.append((name, hashlib.sha256(data).hexdigest()))
+            staged.append((job_id, 'file', dict(path=str(path.resolve()), source=name)))
             path.write_bytes(data)
+        if idempotency_key:
+            digest = hashlib.sha256(json.dumps(manifest).encode()).hexdigest()
+            for _, _, payload in staged:
+                payload['batch'] = digest
         return {'jobs': admit(staged)}
     except BaseException as exc:
         for _, _, payload in staged:
             _unlink(Path(payload['path']))
+        if isinstance(exc, BatchReplay):
+            return {'jobs': [snapshot(row) for row in exc.rows]}
+        if isinstance(exc, BatchConflict):
+            raise HTTPException(409, 'Upload key already used for a different or expired batch. Check recent jobs.') from None
         if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
             raise HTTPException(507, 'Upload storage is full. No files were queued. Try again later.') from None
         raise

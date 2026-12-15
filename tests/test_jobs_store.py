@@ -287,3 +287,45 @@ def test_failed_cleanup_does_not_stop_the_sweep_or_reveal_a_filename(backend, mo
     assert 'private.pdf' not in caplog.text
     assert jobs.cleanup_staging(time.time() + 8 * 86400) == 1
     assert jobs.STAGING_BYTES._value.get() == 0
+
+
+def test_concurrent_upload_replay_preserves_one_batch_at_capacity(backend):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi.testclient import TestClient
+    from app.api import app
+
+    for index in range(18):
+        jobs.enqueue('scrape', {'topic': str(index)})
+    client = TestClient(app)
+    headers = {'Idempotency-Key': 'batch-replay-12345'}
+    files = [('files', ('notes.pdf', b'%PDF-1.4' + suffix, 'application/pdf')) for suffix in (b'a', b'b')]
+    url = '/api/kb/jobs/upload'
+
+    def send():
+        return client.post(url, files=files, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, replay = list(pool.map(lambda _: send(), range(2)))
+    assert first.status_code == replay.status_code == 202
+    batch = first.json()['jobs']
+    assert [j['id'] for j in replay.json()['jobs']] == [j['id'] for j in batch]
+    assert len(set(j['id'] for j in batch)) == 2
+    assert jobs.store().count_open(workspace_id.get()) == 20
+    assert client.post(url, files=files[::-1], headers=headers).status_code == 409
+    assert client.post(url, files=files[:1], headers=headers).status_code == 409
+    assert client.post(url, files=files).status_code == 429
+    from pathlib import Path
+    assert len(list(Path(get_base_settings().jobs_dir).glob('files/*/*.pdf'))) == 2
+
+
+def test_invalid_last_upload_identifies_file_and_rejects_whole_batch(backend):
+    from fastapi.testclient import TestClient
+    from app.api import app
+    client = TestClient(app)
+    files = [('files', ('first.pdf', b'%PDF-1.4', 'application/pdf')),
+             ('files', ('second.pdf', b'invalid', 'application/pdf'))]
+    rejected = client.post('/api/kb/jobs/upload', files=files)
+    assert rejected.status_code == 415
+    assert 'File 2' in rejected.json()['detail']
+    assert 'No files were queued' in rejected.json()['detail']
+    assert jobs.list_jobs()['jobs'] == []

@@ -22,6 +22,28 @@ class QueueFull(Exception):
     pass
 
 
+class BatchConflict(Exception):
+    pass
+
+
+class BatchReplay(Exception):
+    def __init__(self, rows):
+        self.rows = rows
+
+
+def check_replay(items, existing):
+    """Run under the same workspace lock as the capacity check and insertion."""
+    if not existing:
+        return
+    if len(existing) != len(items):
+        raise BatchConflict()
+    rows = {row['id']: row for row in existing}
+    for key, _, payload in items:
+        if json.loads(rows[key]['payload']).get('batch') != payload['batch']:
+            raise BatchConflict()
+    raise BatchReplay([rows[key] for key, _, _ in items])
+
+
 class SqliteStore:
     @contextmanager
     def database(self):
@@ -55,16 +77,21 @@ class SqliteStore:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
     @contextmanager
-    def _reserve(self, workspace, slots):
+    def _reserve(self, workspace, slots, items=None):
         with closures.writing(workspace), self.database() as conn:
             conn.execute('BEGIN IMMEDIATE')
+            if items and 'batch' in items[0][2]:
+                params = ','.join('?' for _ in items)
+                rows = conn.execute(f'SELECT * FROM jobs WHERE workspace=? AND id IN ({params})',
+                                    [workspace, *(key for key, _, _ in items)])
+                check_replay(items, [self._row(r) for r in rows])
             count = conn.execute("SELECT count(*) FROM jobs WHERE workspace=? AND state IN ('pending','running')", (workspace,)).fetchone()[0]
             if count + slots > 20:
                 raise QueueFull()
             yield conn
 
     def admit(self, workspace, owner, items):
-        with self._reserve(workspace, len(items)) as conn:
+        with self._reserve(workspace, len(items), items) as conn:
             for job_id, kind, payload in items:
                 conn.execute('INSERT INTO jobs (id,workspace,owner,kind,payload,state,attempts,lease,updated,result,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                              (job_id, workspace, owner, kind, json.dumps(payload), 'pending', 0, 0, time.time(), '{}', ''))
@@ -152,16 +179,20 @@ class PgStore:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
     @contextmanager
-    def _reserve(self, workspace, slots):
+    def _reserve(self, workspace, slots, items=None):
         with closures.writing(workspace) as conn:
             conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (workspace,))
+            if items and 'batch' in items[0][2]:
+                rows = conn.execute('SELECT * FROM app.ingestion_jobs WHERE workspace=%s AND id=ANY(%s) FOR UPDATE',
+                                    (workspace, [key for key, _, _ in items]))
+                check_replay(items, [self._row(r) for r in rows])
             count = conn.execute("SELECT count(*) AS n FROM app.ingestion_jobs WHERE workspace=%s AND state IN ('pending','running')", (workspace,)).fetchone()['n']
             if count + slots > 20:
                 raise QueueFull()
             yield conn
 
     def admit(self, workspace, owner, items):
-        with self._reserve(workspace, len(items)) as conn:
+        with self._reserve(workspace, len(items), items) as conn:
             for job_id, kind, payload in items:
                 conn.execute('INSERT INTO app.ingestion_jobs (workspace,id,owner,kind,payload,state,attempts,lease,updated,result,error) '
                              "VALUES (%s,%s,%s,%s,%s::jsonb,'pending',0,0,%s,'{}'::jsonb,'')", (workspace, job_id, owner, kind, json.dumps(payload), time.time()))
