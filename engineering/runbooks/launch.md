@@ -27,6 +27,13 @@ The checks validate configuration shape. Also open all three public links signed
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
+### Avatar and profile checks
+
+1. Start with a fresh synthetic profile. Choose **Pick avatar** before entering a name. Change character, turn the head and choose a colour. **Done** should return to setup without writing a profile.
+2. Complete the study questions, go back from the last page and return. Shuffle and submit immediately. The saved portrait should match the last visible selection. Reject the first request and verify retry preserves the draft.
+3. Reload Account with billing disabled. Select the avatar, change only its appearance and save. Verify the name, level, subjects, goal and study history are unchanged. Repeat with an older monogram and cancel before saving.
+4. Run the responsive browser check and both mobile exports. Check image decoding, large text, reduced motion, focus order and tap targets on both signed platforms. Confirm the same portrait returns after a cold start and disappears on logout.
+
 ### Local regressions before staging
 
 - For #43 and #57, start a diagnostic with a selected source and each of the 5, 10 and 20 minute budgets. Check the correction allowance after reopening. Delay grading across the deadline. A learner can see pacing during the exam and gets topic priorities only after completion. Check confident mistakes, untouched objectives and local retries that leave the first quiz score unchanged.

@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 81a2a79](https://github.com/Markkimotho/Tayarishe/commit/81a2a798ce1bf57fa6256f7c3f3b25258d150213) on `fix/launch-readiness` after #82 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate 10ff7a5](https://github.com/Markkimotho/Tayarishe/commit/10ff7a5bb126caebb8e2571ee613dd467ceb9c6f) on `fix/launch-readiness` after #82 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -25,7 +25,7 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 162 tests, production build, response cancellation, polling, visible drawer controls and Chromium offline smoke | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 166 tests, production build, Chromium offline smoke, profile retry and avatar persistence | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
 | Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed 401, obsolete tokens and in-flight body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
@@ -60,6 +60,18 @@ At the earlier baseline, three runs achieved **7/7 top one, 7/7 recall at three,
 A separate exploratory run on the same local model replaced literal terms with artificial intelligence, machine learning, C plus plus, C sharp, Golang, linear time and Structured Query Language. All seven pages still ranked first. A second PDF with 100 ml, ordinary verbs, C, a musical chord, NoSQL and constant time returned 0/7 false matches. A synthetic second owner retrieved zero SQL passages from the first workspace. These observations are outside the suite count.
 
 The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
+
+## Onboarding verification at 10ff7a5
+
+The picker shares 24 transparent Blender renders across the two mobile platforms and the web. Each of the eight characters has three poses. The app uses the saved accent for the background. Existing monograms are retained until changed. No face data or third-party avatar service is involved.
+
+- Chromium exercised all 96 character, pose and colour combinations with touch emulation and reduced motion. The correct tile and preview remained selected after 16 rapid shuffles. Responsive checks covered 320, 375, 768 and 1,440 pixels.
+- A separate local API exercise submitted a synthetic profile after an injected HTTP 503, retried and reopened Account with billing disabled. The saved portrait, subjects and goal survived reload. The avatar shortcut changed only the intended appearance and update timestamp.
+- Two local web tests hit their original five-second timeout during concurrent native compilation. All 166 passed with two workers and unchanged timeouts. Mobile lint, type checking and all 139 tests passed. File hashes matched all 24 source images in each of the web, iOS and Android exports.
+- [The first CI run](https://github.com/Markkimotho/Tayarishe/actions/runs/49432472940) at `89c044c` failed when Vite inherited the Expo configuration. A web-only checkout reproduced the failure. With the standalone catalogue configuration, the same installation passed type checking, all 166 tests and a production build without mobile dependencies.
+- No signed phone was available to measure frame pacing, haptics, screen readers or native image decoding. The evidence strengthens existing test coverage without changing the scores.
+
+[Quality workflow 49433122652](https://github.com/Markkimotho/Tayarishe/actions/runs/49433122652) passed all four jobs at `10ff7a5`. Across the application (756), billing (163), web (166) and mobile (139), **1,224 tests passed with zero failures and zero skips**. The PostgreSQL restore checks, container smoke test, responsive Chromium checks, offline study navigation, 20 Expo Doctor checks and both mobile exports passed. The Python suites reported five warnings in total. The action runtime warning tracked by #98 remains. This workflow did not run live AI evaluations or test signed devices.
 
 ## Verification at 81a2a79
 

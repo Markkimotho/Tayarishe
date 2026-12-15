@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate 81a2a79](https://github.com/Markkimotho/Tayarishe/commit/81a2a798ce1bf57fa6256f7c3f3b25258d150213). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate 10ff7a5](https://github.com/Markkimotho/Tayarishe/commit/10ff7a5bb126caebb8e2571ee613dd467ceb9c6f). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 86 open issues, including the two trackers.
+Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 88 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -26,12 +26,12 @@ Use the first column to sequence changes that depend on each other. Independent 
 | Order | Open issues | Check before relying on this work |
 | --- | --- | --- |
 | 1. Session integrity | #39 #41 #42 #83 | Submit at the deadline and retry a lost response. Both clients must agree on a single result, with no early solution or duplicate settlement. |
-| 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
+| 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 #100 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
 | 3. Identity and deletion | #1 #22 #27 #32 #40 #60 #61 #66 #68 #72 #88 | Switch accounts during reads, writes and retries. Check stale completions, workspace isolation and deletion after restart. |
 | 4. Ingestion and evidence | #3 #18 #35 #36 #37 #38 #47 #49 #52 #62 #63 | Upload mixed and rotated material. Check exact ownership and source support through generation, rejection, retry and cleanup. |
 | 5. Model quality | #2 #4 #7 #8 #23 #28 #44 #45 #46 #93 #94 #96 #97 | Reject instruction echoes, verify answer keys and compare unseen correct, partial and incorrect answers before using scores for mastery. |
 | 6. Revision and progress | #43 #53 #54 #56 #57 | Retain the original attempt, confirm targeted practice and measure improvement on new material across devices. |
-| 7. Interaction and recovery | #9 #48 #50 #67 #69 #78 #79 #80 #90 #91 #95 | Verify offline cold starts, cancellation, focus, readability and frame times on signed devices and installed browsers. |
+| 7. Interaction and recovery | #9 #48 #50 #67 #69 #78 #79 #80 #90 #91 #95 #99 | Verify offline cold starts, cancellation, focus, readability and frame times on signed devices and installed browsers. |
 | 8. Payments and entitlements | #21 #25 #26 #30 #55 #73 #75 #76 | Use sandbox accounts. Reconcile holds, spend, refunds and replay by transaction and account before recommending another purchase. |
 | 9. Operations and disclosures | #5 #10 #24 #29 #31 #65 #70 #71 | Confirm seller and domain, approved disclosures, support response, monitoring and delivery of a resolved incident. |
 | 10. Release decision | #51 #58 #81 | Verify release configuration, repeat gates on one revision and collect independent device, model, billing and recovery evidence. |
@@ -465,7 +465,7 @@ The active primary gradient passes the proposed 4.5 to 1 text target across all 
 
 `setup.test.tsx`, `use-profile.test.tsx`, `AccessGateOidc.test.tsx`
 
-Save and discovery failures have recovery paths. Verify hung discovery, offline launch and logout during setup across app lifecycle changes.
+Onboarding now waits for the save before leaving. Chromium retained the selected character, pose, colour and study preferences through a simulated HTTP 503, retry and reload with local SQLite-backed study services and a file-backed profile. Native component tests cover retry and direct edits. Verify hung discovery, offline launch and logout during setup across app lifecycle changes.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -637,6 +637,8 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#96](https://github.com/Markkimotho/Tayarishe/issues/96) | The live evaluation runs again. Three regression tests cover the evaluation path. The development model failed the quality threshold. | Repeat on the candidate models and review generated answers against independent marks. |
 | [#97](https://github.com/Markkimotho/Tayarishe/issues/97) | Partial. The local model generated both interview questions from internal instructions. Both saved examples now fail validation. Six regressions cover repair, recovery, probes, quizzes and cards. | Review questions and references with release models, including short or paraphrased echoes. Existing stored sessions were left intact. |
 | [#98](https://github.com/Markkimotho/Tayarishe/issues/98) | All four quality jobs passed with action runtime warnings. GitHub forced actions declaring Node.js 20 to run on Node.js 24. | Review the three workflows together, isolate upgrades from app changes and repeat quality and documentation builds without deploying. |
+| [#99](https://github.com/Markkimotho/Tayarishe/issues/99) | A billing 404 hid the entire local profile. Chromium now reaches avatar editing after the 404 and preserves unrelated study preferences through reload. Unit tests check the absence of hosted purchase and deletion controls. | Repeat in an installed browser and confirm existing self-hosted learner records retain their monograms. |
+| [#100](https://github.com/Markkimotho/Tayarishe/issues/100) | The shared avatar catalogue inherited Expo settings in web-only CI. A dedicated TypeScript configuration now lets a clean web installation pass all 166 tests and build without mobile dependencies. | Retain the web-only job when updating shared assets. |
 
 ## Related open issues outside the two checklists
 
