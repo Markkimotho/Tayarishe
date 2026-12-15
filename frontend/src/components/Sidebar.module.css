@@ -120,10 +120,13 @@
   z-index: 50;
   width: var(--sidebar-w);
   transform: translateX(-100%);
-  transition: transform var(--dur-slow) var(--ease);
+  pointer-events: none;
+  transition: transform var(--dur-slow) var(--ease), visibility 0s linear var(--dur-slow);
   box-shadow: var(--shadow-lg);
 }
 .mobile.open {
+  pointer-events: auto;
+  transition-delay: 0s;
   visibility: visible;
   transform: translateX(0);
 }
@@ -132,24 +135,21 @@
   inset: 0;
   background: rgba(16, 24, 40, 0.4);
   z-index: 40;
-  animation: fade var(--dur) var(--ease);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease);
 }
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.backdrop[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
   .mobile,
-  .collapseIcon {
-    transition: none;
-  }
+  .collapseIcon,
   .backdrop {
-    animation: none;
+    /* Override the global reduced-motion duration on drawer visibility. */
+    transition: none !important;
   }
 }
 

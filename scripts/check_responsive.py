@@ -50,10 +50,30 @@ def main():
             if width < 768:
                 page.goto(f'{base}/prepare')
                 trigger = page.get_by_role('button', name='Open menu')
+                trigger.wait_for()
+                strokes = trigger.locator('span').evaluate_all("""nodes => nodes.map(node => {
+                    const {width, height} = node.getBoundingClientRect();
+                    return [width, height, getComputedStyle(node).backgroundColor];
+                })""")
+                assert len(strokes) == 3 and all(w >= 16 and h >= 2 and color != 'rgba(0, 0, 0, 0)'
+                                                  for w, h, color in strokes), (width, strokes)
+                target = trigger.bounding_box()
+                assert target and target['width'] >= 44 and target['height'] >= 44
+                drawer = page.locator('#study-navigation')
+                assert drawer.evaluate('el => el.inert')
                 trigger.click()
+                assert trigger.get_attribute('aria-expanded') == 'true'
                 page.get_by_role('button', name='Close menu').wait_for()
                 page.keyboard.press('Escape')
                 assert trigger.evaluate('(el) => el === document.activeElement')
+                assert drawer.evaluate('el => el.inert')
+                assert trigger.get_attribute('aria-expanded') == 'false'
+                page.emulate_media(reduced_motion='reduce')
+                trigger.click()
+                assert drawer.evaluate('el => !el.inert && getComputedStyle(el).transitionDuration === "0s"')
+                page.get_by_role('button', name='Close menu').click()
+                assert drawer.evaluate('el => el.inert && getComputedStyle(el).visibility === "hidden"')
+                page.emulate_media(reduced_motion='no-preference')
         page.goto(base)
         page.get_by_role('heading', name=re.compile('Study deeply')).wait_for()
         page.screenshot(path=str(output / 'landing.png'), full_page=True)

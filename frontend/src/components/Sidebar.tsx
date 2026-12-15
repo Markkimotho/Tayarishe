@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { NavLink } from "react-router-dom";
 import { SECTIONS } from "../sections/registry";
 import styles from "./Sidebar.module.css";
@@ -26,7 +26,12 @@ export function Sidebar({
 }: Props) {
   const navRef = useRef<HTMLElement>(null);
 
-  // Mobile drawer: close on Esc, trap focus while open.
+  useLayoutEffect(() => {
+    // The exit animation is still visible after focus has returned to the trigger.
+    if (navRef.current) navRef.current.inert = isMobile && !mobileOpen;
+  }, [isMobile, mobileOpen]);
+
+  // Restore focus after React commits the drawer visibility change.
   useEffect(() => {
     if (!isMobile || !mobileOpen) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -66,6 +71,7 @@ export function Sidebar({
   const personalVars = { '--accent': own.main, '--accent-vivid': own.vivid, '--accent-deep': own.deep, '--accent-soft': own.soft } as React.CSSProperties;
   const aside = (
     <aside
+      id="study-navigation"
       ref={navRef}
       className={`${styles.sidebar} ${isRail ? styles.rail : ""} ${
         isMobile ? styles.mobile : ""
@@ -135,13 +141,12 @@ export function Sidebar({
   if (isMobile) {
     return (
       <>
-        {mobileOpen && (
-          <div
-            className={styles.backdrop}
-            onClick={onCloseMobile}
-            aria-hidden
-          />
-        )}
+        <div
+          className={styles.backdrop}
+          data-open={mobileOpen}
+          onClick={onCloseMobile}
+          aria-hidden
+        />
         {aside}
       </>
     );
