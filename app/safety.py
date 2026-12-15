@@ -59,8 +59,13 @@ def judge(text: str, policy: str, *, model: str, base_url: str, timeout: float =
             classifier = raw_chat_model(alias, temperature=0, format=schema, num_predict=40)
         else:
             from langchain_ollama import ChatOllama
+            from app.model_profiles import reasoning_mode
+            mode = reasoning_mode(model, checking=True)
+            # The same token cap includes thinking. Leave room for the JSON verdict
+            # when the model cannot switch thinking off.
+            budget = min(512, settings.llm_output_tokens) if mode else 40
             classifier = ChatOllama(model=model, base_url=base_url, temperature=0, format=schema,
-                                    num_ctx=context_tokens, num_predict=40,
+                                    num_ctx=context_tokens, num_predict=budget, reasoning=mode,
                                     client_kwargs={'timeout': httpx.Timeout(timeout, connect=5)})
         response = classifier.invoke(prompt, config={'callbacks': []})
         if gateway:

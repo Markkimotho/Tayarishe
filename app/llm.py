@@ -19,6 +19,7 @@ from pydantic import SecretStr
 
 from app.config import get_settings
 from app.metering import UsageRecord, current_action, record
+from app.model_profiles import reasoning_mode
 from app.prompts import UNTRUSTED_CONTEXT
 from app.safety import moderate, verify_response
 from app.workspace import request_id as http_request_id, workspace_id
@@ -65,6 +66,8 @@ class _GuardMixin:
         result = super()._generate(messages, stop=stop, run_manager=None, **kwargs)
         for generation in result.generations:
             message = generation.message
+            # Keep provider reasoning out of returned messages, streams and saved history.
+            message.additional_kwargs.pop('reasoning_content', None)
             # Charge before any check can reject the output: the tokens were consumed.
             record_response(message, self._alias(), 'main', messages)
             content = str(message.content) + json.dumps(message.tool_calls)
@@ -179,6 +182,9 @@ def chat_model(model: str | None = None, **kwargs):
         return GuardedChatGateway(**_gateway_kwargs(model or settings.ollama_model, kwargs))
     if model is not None:
         kwargs['model'] = model
+        mode = reasoning_mode(model)
+        if mode is not None:
+            kwargs.setdefault('reasoning', mode)
     kwargs = _bounded(kwargs)
     kwargs.setdefault('base_url', settings.ollama_base_url)
     kwargs.setdefault('keep_alive', settings.ollama_keep_alive)

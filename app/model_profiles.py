@@ -47,3 +47,17 @@ ADVANCED = {
 def profile_for(tag: str) -> Profile | None:
     name = tag.removesuffix(':latest')
     return PROFILES.get(name) or ADVANCED.get(name)
+
+
+def reasoning_mode(tag: str, *, checking: bool = False) -> bool | str | None:
+    """Keep the reasoning field separate on known tags. GPT-OSS uses named levels."""
+    if not profile_for(tag):
+        return None
+    family = tag.partition(':')[0]
+    if family == 'gpt-oss':
+        return 'low' if checking else 'medium'
+    if family == 'qwen3':
+        return not checking
+    if family == 'deepseek-r1':
+        return True
+    return None

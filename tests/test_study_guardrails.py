@@ -108,3 +108,33 @@ def test_sse_safety_message_is_actionable_without_output_leak():
     assert 'Safety checking is unavailable' in response.text
     assert '"type": "token"' not in response.text
     assert '"type": "done"' in response.text
+
+
+@pytest.mark.parametrize('tag,answer_mode,check_mode', [
+    ('qwen3:235b', True, False),
+    ('deepseek-r1:70b', True, True),
+    ('gpt-oss:120b', 'medium', 'low'),
+    ('custom:unverified', None, None),
+])
+def test_local_reasoning_models_keep_checks_bounded_and_return_only_the_answer(tag, answer_mode, check_mode):
+    from app.llm import chat_model
+    from app.config import get_settings
+
+    model = chat_model(model=tag)
+    assert model.reasoning == answer_mode
+    with patch('langchain_ollama.ChatOllama') as classifier:
+        classifier.return_value.invoke.return_value = AIMessage(content='{"safe": true}')
+        moderate('a question', model=tag, base_url='http://localhost:1')
+        assert classifier.call_args.kwargs['reasoning'] == check_mode
+        budget = classifier.call_args.kwargs['num_predict']
+        assert 40 < budget <= get_settings().llm_output_tokens if check_mode else budget == 40
+        classifier.return_value.invoke.return_value = AIMessage(content='', additional_kwargs={'reasoning_content': '{"safe": true}'})
+        with pytest.raises(SafetyError):
+            moderate('a question', model=tag, base_url='http://localhost:1')
+
+    message = AIMessage(content='Answer', additional_kwargs={'reasoning_content': 'internal', 'other': 'kept'})
+    raw = ChatResult(generations=[ChatGeneration(message=message)])
+    with patch('app.llm.moderate'), patch('langchain_ollama.ChatOllama._generate', return_value=raw):
+        chunk = next(model.stream([HumanMessage(content='Question')]))
+        assert chunk.content == 'Answer'
+        assert chunk.additional_kwargs == {'other': 'kept'}
