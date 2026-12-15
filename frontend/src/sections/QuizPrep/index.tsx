@@ -1,4 +1,4 @@
-import { useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { StudyExport } from '../../components/StudyExport';
 import { api, ApiError } from "../../api/client";
 import { useModelContext } from "../../context/ModelContext";
@@ -15,27 +15,53 @@ import {
 import sectionStyles from "../Section.module.css";
 import styles from "./QuizPrep.module.css";
 
+function normalize(text: string) {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function QuizPrep() {
   const { selected } = useModelContext();
   const [state, dispatch] = useReducer(quizReducer, initialState);
-  const [requested, setRequested] = useState(0);
+  const [plan, setPlan] = useState<(SetupValues & { model?: string }) | null>(null);
+  const requested = plan?.n ?? 0;
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const cancel = () => {
+    pending.current?.abort();
+    pending.current = null;
+    setGenerating(false);
+  };
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const generate = async (v: SetupValues) => {
+  const generate = async (v: SetupValues, append = false) => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const previous = append ? state.questions.map(q => q.question) : [];
+    const model = append ? plan?.model : selected || undefined;
     setGenerating(true);
     setError(null);
     try {
       const questions = await api.quizGenerate({
         source: v.source, topic: v.topic,
         question_type: v.questionType,
-        n: v.n,
+        n: v.n - previous.length,
+        exclude_questions: append ? previous : undefined,
         difficulty: v.difficulty,
         exam_type: v.examType,
-        model: selected || undefined,
-      });
-      if (!questions.length) {
+        model,
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      const seen = new Set(previous.map(normalize));
+      const fresh = questions.filter(({ question }) => {
+        const key = normalize(question);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, v.n - previous.length);
+      if (!fresh.length) {
         setError(
           "No questions generated. Make sure your material covers this topic.",
         );
@@ -47,12 +73,15 @@ export function QuizPrep() {
         difficulty: v.difficulty,
         examType: v.examType,
       };
-      setRequested(v.n);
-      dispatch({ type: "START", questions, config });
+      setPlan({ ...v, model });
+      dispatch(append ? { type: "APPEND", questions: fresh } : { type: "START", questions: fresh, config });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Generation failed.");
+      if (!controller.signal.aborted) setError(e instanceof ApiError ? e.message : "No new questions arrived. Check your connection.");
     } finally {
-      setGenerating(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        setGenerating(false);
+      }
     }
   };
 
@@ -69,7 +98,7 @@ export function QuizPrep() {
         correct_answer: correct,
         student_answer: studentAnswer,
         question_type: qType,
-        model: selected || undefined,
+        model: plan?.model,
       });
       dispatch({
         type: "SUBMIT",
@@ -100,6 +129,14 @@ export function QuizPrep() {
           {state.questions.length > 0 && state.questions.length < requested && <p role="status">
             {state.questions.length} of {requested} questions were ready. Only these count toward your score.
           </p>}
+          {plan && state.questions.length > 0 && state.questions.length < requested && !generating &&
+            <button className={styles.secondary} onClick={() => void generate(plan, true)}>
+              Generate remaining {requested - state.questions.length} · may use credits
+            </button>}
+          {generating && <button className={styles.secondary} onClick={cancel}>
+            Stop waiting · work already started may use credits
+          </button>}
+          {error && state.phase !== 'setup' && <div role="alert" className={styles.error}>{error}</div>}
           {state.questions.length > 0 && <StudyExport title={state.config?.topic || 'Practice exam'} questions={state.questions} />}
           {state.phase === "setup" && (
             <SetupPanel
@@ -119,7 +156,7 @@ export function QuizPrep() {
                 submitting={submitting}
                 onSubmit={submitAnswer}
               />
-              {error && <div className={styles.error}>{error}</div>}
+
             </>
           )}
 
@@ -137,7 +174,7 @@ export function QuizPrep() {
               answers={state.answers}
               topic={state.config?.topic ?? ""}
               onRetake={() => dispatch({ type: "RETAKE" })}
-              onNew={() => dispatch({ type: "RESET" })}
+              onNew={() => { cancel(); setPlan(null); setError(null); dispatch({ type: "RESET" }); }}
             />
           )}
         </div>

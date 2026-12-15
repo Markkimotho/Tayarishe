@@ -37,8 +37,15 @@ it('reports a short quiz and sends the chosen file to generation', async () => {
   await pick();
   await userEvent.type(screen.getByLabelText('Topic'), 'Force');
   await userEvent.click(screen.getByRole('button', { name: 'Generate quiz' }));
-  expect(generate).toHaveBeenCalledWith(expect.objectContaining({ source: 'Physics.pdf' }));
+  expect(generate).toHaveBeenCalledWith(expect.objectContaining({ source: 'Physics.pdf' }), expect.any(AbortSignal));
   expect(await screen.findByText(/1 of 10 questions were ready/)).toBeInTheDocument();
+  generate.mockResolvedValueOnce([{ type: 'mcq', question: 'UNIT of  force?', correct: 'A' },
+    { type: 'mcq', question: 'Unit of energy?', correct: 'B' }]);
+  await userEvent.click(screen.getByRole('button', { name: /Generate remaining 9/ }));
+  expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({
+    n: 9, source: 'Physics.pdf', exclude_questions: ['Unit of force?'],
+  }), expect.any(AbortSignal));
+  expect(await screen.findByText(/2 of 10 questions were ready/)).toBeInTheDocument();
 });
 
 it('opens a partial deck with an accurate count', async () => {
@@ -51,4 +58,14 @@ it('opens a partial deck with an accurate count', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
   expect(generate).toHaveBeenCalledWith(expect.objectContaining({ source: 'Physics.pdf' }));
   expect(open).toHaveBeenCalledWith('deck', expect.stringContaining('1 of 10 requested cards'));
+});
+
+it('cancels the generation request and allows another attempt', async () => {
+  const generate = vi.spyOn(api, 'quizGenerate').mockImplementation(() => new Promise(() => {}));
+  render(<MemoryRouter><QuizPrep /></MemoryRouter>);
+  await userEvent.type(screen.getByLabelText('Topic'), 'Force');
+  await userEvent.click(screen.getByRole('button', { name: 'Generate quiz' }));
+  await userEvent.click(screen.getByRole('button', { name: /Stop waiting/ }));
+  expect(generate.mock.calls[0][1]?.aborted).toBe(true);
+  expect(screen.getByRole('button', { name: 'Generate quiz' })).toBeEnabled();
 });

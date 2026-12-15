@@ -32,6 +32,7 @@ export interface QuizState {
 
 export type QuizAction =
   | { type: "START"; questions: QuizQuestion[]; config: QuizConfig }
+  | { type: "APPEND"; questions: QuizQuestion[] }
   | { type: "SUBMIT"; record: AnswerRecord }
   | { type: "NEXT" }
   | { type: "RETAKE" }
@@ -56,6 +57,14 @@ export function quizReducer(state: QuizState, action: QuizAction): QuizState {
         answers: [],
         lastResult: null,
         config: action.config,
+      };
+
+    case "APPEND":
+      if (!state.questions.length || !action.questions.length) return state;
+      return {
+        ...state,
+        questions: [...state.questions, ...action.questions],
+        phase: state.phase === "results" ? "question" : state.phase,
       };
 
     case "SUBMIT":

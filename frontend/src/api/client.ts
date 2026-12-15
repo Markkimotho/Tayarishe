@@ -87,6 +87,7 @@ export const api = {
   kbRetryJob: (id: string) => request<IngestionJob>(`/api/kb/jobs/${id}/retry`, { method: 'POST' }),
 
   quizGenerate: (body: {
+    exclude_questions?: string[];
     source?: string;
     profile?: PromptProfile;
     topic: string;
@@ -95,8 +96,9 @@ export const api = {
     difficulty: Difficulty;
     exam_type: string;
     model?: string;
-  }) =>
+  }, signal?: AbortSignal) =>
     request<QuizQuestion[]>("/api/quiz/generate", {
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
       method: "POST",
       body: JSON.stringify(body),
     }),
