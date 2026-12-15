@@ -45,6 +45,23 @@ cheap model, and each one is metered.
   Please retry." (HTTP 503, or an SSE error frame). No usage is recorded for a failed call.
 - `/health/ready` reports `gateway`, `chat_model`, `embedding_model`, and `vectorstore`.
 
+## Offer a larger model
+
+For a hosted installation, configure a learner-facing route in the gateway,
+grant the application access and [publish its prices](billing.md#verify-prices-in-model-info)
+before making it available. Confirm the alias appears in the authenticated
+`/api/models` catalogue with the expected tier and a metered example. Test
+generation, grading, tool support and fallback behavior on the intended provider.
+A local comparison tag only illustrates hardware for a similar task. It does
+not identify the gateway provider or guarantee parameter count.
+
+On a self-hosted installation, use the web picker to pull one tag at a time.
+The larger choices in `app/model_profiles.py` are opt-in. They do not expand
+automatic parallel analysis or change the default. Confirm the tag loads and
+check time to first reply with the intended context and concurrency. Inspect
+`ollama ps` for CPU offload. Check that structured generation and safety
+verdicts complete within the configured token and time budgets.
+
 ## Check a deployment
 
 ```bash

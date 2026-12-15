@@ -4,8 +4,7 @@ description: Operate the credit ledger, prices, starter credits, scheduled safet
 # Billing and credits
 
 Hosted deployments charge learners per use from a prepaid credit balance. The
-`services/billing` service owns every balance. The app never does money arithmetic: it
-asks billing to reserve credits before a model action, then reports the real token usage so
+`services/billing` service owns every balance. The app asks billing to reserve credits before a model action, then reports the real token usage so
 billing can price and charge it.
 
 ## How one action is charged
@@ -21,6 +20,24 @@ billing can price and charge it.
 One credit is $0.001. Open models cost 1.5 times provider cost, premium models 1.25 times.
 Prices live in `billing.prices` (seeded from `billing/prices.seed.yaml`) and are versioned; every
 charge records the version it used.
+
+## Verify prices in Model info
+
+With hosted billing enabled, the app reads one authenticated `/v1/prices` snapshot
+per catalogue request. Only learner rates for selectable models reach the clients.
+For the uncached example, multiply the input rate by 2,500 and the output rate by
+600, sum the two, apply the published multiplier and round up once to integer
+micros. Divide by 1,000 for credits. Verify against `/v1/estimate` using the
+same tokens and price version. No funds move when a learner opens the picker.
+Missing or invalid rates show as unavailable. The billing service remains the
+authority for holds and settlement.
+
+For [#106](https://github.com/Markkimotho/Tayarishe/issues/106), start a premium
+Coach session on a test account. Switch the default to an open model. Resume the
+session and verify that the hold uses the saved premium alias, even if the
+client sends another choice. Check that starter credits alone cannot pay for
+that grade. Repeat with an open session and a premium default. Verify the
+ledger after a completed grade, a retry and a duplicate submission.
 
 ## Rules the ledger enforces
 
