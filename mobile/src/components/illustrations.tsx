@@ -1,9 +1,4 @@
-/**
- * Result illustrations, drawn with views in the brand palette (no third-party art, nothing to credit).
- * Each one lands with a short rise (lead of its group) and then idles gently: stars twinkle, leaves
- * sway. Loops are slow, small and stop entirely under reduced motion.
- * Decorative: hidden from screen readers; the headline next to them carries the meaning.
- */
+import { StudyArt } from '@/components/study-art';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -34,7 +29,8 @@ function useIdle(period: number, delay = 600): SharedValue<number> {
 }
 
 function Frame({ size, children, backdrop }: { size: number; children: ReactNode; backdrop: readonly [string, string] }) {
-  return <Animated.View entering={land} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+  const reduced = useReducedMotion();
+  return <Animated.View entering={reduced ? undefined : land} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
     <LinearGradient colors={backdrop} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }}
       style={{ position: 'absolute', width: size * 0.9, height: size * 0.9, borderRadius: size }} />
@@ -56,20 +52,7 @@ export function TrophyArt({ size = 160 }: { size?: number }) {
   const u = size / 160;
   const bob = useAnimatedStyle(() => ({ transform: [{ translateY: interpolate(t.get(), [0, 1], [0, -4 * u]) }] }));
   return <Frame size={size} backdrop={['#fff1d6', '#dbf4e8']}>
-    <Animated.View style={[{ alignItems: 'center' }, bob]}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-        <View style={[styles.handle, { width: 26 * u, height: 30 * u, borderWidth: 6 * u, marginRight: -10 * u, marginTop: 6 * u }]} />
-        <LinearGradient colors={['#ffd36b', '#f29d16']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={{ width: 66 * u, height: 58 * u, borderTopLeftRadius: 8 * u, borderTopRightRadius: 8 * u, borderBottomLeftRadius: 33 * u, borderBottomRightRadius: 33 * u, alignItems: 'center', justifyContent: 'center' }}>
-          <View style={{ position: 'absolute', left: 10 * u, top: 8 * u, width: 9 * u, height: 26 * u, borderRadius: 5 * u, backgroundColor: 'rgba(255,255,255,0.45)' }} />
-          <Icon name={{ ios: 'star.fill', android: 'star' }} size={22 * u} color="#ffffff" />
-        </LinearGradient>
-        <View style={[styles.handle, { width: 26 * u, height: 30 * u, borderWidth: 6 * u, marginLeft: -10 * u, marginTop: 6 * u }]} />
-      </View>
-      <View style={{ width: 12 * u, height: 14 * u, backgroundColor: '#e08a0e' }} />
-      <View style={{ width: 44 * u, height: 8 * u, borderRadius: 4 * u, backgroundColor: '#f29d16' }} />
-      <View style={{ width: 64 * u, height: 16 * u, borderRadius: 5 * u, backgroundColor: '#156b4d', marginTop: 2 * u }} />
-    </Animated.View>
+    <Animated.View style={bob}><StudyArt name="trophy" size={size * .94} /></Animated.View>
     <Twinkle t={t} phase={0} size={18 * u} color="#f29d16" style={{ top: 22 * u, left: 30 * u }} />
     <Twinkle t={t} phase={0.33} size={14 * u} color="#1fa774" style={{ top: 40 * u, right: 26 * u }} />
     <Twinkle t={t} phase={0.66} size={11 * u} color="#2f6fe4" style={{ bottom: 36 * u, left: 24 * u }} />
@@ -80,24 +63,9 @@ export function TrophyArt({ size = 160 }: { size?: number }) {
 export function SproutArt({ size = 160 }: { size?: number }) {
   const t = useIdle(3200);
   const u = size / 160;
-  const sway = useAnimatedStyle(() => ({ transform: [{ rotateZ: `${interpolate(t.get(), [0, 1], [-4, 4])}deg` }] }));
-  const leaf = (flip: 1 | -1, scale: number) => ({
-    width: 34 * u * scale, height: 18 * u * scale, backgroundColor: flip === 1 ? '#1fa774' : '#3fd29a',
-    borderTopLeftRadius: flip === 1 ? 2 : 18 * u, borderBottomRightRadius: flip === 1 ? 2 : 18 * u,
-    borderTopRightRadius: flip === 1 ? 18 * u : 2, borderBottomLeftRadius: flip === 1 ? 18 * u : 2,
-  });
-  return <Frame size={size} backdrop={['#dbf4e8', '#e3edff']}>
-    <View style={{ alignItems: 'center', marginTop: 20 * u }}>
-      <Animated.View style={[{ alignItems: 'center', transformOrigin: 'bottom' }, sway]}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginBottom: -4 * u }}>
-          <View style={[leaf(-1, 1), { transform: [{ rotateZ: '-28deg' }], marginRight: -2 * u }]} />
-          <View style={[leaf(1, 1.15), { transform: [{ rotateZ: '24deg' }], marginLeft: -2 * u, marginBottom: 10 * u }]} />
-        </View>
-        <View style={{ width: 5 * u, height: 30 * u, borderRadius: 3 * u, backgroundColor: '#156b4d' }} />
-      </Animated.View>
-      <View style={{ width: 70 * u, height: 12 * u, borderRadius: 4 * u, backgroundColor: '#c63c2b' }} />
-      <LinearGradient colors={['#f8624d', '#c63c2b']} style={{ width: 56 * u, height: 40 * u, borderBottomLeftRadius: 14 * u, borderBottomRightRadius: 14 * u }} />
-    </View>
+  const sway = useAnimatedStyle(() => ({ transform: [{ rotateZ: `${interpolate(t.get(), [0, 1], [0, 4])}deg` }] }));
+  return <Frame size={size} backdrop={['#def8e1', '#fff2d9']}>
+    <Animated.View style={sway}><StudyArt name="sprout" size={size * .94} /></Animated.View>
     <Twinkle t={t} phase={0} size={14 * u} color="#1fa774" style={{ top: 30 * u, right: 34 * u }} />
     <Twinkle t={t} phase={0.5} size={11 * u} color="#f29d16" style={{ top: 52 * u, left: 30 * u }} />
   </Frame>;
@@ -133,6 +101,5 @@ function Dot({ index, count, progress, color, track, x, y }: { index: number; co
 
 const styles = StyleSheet.create({
   abs: { position: 'absolute' },
-  handle: { borderRadius: 999, borderColor: '#f2b13c', backgroundColor: 'transparent' },
   dot: { position: 'absolute', width: 8, height: 8, borderRadius: 4 },
 });

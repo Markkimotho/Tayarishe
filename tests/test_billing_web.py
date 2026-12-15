@@ -126,3 +126,23 @@ def test_store_receipt_uses_request_workspace_and_fails_closed(billing, monkeypa
     assert seen == [('local', 'abc')]
     assert client.post(path, json={'transaction_id': 'delayed'}).status_code == 503
     assert client.post(path, json={'transaction_id': ''}).status_code == 422
+
+
+def test_balance_preserves_fractional_credits_and_small_holds(billing, monkeypatch):
+    monkeypatch.setattr(billing_client.BillingClient, 'balance', lambda self, workspace: {
+        'available_micros': 1051, 'reserved_micros': 1, 'starter_micros': 975,
+    })
+    balance = client.get('/api/billing/balance').json()
+    assert balance['available_credits'] == 1.051
+    assert balance['reserved_credits'] == 0.001
+    assert balance['starter_credits'] == 0.975
+
+
+def test_history_skips_an_entire_page_of_internal_holds(billing):
+    billing.history_rows = [
+        dict(id=i, amount_micros=0, hold_micros=100, kind='reserve' if i > 1 else 'refund', ref=f'r{i}',
+             price_version=1, created_at='2026-11-17T00:00:00Z') for i in range(5, 0, -1)
+    ]
+    page = client.get('/api/billing/history?limit=2').json()
+    assert [item['id'] for item in page['entries']] == [1]
+    assert page['next_before_id'] is None

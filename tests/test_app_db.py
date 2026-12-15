@@ -91,3 +91,20 @@ def test_cold_start_publishes_one_ready_pool(monkeypatch):
     factory.assert_called_once()
     candidate.wait.assert_called_once()
     candidate.close.assert_not_called()
+
+
+def test_vector_probe_is_read_only_and_preserves_search_settings():
+    with db.transaction() as conn:
+        conn.execute('SET TRANSACTION READ ONLY')
+        conn.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
+        migrate_db.check_vector(conn)
+        assert conn.execute("SELECT current_setting('hnsw.iterative_scan') AS mode").fetchone()['mode'] == 'strict_order'
+
+
+def test_vector_probe_rejects_new_catalog_with_old_library():
+    from unittest.mock import Mock
+
+    conn = Mock()
+    conn.execute.return_value.fetchone.side_effect = [{'extversion': '0.8.7'}, None]
+    with pytest.raises(RuntimeError, match='server library'):
+        migrate_db.check_vector(conn)

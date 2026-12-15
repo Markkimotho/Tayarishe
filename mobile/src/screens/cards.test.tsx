@@ -104,3 +104,23 @@ test('a slow first load does not tell the learner that their collection is empty
   expect(await screen.findByText('No decks yet.')).toBeTruthy();
   expect(screen.queryByLabelText('Loading decks')).toBeNull();
 });
+
+test('retry a failed library read without presenting a false empty state', async () => {
+  (getJson as jest.Mock).mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+    decks: [{ id: 'd1', name: 'Biology', card_count: 2 }],
+  });
+  await render(<Cards />);
+  const retry = await screen.findByRole('button', { name: 'Retry loading decks' });
+  expect(screen.queryByText('No decks yet.')).toBeNull();
+  await fireEvent.press(retry);
+  expect(await screen.findByText('Biology')).toBeTruthy();
+  expect(screen.queryByText('Offline')).toBeNull();
+});
+
+test('open a deck without leaving the screen after retrying an uncached read', async () => {
+  (getJson as jest.Mock).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(deck);
+  await render(<GestureHandlerRootView><DeckStudy id="d1" /></GestureHandlerRootView>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Retry opening deck' }));
+  expect(await screen.findByText('1 / 2')).toBeTruthy();
+  expect(screen.queryByText('Unavailable')).toBeNull();
+});

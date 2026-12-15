@@ -1,3 +1,4 @@
+import { StudyArt } from '@/components/study-art';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
@@ -37,6 +38,38 @@ const isActive = (j: Job) => j.state === 'running' || j.state === 'pending';
 const newThread = () => Math.random().toString(36).slice(2, 12);
 const greeting = (hour: number) => hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 const ENTER_BUBBLE = FadeInDown.duration(150).easing(EASE_OUT).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] });
+
+function ScanPreview({ job }: { job: Job }) {
+  const [preview, setPreview] = useState<{ text: string; possible_labels: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const check = async () => {
+    if (preview) { setPreview(null); return; }
+    setFailed(false);
+    setLoading(true);
+    try {
+      setPreview(await getJson<{ text: string; possible_labels: string }>(
+        `/api/kb/jobs/${encodeURIComponent(job.id)}/preview`));
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <>
+    <Button variant="secondary" busy={loading} label={preview ? 'Hide extracted text' :
+      `Check extracted text from ${job.source || 'scan'}`} onPress={() => void check()} />
+    {failed && <Notice kind="error" text="Could not load this scan. Check your connection or upload a clearer copy." />}
+    {preview && <>
+      <Body muted>First excerpt only. Check symbols and numbers against your original before practising.</Body>
+      <Body>{preview.text}</Body>
+      {!!preview.possible_labels && <>
+        <Body muted>Unverified labels · excluded from practice</Body>
+        <Body>{preview.possible_labels}</Body>
+      </>}
+    </>}
+  </>;
+}
 
 export function Study() {
   const colors = useTheme();
@@ -225,7 +258,7 @@ export function Study() {
     }} />}
 
     {messages.length === 0 ? <Card tone="soft" accent={accent} style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: gradient[0] }]}><Icon name={current.icon} size={26} color="#ffffff" /></View>
+      <StudyArt name={mode} />
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{current.hint}</Text>
       <View style={styles.ideas}>
         {ideas.map(idea => <PressableScale key={idea} onPress={() => setInput(idea)} accessibilityLabel={`Use suggestion: ${idea}`}
@@ -239,7 +272,7 @@ export function Study() {
       {m.role === 'you'
         ? <View style={[styles.mine, { backgroundColor: gradient[0] }]}><Text style={styles.mineText}>{m.text}</Text></View>
         : <View style={styles.palRow}>
-          <View style={[styles.avatar, { backgroundColor: colors.brand }]}><View style={[styles.avatarInner, { backgroundColor: colors.mint }]} /></View>
+          <StudyArt name="mark" size={32} />
           <View style={[styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {m.text ? <AnswerMarkdown text={m.text} dark={dark} />
               : busy && i === messages.length - 1 ? <Typing color={ink} /> : null}
@@ -266,6 +299,7 @@ export function Study() {
         {job.state === 'completed' && <Body>{(job.result?.chunks_added ?? 0) > 0
           ? `Indexed · ${job.result?.chunks_added} new chunks.`
           : 'No new text indexed. Check existing sources or try a clearer copy.'}</Body>}
+        {job.state === 'completed' && job.result?.ocr_preview && <ScanPreview job={job} />}
         {job.state === 'failed' && <>
           <Notice kind="error" text={job.error || 'Indexing failed.'} />
           <Button label={`Retry indexing ${job.source || job.id.slice(0, 8)}`} disabled={uploading} onPress={() => {
@@ -322,7 +356,6 @@ const styles = StyleSheet.create({
   todayTitle: { fontFamily: Fonts.heading, fontSize: 18 },
   todayDetail: { fontFamily: Fonts.body, fontSize: 15, marginBottom: 6 },
   empty: { alignItems: 'center', gap: 14, paddingVertical: 24 },
-  emptyIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '-6deg' }] },
   emptyTitle: { fontFamily: Fonts.heading, fontSize: 18, textAlign: 'center' },
   ideas: { alignSelf: 'stretch', gap: 8 },
   idea: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.md, borderWidth: StyleSheet.hairlineWidth },
@@ -330,8 +363,6 @@ const styles = StyleSheet.create({
   mine: { alignSelf: 'flex-end', maxWidth: '85%', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, borderBottomRightRadius: 6 },
   mineText: { color: '#ffffff', fontFamily: Fonts.body, fontSize: 17, lineHeight: 23 },
   palRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  avatar: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', transform: [{ rotateZ: '45deg' }], marginTop: 4 },
-  avatarInner: { width: 13, height: 13, borderRadius: 3 },
   theirs: { flex: 1, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 20, borderTopLeftRadius: 6, borderWidth: StyleSheet.hairlineWidth, gap: 8 },
   sources: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sourcesText: { fontFamily: Fonts.bodySemi, fontSize: 13 },

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Flashcard } from "../../api/types";
-import { FlipCard } from "./FlipCard";
+import { ArrowLeft, Check, Undo2 } from "lucide-react";
+import { StudyArt } from "../../components/StudyArt";
+import { FlipCard, type StudyControls } from "./FlipCard";
 import styles from "./Flashcards.module.css";
 
 interface Props {
@@ -19,7 +21,9 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 export function StudyMode({ deckName, cards, onExit }: Props) {
-  const order = useMemo(() => shuffle(cards), [cards]);
+  const controls = useRef<StudyControls>(null);
+  const [order, setOrder] = useState(() => shuffle(cards));
+  const [missed, setMissed] = useState<Flashcard[]>([]);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [known, setKnown] = useState(0);
@@ -31,6 +35,7 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
   const next = useCallback(
     (gotIt: boolean) => {
       if (gotIt) setKnown((k) => k + 1);
+      else setMissed(list => [...list, current]);
       if (idx + 1 >= total) {
         setDone(true);
       } else {
@@ -38,10 +43,12 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
         setFlipped(false);
       }
     },
-    [idx, total],
+    [idx, total, current],
   );
 
-  const restart = () => {
+  const restart = (round: Flashcard[]) => {
+    setOrder(shuffle(round));
+    setMissed([]);
     setIdx(0);
     setFlipped(false);
     setKnown(0);
@@ -50,31 +57,33 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (done || e.repeat) return;
+      if (done || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
       const target = e.target as HTMLElement | null;
       // Native controls own Enter/Space; global shortcuts must not hijack Exit,
       // model selection, or text editing elsewhere in the workspace.
-      if (target?.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
+      const cardArrow = target?.closest('[data-flipped]') && ['ArrowRight', 'ArrowLeft'].includes(e.key);
+      if (!cardArrow && target?.closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
       if (e.code === "Space") {
         e.preventDefault();
-        setFlipped((f) => !f);
+        controls.current?.flip();
       } else if (e.key === "ArrowRight" || e.key === "Enter") {
         e.preventDefault();
-        next(true);
+        controls.current?.decide(true);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        next(false);
+        controls.current?.decide(false);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [done, next]);
+  }, [done]);
 
-  if (done) {
+  if (done || !current) {
     const pct = total ? Math.round((known / total) * 100) : 0;
     return (
       <div className={styles.studyDone}>
-        <div className={styles.doneScore}>{pct}%</div>
+        <StudyArt name={pct >= 70 ? "trophy" : "sprout"} size={126} />
+        <div role="status" className={styles.doneScore}>{pct}%</div>
         <div className={styles.doneSub}>
           You knew {known} of {total} cards in “{deckName}”
         </div>
@@ -82,7 +91,10 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
           <button type="button" className={styles.secondary} onClick={onExit}>
             Back to deck
           </button>
-          <button type="button" className={styles.primary} onClick={restart}>
+          {!!missed.length && <button type="button" className={styles.primary} onClick={() => restart(missed)}>
+            Review missed ({missed.length})
+          </button>}
+          <button type="button" className={missed.length ? styles.secondary : styles.primary} onClick={() => restart(cards)}>
             Study again
           </button>
         </div>
@@ -94,8 +106,9 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
     <div className={styles.study}>
       <div className={styles.studyTop}>
         <button type="button" className={styles.linkBtn} onClick={onExit}>
-          ← Exit
+          <ArrowLeft size={18} aria-hidden /> Exit
         </button>
+        <strong className={styles.studyName}>{deckName}</strong>
         <span className={styles.studyCounter} role="status">
           {idx + 1} / {total} · known {known}
         </span>
@@ -107,32 +120,28 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
         />
       </div>
 
-      <FlipCard
-        cardId={current.id}
-        front={current.front}
-        back={current.back}
-        flipped={flipped}
-        onFlip={() => setFlipped((f) => !f)}
-      />
+      <FlipCard key={current.id} controls={controls} card={current} waiting={order[idx + 1]}
+        flipped={flipped} onFlip={() => setFlipped(f => !f)} onAnswer={next} />
 
       <div className={styles.studyControls}>
         <button
           type="button"
           className={styles.again}
-          onClick={() => next(false)}
+          onClick={() => controls.current?.decide(false)}
         >
-          Again
+          <Undo2 size={20} aria-hidden /> Again
         </button>
         <button
           type="button"
           className={styles.gotIt}
-          onClick={() => next(true)}
+          onClick={() => controls.current?.decide(true)}
         >
-          Got it
+          <Check size={20} aria-hidden /> Got it
         </button>
       </div>
       <p className={styles.kbdHint}>
-        Space to flip · ← Again · → / Enter to advance
+        Swipe left to practise again or right if you knew it.
+        <span> Space to flip · ← Again · → Got it</span>
       </p>
     </div>
   );

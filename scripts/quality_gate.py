@@ -38,14 +38,16 @@ def run(live=False, model=None):
         report.update(passed=True, checks=len(data['cases']),
                       note='Dataset/schema gate only. Model quality has NOT been measured.')
         return report
+    settings = get_settings()
+    if settings.inference_backend != 'ollama':
+        raise ValueError('This live gate requires the isolated Ollama backend')
     import httpx
     from app.embeddings import get_embeddings
-    from app.llm import ChatOllama
+    from app.llm import chat_model
     from app.prompts import QA_PROMPT
     from app.quiz import generate_questions
     from app.flashcards import generate_cards
     from langchain_chroma import Chroma
-    settings = get_settings()
     model = model or settings.ollama_model
     tags = httpx.get(f'{settings.ollama_base_url}/api/tags', timeout=5).json()['models']
     selected = next((t for t in tags if t['name'] == model), None)
@@ -55,11 +57,13 @@ def run(live=False, model=None):
                   embedding_digest=next((t.get('digest') for t in tags if t['name'] in (
                       settings.ollama_embedding_model, settings.ollama_embedding_model + ':latest')), None),
                   ollama_version=httpx.get(f'{settings.ollama_base_url}/api/version', timeout=5).json())
+    if not report['embedding_digest']:
+        raise RuntimeError('Requested embedding model is not installed')
     with tempfile.TemporaryDirectory(prefix='tayarishe-eval-') as temp:
         store = Chroma(collection_name='quality-golden', persist_directory=temp, embedding_function=get_embeddings())
         store.add_documents(docs)
         retriever = store.as_retriever(search_kwargs={'k': 2})
-        llm = ChatOllama(model=model, base_url=settings.ollama_base_url, temperature=0)
+        llm = chat_model(model=model, temperature=0)
         for case in data['cases']:
             retrieved = retriever.invoke(case['question'])
             sources = [d.metadata['source'] for d in retrieved]

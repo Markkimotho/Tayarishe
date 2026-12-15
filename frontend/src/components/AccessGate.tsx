@@ -1,3 +1,4 @@
+import { StudyArt } from "./StudyArt";
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiFetch, setAccessKey, setTokenProvider, setUnauthorizedHandler } from '../api/access';
 import { configureSession, session, type WebAuthConfig } from '../auth/session';
@@ -20,7 +21,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       if (!r.ok) throw new Error('Could not check workspace access. Reload to retry.');
       const status: Status = await r.json();
       if (cancelled) return;
-      if (!status.enabled) return setState('open');
+      if (!status.enabled) { setAccessKey(''); return setState('open'); }
       if (status.mode !== 'oidc') return setState('locked');
       if (!status.web?.client_id) {
         setError('Sign-in is not set up yet. Ask the administrator to finish the sign-in configuration.');
@@ -28,7 +29,6 @@ export function AccessGate({ children }: { children: ReactNode }) {
       }
       configureSession(status.web);
       setUnauthorizedHandler(() => {
-        setTokenProvider(null);
         setNotice('Your session ended. Sign in again to continue.');
         setState('signin');
       });
@@ -50,7 +50,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         setState('signin');
       }
     })().catch(() => { if (!cancelled) setState('unavailable'); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; setUnauthorizedHandler(null); setTokenProvider(null); };
   }, [attempt]);
 
   if (state === 'unavailable') return <main className="access-page"><section className="access-card">
@@ -67,10 +67,10 @@ export function AccessGate({ children }: { children: ReactNode }) {
       <h1>Study deeply.<br />Prepare confidently.</h1>
       <p>Sign in to keep your notes, decks and progress in one place, on the web and on your phone.</p>
       <ul className="access-promises" aria-label="What you get">
-        <li data-tone="blue"><span aria-hidden>✦</span>Answers from your own notes, with sources</li>
-        <li data-tone="amber"><span aria-hidden>✦</span>Flashcards and quizzes that explain</li>
-        <li data-tone="green"><span aria-hidden>✦</span>Exam and interview practice with a coach</li>
-        <li data-tone="coral"><span aria-hidden>✦</span>Track your progress as you study</li>
+        <li><StudyArt name="notes" size={36} />Answers from your own notes, with sources</li>
+        <li><StudyArt name="cards" size={36} />Flashcards and quizzes that explain</li>
+        <li><StudyArt name="tutor" size={36} />Exam and interview practice with a coach</li>
+        <li><StudyArt name="trophy" size={36} />Track your progress as you study</li>
       </ul>
       {notice && <p role="status">{notice}</p>}
       <button type="button" disabled={busy || !!error && error.startsWith('Sign-in is not set up')}

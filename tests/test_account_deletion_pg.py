@@ -85,8 +85,9 @@ def test_deleting_through_the_api_on_postgres(pg, monkeypatch):
         alice, bob = oidc.workspace_for(issuer.issuer, 'alice'), oidc.workspace_for(issuer.issuer, 'bob')
         fill(alice)
         fill(bob)
-        response = client.delete('/api/account', headers={'Authorization': f"Bearer {issuer.sign(sub='alice')}"})
-        assert response.status_code == 204
+        headers = {'Authorization': f"Bearer {issuer.sign(sub='alice')}"}
+        assert client.delete('/api/account', headers=headers).status_code == 204
+        assert client.post('/api/chat/stream', headers=headers, json={'question': 'hi'}).status_code == 401
         assert rows(pg, alice) == dict.fromkeys(TABLES, 0) and all(n >= 1 for n in rows(pg, bob).values())
     finally:
         issuer.close()

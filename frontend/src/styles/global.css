@@ -155,15 +155,10 @@ input, textarea { max-width: 100%; }
   box-shadow: 0 10px 22px color-mix(in srgb, var(--blue-deep) 28%, transparent); }
 .access-card button:disabled { opacity: 0.55; }
 .access-brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-heading); font-weight: 700; letter-spacing: -0.02em; }
-.access-logo { width: 26px; height: 26px; border-radius: 8px; background: var(--brand); transform: rotate(45deg); display: grid; place-items: center; }
-.access-logo::after { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--mint); }
+.access-logo { width: 38px; height: 38px; background: url("/favicon.svg") center / contain no-repeat; }
 .access-promises { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 8px; }
 .access-promises li { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: var(--fs-sm); }
-.access-promises span { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
-.access-promises [data-tone="blue"] span { background: var(--blue-soft); color: var(--blue); }
-.access-promises [data-tone="amber"] span { background: var(--amber-soft); color: var(--amber); }
-.access-promises [data-tone="green"] span { background: var(--green-soft); color: var(--green); }
-.access-promises [data-tone="coral"] span { background: var(--coral-soft); color: var(--coral); }
+.access-promises img { flex-shrink: 0; }
 .access-card [role="alert"] { color: var(--error); }
 @media (max-width: 767px) {
   input, textarea, select { font-size: 16px !important; }

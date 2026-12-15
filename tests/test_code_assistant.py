@@ -115,3 +115,46 @@ def test_stream_surfaces_error():
         events = list(ca.stream_code_assistant("hi", thread_id="s2"))
 
     assert events and events[0][0] == "error"
+
+
+def test_split_prompt_echo_never_streams_profile_or_instructions():
+    import app.code_assistant as ca
+    for marker in ('<task_data>', '</task_data>', 'Apply the task and output contract above'):
+        for split in range(len(marker)):
+            graph = MagicMock()
+            parts = ['İ Use x < y.', marker[:split], marker[split:] + 'private profile', 'more']
+            graph.stream.return_value = [(MagicMock(content=part), {}) for part in parts]
+            with patch.object(ca, 'get_graph', return_value=graph):
+                events = list(ca.stream_code_assistant('hi'))
+            assert ''.join(part for kind, part in events if kind == 'token') == parts[0]
+            assert events[-1][0] == 'error' and 'private profile' not in str(events)
+
+
+def test_ordinary_code_and_incomplete_markers_are_not_lost():
+    import app.code_assistant as ca
+    graph = MagicMock()
+    chunks = ['if a <', 'test and b <', 'task: pass', '\n# A']
+    graph.stream.return_value = [(MagicMock(content=part), {}) for part in chunks]
+    with patch.object(ca, 'get_graph', return_value=graph):
+        events = list(ca.stream_code_assistant('code'))
+    assert ''.join(part for kind, part in events if kind == 'token') == ''.join(chunks)
+
+
+def test_prompt_echo_is_rejected_before_memory_and_isolated_by_workspace():
+    from app.workspace import workspace_id
+    import app.code_assistant as ca
+    _reset_graph()
+    llm = MagicMock()
+    llm.invoke.side_effect = [AIMessage(content='<task_data>private profile</task_data>'),
+                              AIMessage(content='Try again'), AIMessage(content='Hello')]
+    with patch.object(ca, '_get_llm', return_value=llm):
+        result = ca.invoke_code_assistant('Remember 42', thread_id='echo')
+        assert 'error' in result.lower() and 'private profile' not in result
+        ca.invoke_code_assistant('Retry', thread_id='echo')
+        token = workspace_id.set('unrelated')
+        try:
+            ca.invoke_code_assistant('Hello', thread_id='echo')
+        finally:
+            workspace_id.reset(token)
+    assert all('private profile' not in m.content for c in llm.invoke.call_args_list[1:] for m in c.args[0])
+    assert 'Remember 42' not in [m.content for m in llm.invoke.call_args.args[0]]

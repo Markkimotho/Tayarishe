@@ -26,6 +26,7 @@ def _collect_stream(path: str, body: dict) -> tuple[str, list[str]]:
             if not line or not line.startswith("data:"):
                 continue
             frame = json.loads(line[5:].strip())
+            assert frame["type"] != "error", "Code reply failed before completion"
             if frame["type"] == "token":
                 text_parts.append(frame["text"])
             elif frame["type"] == "tool":

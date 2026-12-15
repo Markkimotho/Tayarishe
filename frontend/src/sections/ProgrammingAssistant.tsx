@@ -53,7 +53,7 @@ export function ProgrammingAssistant() {
           />
         }
         empty={
-          <EmptyState
+          <EmptyState icon="code"
             title="Programming Assistant"
             description="A coding companion for any language or stack. It writes, explains, and debugs code — no documents needed."
           >

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from app import closures
 from app import db
 from app.config import get_base_settings
 from app.workspace import workspace_id, identity_id
@@ -19,7 +20,7 @@ def _check(settings, in_day: int, in_minute: int) -> None:
 
 def _consume_postgres(settings) -> None:
     workspace, identity, now = workspace_id.get(), identity_id.get(), time.time()
-    with db.transaction() as conn:
+    with closures.writing(workspace) as conn:
         # One learner's requests are checked one at a time, so parallel requests cannot all pass.
         conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (f'usage:{workspace}:{identity}',))
         conn.execute('DELETE FROM app.usage_events WHERE workspace = %s AND identity = %s AND at < %s', (workspace, identity, now - 86400))
@@ -50,4 +51,8 @@ def _consume_sqlite(settings) -> None:
 
 def consume():
     settings = get_base_settings()
-    (_consume_postgres if db.enabled() else _consume_sqlite)(settings)
+    if db.enabled():
+        _consume_postgres(settings)
+    else:
+        with closures.writing(workspace_id.get()):
+            _consume_sqlite(settings)

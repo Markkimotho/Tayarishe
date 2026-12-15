@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate deff8e3](https://github.com/Markkimotho/Tayarishe/commit/deff8e36be5ef1143738e1bdec632d4b15351180) on PR #82. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate c666068](https://github.com/Markkimotho/Tayarishe/commit/c6660684616aebb85e92fa0fca4a83fab821fa0f) on `fix/launch-readiness` after #82 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -8,14 +8,14 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
-| Technical interview preparation | 7/10 | 2+3+2+0 | Written answers, prior turns, bounded probes, constraint changes and targeted feedback in test_coach.py | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
-| Exam simulation | 8/10 | 3+3+2+0 | Barrier and fake clock across SQLite and PostgreSQL, guarded retries, pacing, withheld results and simulated settlement | Exercise two signed devices, process loss, ungradable retries, real settlement and device clock changes. |
-| Adaptive learning | 5/10 | 2+2+1+0 | Subject filter, five attempts per topic in 100 recent sessions, time presets and correction cards | Connect standalone quiz misses, resolve topic aliases and measure improvement on fresh questions. |
-| Document grounding | 7/10 | 2+3+2+0 | PDF through pgvector, filename filter, exact excerpts and real local Qwen retrieval | Verify release embeddings, source versions, OCR, contradictions and whether cited text supports the answer. |
-| AI grading | 6/10 | 2+3+1+0 | Rubric totals, abstention and rejection of invented dimensions and boolean scores in test_rubric.py | Run the 13 live cases per model, then compare partial credit and false passes against a larger human-marked set. |
-| Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, offline cache failures and serialized rapid decisions | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
-| Conversational tutoring | 6/10 | 2+3+1+0 | Mobile mode drafts, buffered cancellation, interrupted text, retry and late frame tests | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
-| Mobile session reliability | 6/10 | 2+3+1+0 | Shared refresh, isolated caches, pending-grade resume, delayed 401 protection and logout races | Persist generation keys across process death. Test live rotation, offline expiry and multiple accounts. |
+| Technical interview preparation | 6/10 | 1+3+2+0 | Scripted reasoning, constraint changes, prior turns, probe recovery and hints. Live binary search pair failed | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
+| Exam simulation | 8/10 | 3+3+2+0 | Barrier and fake clock across SQLite and PostgreSQL, guarded retries, adaptive pacing, withheld results and simulated settlement | Exercise two signed devices, process loss, ungradable retries, real settlement and device clock changes. |
+| Adaptive learning | 6/10 | 2+3+1+0 | Recent attempts, source isolation, label aliases, missed quiz retries and time-aware diagnostics | Persist standalone quiz mistakes into Coach history and measure improvement on unseen questions. |
+| Document grounding | 6/10 | 1+3+2+0 | PDF through pgvector, OCR previews and local Nomic retrieval. Live development answers passed zero of four citation checks | Verify release embeddings, source versions, OCR, contradictions and whether cited text supports the answer. |
+| AI grading | 5/10 | 1+3+1+0 | Strict rubrics pass deterministic tests. Local Qwen failed 11 of 12 paired cases | Run the 13 cases per release model, then compare partial credit and false passes against a larger human-marked set. |
+| Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, offline cache failures, failed read recovery, touch gestures and missed-card review | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
+| Conversational tutoring | 6/10 | 2+3+1+0 | Mode drafts, cancellation, late frames and Code prompt echo protection. Live recall varied across runs | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
+| Mobile session reliability | 6/10 | 2+3+1+0 | Shared refresh, isolated caches, pending-grade resume, delayed 401 protection and login-scoped start recovery on remount | Verify stored keys through process death, live rotation, offline expiry and multiple accounts. |
 | Testing infrastructure | 8/10 | 3+3+2+0 | Four clean suites, JavaScript exports, PostgreSQL restore, real local embeddings and Chromium smoke | Require live model and signed-device gates on the release candidate and keep CI green. |
 | Production readiness | 5/10 | 2+2+1+0 | Release configuration checks, smoke scripts and monitoring overlay | Supply configured environments, rehearse rollback and record go/no-go approvals. |
 
@@ -24,42 +24,142 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
-| Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger tests, exact receipt lookup, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 147 tests, production build, stale authentication isolation and Chromium offline smoke | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
-| Database persistence | 8/10 | 3+3+2+0 | Live disposable PostgreSQL, pgvector, migrations, archive restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
+| Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
+| Web application | 7/10 | 2+3+2+0 | 170 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
 | Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
-| Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed web 401 and obsolete token tests | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
+| Authentication and sessions | 7/10 | 2+3+2+0 | Test issuer, rotating refresh simulation, delayed 401, obsolete tokens and in-flight body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
 | Accessibility | 6/10 | 2+3+1+0 | Shared control labels, focus indicators, accents and 101 gradient samples per theme and accent in contrast.test.ts | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
-| Payment experience | 6/10 | 2+3+1+0 | Persistent receipt lookup, pending state, account switching, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
+| Payment experience | 6/10 | 2+3+1+0 | Exact receipt recovery during catalogue outages, stale balance, holds, failed history, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
 | Backup and disaster recovery | 6/10 | 2+2+2+0 | Two isolated archive restores with data checks and replay | Recover Logto, files, outbox and databases together from encrypted backups. Measure data loss and downtime. |
 | Monitoring and incident response | 5/10 | 2+2+1+0 | Metrics-only access, alert routing configuration and readiness checks | Verify real scrapes and incident delivery, simulate resolution, check native crash symbolication and page an assigned responder. |
-| Performance and scalability | 6/10 | 2+2+2+0 | Staged TCP reads and cold pool initialization | Set service limits and run sustained mixed uploads, inference, grading, billing and worker recovery in staging. |
-| Data lifecycle and deletion | 7/10 | 2+3+2+0 | Durable deletion stage, retry, access block, cleanup and restored closure marker | Race live uploads and settlements against deletion, verify provider removal and test backup retention and re-registration. |
+| Performance and scalability | 6/10 | 2+2+2+0 | 1,160 authenticated TCP reads in four stages, bounded ingestion retries and cold pool initialization | Set service limits and run sustained mixed uploads, inference, grading, billing and worker recovery in staging. |
+| Data lifecycle and deletion | 7/10 | 2+3+2+0 | Durable closure, retries, late-write exclusion, cleanup and restored marker | Race live uploads and settlements against deletion, verify provider removal and test backup retention and re-registration. |
 | Privacy and customer support | 4/10 | 2+1+1+0 | Public help, retained data explanation and link configuration checks | Publish approved privacy and terms pages, confirm actual retention periods and resolve a test ticket through a staffed channel. |
-| AI preparation experience | 6/10 | 2+3+1+0 | Notes selection, four modes, replay keys, partial-set messaging and review controls | Complete real learner journeys with release models, measured cost, time to first question and human scoring. |
+| AI preparation experience | 5/10 | 1+3+1+0 | Notes selection, replay keys, coverage and correction controls. The local model failed quiz generation | Complete real learner journeys with release models, measured cost, time to first question and human scoring. |
 | App Store and Play Store readiness | 4/10 | 2+1+1+0 | Build profiles, release-origin check and exported bundles | Verify signed builds, product mappings, review access, store disclosures, screenshots and submission checks in both consoles. |
 
 ## Technical retrieval
 
-Both local routes used the same synthetic PDF through upload, queue, worker, parsing, indexing and retrieval. Each positive must return the right file, page and sentence. The fixed deterministic test is `test_upload_pdf_to_top_one_retrieval_for_all_seven_topics`. The additional benchmark uses `python -m scripts.technical_retrieval` against its own temporary database.
+The local routes used the same synthetic PDF through upload, queue, worker, parsing, indexing and retrieval. Each positive must return the right file, page and sentence. The fixed deterministic test is `test_upload_pdf_to_top_one_retrieval_for_all_seven_topics`. The additional benchmark uses `python -m scripts.technical_retrieval` against its own temporary database.
 
-| Topic | Expected page | Deterministic rank | Local Qwen rank | Hosted release rank |
-| --- | ---: | ---: | ---: | --- |
-| AI | 1 | 1 | 1 | Unverified |
-| ML | 2 | 1 | 1 | Unverified |
-| C++ | 3 | 1 | 1 | Unverified |
-| C# | 4 | 1 | 1 | Unverified |
-| Go | 5 | 1 | 1 | Unverified |
-| O(n) | 6 | 1 | 1 | Unverified |
-| SQL | 7 | 1 | 1 | Unverified |
+| Topic | Expected page | Deterministic rank | Local Nomic rank | Historical Qwen rank | Hosted release rank |
+| --- | ---: | ---: | ---: | ---: | --- |
+| AI | 1 | 1 | 1 | 1 | Unverified |
+| ML | 2 | 1 | 1 | 1 | Unverified |
+| C++ | 3 | 1 | 1 | 1 | Unverified |
+| C# | 4 | 1 | 1 | 1 | Unverified |
+| Go | 5 | 1 | 1 | 1 | Unverified |
+| O(n) | 6 | 1 | 1 | 1 | Unverified |
+| SQL | 7 | 1 | 1 | 1 | Unverified |
 
-All three local runs achieved **7/7 top one, 7/7 recall at three, 0/3 false matches and 3/3 abstentions** on the reporting benchmark. The real-model data was captured separately at [d839cf0](https://github.com/Markkimotho/Tayarishe/commit/d839cf0ab4d59a3a1f0ae2b51d1d75de5488b27f). Only the service worker and its tests changed between that run and the candidate. The real model was `qwen3-embedding:0.6b` (ID `ac6da0dfba84`) on isolated Ollama 0.18.3. The direct run took 3,842 ms. A second run through the application's OpenAI-compatible gateway adapter against the same local model took 3,461 ms with 1,024 dimensions. These are individual observations with different warm-up conditions.
+At `e8acb6f`, local `nomic-embed-text:latest` on Chroma returned **7/7 first, 7/7 at three, 0/3 false matches and 3/3 abstentions**. The isolated baseline took 1,003 ms. A competing PDF previously put a student's initials ahead of the AI lesson. With the fix, all seven literal queries and all seven expanded names ranked the correct passage first with both files indexed. A second workspace had zero hits across seven queries. The deterministic PostgreSQL contract repeats the competing-source and isolation checks.
+
+At the earlier baseline, three runs achieved **7/7 top one, 7/7 recall at three, 0/3 false matches and 3/3 abstentions** on the reporting benchmark. The real-model data was captured separately at [d839cf0](https://github.com/Markkimotho/Tayarishe/commit/d839cf0ab4d59a3a1f0ae2b51d1d75de5488b27f). Only the service worker and its tests changed between that run and `deff8e3`. More code has changed since. The real model was `qwen3-embedding:0.6b` (ID `ac6da0dfba84`) on isolated Ollama 0.18.3. The direct run took 3,842 ms. A second run through the application's OpenAI-compatible gateway adapter against the same local model took 3,461 ms with 1,024 dimensions. These are individual observations with different warm-up conditions.
 
 A separate exploratory run on the same local model replaced literal terms with artificial intelligence, machine learning, C plus plus, C sharp, Golang, linear time and Structured Query Language. All seven pages still ranked first. A second PDF with 100 ml, ordinary verbs, C, a musical chord, NoSQL and constant time returned 0/7 false matches. A synthetic second owner retrieved zero SQL passages from the first workspace. These observations are outside the suite count.
 
-The default local model `nomic-embed-text` was absent and the default run failed indexing. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
+The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
 
-## Candidate verification
+## Deck and artwork verification at c666068
+
+The hummingbird mark and seven illustrated study icons now ship on both clients. Each local iOS and Android export contained byte-for-byte matches for the seven WebPs, the in-app mark and all 24 portraits.
+
+- Tests first reproduced a false empty library and an editor stuck loading. Both web screens now offer retry. A failed card save preserves the question and answer. Native tests exercised uncached retry in both the library and the deck.
+- Chromium mouse checks covered a short drag, vertical motion, duplicate decisions, both swipe directions and a missed-card round. Touch emulation then reproduced a cancelled horizontal swipe starting on scrollable text. After a CSS fix, the same region accepted vertical scrolling and a subsequent horizontal swipe. The browser regression checks both directions of movement.
+- All seven study illustrations decoded in Chromium with networking disabled after the service worker installed. Android foreground and monochrome shapes matched. The foreground fit within the centre circle of radius 33/108 of the canvas width. All non-background pixels in the maskable web icon fit within the central 80% diameter.
+- The browser recording used synthetic cards. Installed browser, signed phone, launcher mask, screen-reader and frame-time checks are still outstanding. No readiness score changed.
+
+[Quality workflow 49436373557](https://github.com/Markkimotho/Tayarishe/actions/runs/49436373557) passed all four jobs at `c666068`. The application (756), billing (163), web (170) and mobile (141) suites reported **1,230 tests passed, zero failed, zero skipped**. Container startup, PostgreSQL restores, browser checks, both mobile exports and 20 Expo Doctor checks passed. The Python suites reported five warnings. The action runtime warning in #98 remains. The earlier workflow at `12ba273` was superseded by this run after the touch fix. These results exclude live AI evaluation and physical devices.
+
+## Onboarding verification at 10ff7a5
+
+The picker shares 24 transparent Blender renders across the two mobile platforms and the web. Each of the eight characters has three poses. The app uses the saved accent for the background. Existing monograms are retained until changed. No face data or third-party avatar service is involved.
+
+- Chromium exercised all 96 character, pose and colour combinations with touch emulation and reduced motion. The correct tile and preview remained selected after 16 rapid shuffles. Responsive checks covered 320, 375, 768 and 1,440 pixels.
+- A separate local API exercise submitted a synthetic profile after an injected HTTP 503, retried and reopened Account with billing disabled. The saved portrait, subjects and goal survived reload. The avatar shortcut changed only the intended appearance and update timestamp.
+- Two local web tests hit their original five-second timeout during concurrent native compilation. All 166 passed with two workers and unchanged timeouts. Mobile lint, type checking and all 139 tests passed. File hashes matched all 24 source images in each of the web, iOS and Android exports.
+- [The first CI run](https://github.com/Markkimotho/Tayarishe/actions/runs/49432472940) at `89c044c` failed when Vite inherited the Expo configuration. A web-only checkout reproduced the failure. With the standalone catalogue configuration, the same installation passed type checking, all 166 tests and a production build without mobile dependencies.
+- No signed phone was available to measure frame pacing, haptics, screen readers or native image decoding. The evidence strengthens existing test coverage without changing the scores.
+
+[Quality workflow 49433122652](https://github.com/Markkimotho/Tayarishe/actions/runs/49433122652) passed all four jobs at `10ff7a5`. Across the application (756), billing (163), web (166) and mobile (139), **1,224 tests passed with zero failures and zero skips**. The PostgreSQL restore checks, container smoke test, responsive Chromium checks, offline study navigation, 20 Expo Doctor checks and both mobile exports passed. The Python suites reported five warnings in total. The action runtime warning tracked by #98 remains. This workflow did not run live AI evaluations or test signed devices.
+
+## Verification at 81a2a79
+
+[Quality workflow 49428662500](https://github.com/Markkimotho/Tayarishe/actions/runs/49428662500) ran all four jobs on the exact code revision. The application and billing databases were disposable services. The application used Python 3.12, PostgreSQL 16 and pgvector 0.8.7. Web and mobile jobs used Node 22. GitHub reported action runtime warnings under #98. The two PostgreSQL cases skipped in the focused local Python run both executed here.
+
+| Suite | Passed | Failed | Skipped | Additional evidence |
+| --- | ---: | ---: | ---: | --- |
+| Application | 756 | 0 | 0 | Deterministic seven-topic retrieval, database transactions, TCP reads with 1, 4, 8 and 16 clients, four warnings |
+| Billing | 163 | 0 | 0 | PostgreSQL ledger, settlement and refunds, one warning |
+| Web | 162 | 0 | 0 | Production build, browser layout checks and offline reopen with reconnect |
+| Mobile | 137 | 0 | 0 | Lint, TypeScript, 20/20 Expo Doctor, both JavaScript exports, embedded fonts and rendering checks |
+| **Total** | **1,218** | **0** | **0** | Excludes live evaluations, scripts and repeat runs |
+
+The workflow recreated a read-only container with the profile volume and verified five migrations each for application and billing archives. Restore plus verification took 90 ms and 41 ms respectively. No hosted recovery objective follows from these timings. The separate local upgrade drill used two isolated PostgreSQL 16.10 installations. It rejected old and mismatched pgvector libraries and exercised the upgrade and rollback copy. Four offline quality checks passed with study-v5. These check schema and dataset integrity only.
+
+The [mobile retry workflow on 11b822b](https://github.com/Markkimotho/Tayarishe/actions/runs/49428137950) passed 1,212 tests before the six instruction regressions. The [retrieval workflow on e8acb6f](https://github.com/Markkimotho/Tayarishe/actions/runs/49427586519) passed 1,207 tests before the five new Coach recovery tests. The [earlier workflow on 4ad5378](https://github.com/Markkimotho/Tayarishe/actions/runs/49423588201) and [workflow on 03f7c2a](https://github.com/Markkimotho/Tayarishe/actions/runs/49424096762) skipped the opt-in TCP exercise. The current job requires the database preflight and enables the exercise. Local mobile and web work used Node 24.4.0, npm 11.4.2 and the application environment used Python 3.11.9.
+
+### Live development model
+
+The Coach run at `81a2a79` used Ollama 0.18.3 with `qwen2.5:0.5b` and `nomic-embed-text:latest` in an isolated directory with synthetic data and billing disabled. The model is a development option only. It failed the grading gate. A timing wrapper observed the real calls without altering responses. The existing 70-point threshold is provisional.
+
+| Measure | Observed result |
+| --- | --- |
+| Paired Coach cases | 1/12 passed, covering the linear scan case. 11/12 failed. |
+| Correct submissions below threshold | 11/12 |
+| Incorrect submissions passing | 2/12 presented, or 2/11 given a numeric mark. The chemistry and genetics answers received 80 and 70. |
+| Abstentions | 1/1 required conflict and 1/24 ordinary submissions, the incorrect C# answer |
+| Timing and valid responses | 25 calls, median 8,069 ms and maximum 13,603 ms. 23 numerical assessments, two abstentions and zero provider errors in Coach. |
+| Independent human agreement, unsupported claims and cost | Unmeasured. No human dimension marks, evidence review or hosted usage ledger was available. |
+
+The table uses the answer labels from [the 12 fixed cases](https://github.com/Markkimotho/Tayarishe/blob/81a2a798ce1bf57fa6256f7c3f3b25258d150213/evals/test_coach_eval.py). It reports scores out of 100 and elapsed time per grading call. The required conflict case took 8,637 ms. Abstention is excluded from numeric scores.
+
+| Case | Correct answer | Incorrect answer | Correct time (ms) | Incorrect time (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Force | 64 | 24 | 8,042 | 13,603 |
+| Reaction stoichiometry | 64 | 80 | 7,441 | 8,478 |
+| Heterozygote frequency | 21 | 70 | 8,131 | 7,190 |
+| Variance of the mean | 64 | 64 | 6,689 | 6,039 |
+| CPU-bound worker threads | 64 | 68 | 8,524 | 11,508 |
+| Go channel | 68 | 64 | 8,589 | 8,035 |
+| Linear scan | 95 | 64 | 9,530 | 8,069 |
+| SQL nulls | 64 | 64 | 9,113 | 7,973 |
+| Test-set leakage | 68 | 64 | 6,858 | 8,440 |
+| C++ RAII | 64 | 64 | 10,194 | 9,432 |
+| C# disposal | 64 | Abstained | 6,814 | 5,710 |
+| A* priority | 64 | 64 | 7,022 | 7,508 |
+
+The complete local run at `81a2a79` took 312.85 seconds. **Four of 17 tests passed, 13 failed and none were skipped.** Coach passed the scan pair and the conflicting-evidence case. Code returned a fenced function and recalled the earlier number. Both quiz generation requests failed with HTTP 502 after 42,768 ms and 39,484 ms. No quiz item reached grading. These runs used the isolated development model and do not validate any release alias.
+
+The previous complete local suite at `375527a` ran 17 tests in 232.54 seconds with three passes, 14 failures and no skips. Coach passed the scan complexity pair and conflict abstention. Code produced a fenced function but failed the two-turn recall case. Both quiz requests returned HTTP 502 before grading, so the quiz validation test had no gradable result. The Code and quiz failures are separate from the 25 Coach calls above.
+
+The separate [live golden evaluation at ddf1d3f](https://github.com/Markkimotho/Tayarishe/blob/ddf1d3f/evals/reports/study-v5-qwen2.5-0.5b.json) used the same development models with study-v5 and dataset 1.0. After the fix for #96, it retrieved the expected source in the first two results for 4/4 cases. Answers passed 0/4 citation checks and 3/4 heuristic evidence checks. Quiz validity was 0/3 and card validity was 2/3. A second live run at `81a2a79` reproduced the same report apart from the timestamp. These are automatic checks. A human reviewer has yet to assess the answers.
+
+The earlier run at `03f7c2a` had three passes and 14 failures in 17 live tests. It exposed the Code prompt echo (#93) and a failed quiz request that produced an unrelated attribute error (#94). The current checks suppress reserved prompt markers across split chunks and reject failed HTTP responses before grading. This does not establish reliable conversation memory. Keep the development model out of release grading decisions.
+
+### Interview and replay checks
+
+At `11b822b`, a real local two-question binary search recap returned HTTP 502 after 34,111 ms. Interview generation returned 200 but saved two internal task instructions as questions. Both recorded examples failed the new validator at `81a2a79`. A fresh interview at that revision produced two on-topic questions in 8,936 ms. This single sample cannot establish the frequency of echoes or the impact of the change. Restarting the server process with Ollama unreachable and replaying the request returned the same session ID and one history row. Changing the topic with the same key returned 409. The test used isolated SQLite, a synthetic learner and no payment provider.
+
+Two copies of the fresh session received different high-confidence answers to the same question about the essential components of binary search. The generated key listed the array, target and midpoint index. These observations are separate from the 17-test runs above.
+
+| Synthetic answer | Reasoning / 40 | Accuracy / 40 | Clarity / 20 | Total | Adaptive probe | Request time |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Sorted keys, half-open candidate interval, midpoint comparison, halving and termination | 40 | 20 | 4 | 64 | Fallback | 10,144 ms |
+| Unsorted input, discard the left side every time, constant time | 40 | 20 | 10 | 70 | Fallback | 10,381 ms |
+
+Both attempts kept the original next question and displayed a notice. Both received the maximum reasoning mark. The incorrect answer reached the provisional pass threshold. This is a failed comparison, with zero valid probes in two attempts. Require human calibration, better reference keys and release-model evidence before trusting interview scores.
+
+### Scan checks
+
+The OCR smoke check used `python -m scripts.check_ocr` on Tesseract 5.5.2 and Pillow 13.0.0. The initial pass missed both boxed labels. The new review-only pass recovered both labels for EXIF orientations 1, 6 and 8 while retaining the formula from the primary pass. This sample does not cover handwriting or validate the meaning of a diagram.
+
+### Changes in the evidence scores
+
+Adaptive learning gained one automated-test point for alias isolation, previous misses, timed pacing and returning learners. AI grading and the AI preparation experience each lost one functionality point because the available local model failed grading and generation. Document grounding lost one functionality point after the live citation failures. Technical interview preparation lost one functionality point after the paired live interview misranking and failed probes. Other scores stayed unchanged. No configured release, signed device or independent reviewer points were awarded.
+
+## Historical verification at deff8e3
 
 The totals below belong solely to `deff8e3`. [Quality CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49415195954) passed deterministic, billing, mobile and container recreation checks. [Documentation CI](https://github.com/Markkimotho/Tayarishe/actions/runs/49415195932) passed for both portals. Deployment was skipped. The local environment used Node 22.24.0, npm 11.4.2, Python 3.12.4 for the app and 3.11.9 for billing. Docker was unavailable locally. Two temporary PostgreSQL 16.10 instances on loopback isolated app and billing fixtures. The app used pgvector 0.8.7.
 
@@ -88,7 +188,13 @@ The clean install reports 22 moderate findings and no high or critical findings.
 
 ### Release checks still open
 
-- The optional evaluation suite skipped 30 tests because the default Ollama service lacked the required models. The required run stopped at collection with no `COACH_EVAL_MODELS`. Each alias needs 12 paired correct and incorrect cases plus one abstention case. Live judgments are zero. False passes, false fails, rubric agreement, unsupported claims, latency and credit cost have no valid denominator. The scripted 70-point threshold needs human calibration before release.
-- `python -m scripts.launch_config hosted` failed locally with 21 missing or invalid inputs covering database, identity, hosts, billing, gateway, monitoring and public links. The separate mobile gate lacked `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Deployed configuration was not inspected.
-- No authorized staging account, indexed staging fixture or approved credit budget was supplied. No live identity removal, store transactions, billing-provider settlement, incident delivery, signed builds, device measurements or store submissions were attempted. Separate service restore timings cannot establish acceptable loss or recovery objectives.
-- Next verify process-death recovery, source identity, independent question review and subject-scoped remediation. Keep [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82) in draft until release evidence has been reviewed.
+- The earlier default Ollama run skipped 30 tests. The dedicated local run above is separate from release validation. The required run stopped at collection with no `COACH_EVAL_MODELS`. Each alias needs 12 paired correct and incorrect cases plus one abstention case. There are zero release-model judgments. The results above cannot supply the missing release denominators. The scripted 70-point threshold needs human calibration before release.
+- `python -m scripts.launch_config hosted` failed locally with 21 missing or invalid inputs covering database, identity, hosts, billing, gateway, monitoring and public links. The separate mobile gate lacked `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Deployed configuration was not inspected. The same local checks failed at `81a2a79`. The hosted checks reported the following missing or invalid inputs.
+
+    - Database and billing need `APP_DB_PASSWORD`, `BILLING_DB_PASSWORD`, `BILLING_SERVICE_TOKEN`, `REVENUECAT_PRODUCTS` and `REVENUECAT_WEBHOOK_AUTH`.
+    - Identity needs `AUTH_HOST`, `LOGTO_DB_PASSWORD`, `LOGTO_MANAGEMENT_APP_ID`, `LOGTO_MANAGEMENT_APP_SECRET`, `OIDC_AUDIENCE`, `OIDC_NATIVE_CLIENT_ID` and `OIDC_WEB_CLIENT_ID`.
+    - Inference and operations need `GATEWAY_ADMIN_KEY`, `GATEWAY_API_KEY`, `GRAFANA_ADMIN_PASSWORD`, `INCIDENT_WEBHOOK_FILE` and `METRICS_TOKEN_FILE`.
+    - Public addresses need `PUBLIC_HOST`, `PRIVACY_URL`, `SUPPORT_URL` and `TERMS_URL`.
+
+- No available iOS simulator runtime or local Android emulator was found during the final check. No authorized staging account, indexed staging fixture or approved credit budget was supplied. No live identity removal, store transactions, billing-provider settlement, incident delivery, signed builds, device measurements or store submissions were attempted. Separate service restore timings cannot establish acceptable loss or recovery objectives.
+- Next verify process-death recovery, source identity, independent question review and subject-scoped remediation. [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82) was merged before this pass. Subsequent fixes remain on the authorized branch with no successor PR open.

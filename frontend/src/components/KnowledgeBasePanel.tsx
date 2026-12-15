@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useKnowledgeBase } from "../context/KnowledgeBaseContext";
 import { Spinner } from "./Spinner";
 import styles from "./KnowledgeBasePanel.module.css";
-import { api, ApiError } from '../api/client';
+import { ApiError } from '../api/client';
 
 type Status = { kind: "ok" | "err" | "pending"; text: string } | null;
 
 export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
-  const { jobs, sources, count, busy, upload, scrape, clear, refresh } =
+  const { jobs, sources, count, busy, stale, retry, upload, scrape, clear, refresh } =
     useKnowledgeBase();
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -64,8 +64,13 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
   };
 
   const onClear = async () => {
-    await clear();
-    setStatus({ kind: "ok", text: "Knowledge base cleared." });
+    try {
+      await clear();
+      setStatus({ kind: "ok", text: "Knowledge base cleared." });
+    } catch {
+      setStatus({ kind: "err", text: "Could not confirm the clear. Refresh your notes before trying again." });
+      await refresh();
+    }
   };
 
   return (
@@ -76,13 +81,17 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
           {sources.length} file{sources.length !== 1 ? "s" : ""} · {count} chunks
         </span>
       </div>
+      {stale && <div role="status">
+        <p>Notes may be out of date. Check your connection and refresh.</p>
+        <button type="button" className={styles.secondary} onClick={() => void refresh()}>Refresh notes</button>
+      </div>}
       {jobs?.length > 0 && <details open><summary>Recent ingestion jobs</summary>
         {jobs.map(job => <div key={job.id}><p>{job.source || job.id.slice(0, 8)} · {job.state === 'completed'
           ? (job.result?.chunks_added ?? 0) > 0 ? `${job.result?.chunks_added} new chunks indexed` : 'No new text indexed. Check existing files or try a clearer copy.'
           : job.state}</p>
           {job.state === 'failed' && <p role="alert">{job.error || 'Indexing failed.'}</p>}
           {job.state === 'failed' && <button onClick={async () => {
-            try { await api.kbRetryJob(job.id); await refresh(); }
+            try { await retry(job.id); }
             catch { setStatus({ kind: 'err', text: 'Could not retry this job. Check your permissions and connection.' }); }
           }}>Retry ingestion {job.source}</button>}
         </div>)}
@@ -144,7 +153,7 @@ export function KnowledgeBasePanel({ onClose }: { onClose: () => void }) {
       <div className={styles.listWrap}>
         {sources.length === 0 ? (
           <div className={styles.empty}>
-            No files yet. Upload a PDF or scrape a topic to build your knowledge base.
+            {stale ? 'Unable to verify indexed files.' : 'No files yet. Upload a PDF or scrape a topic to build your knowledge base.'}
           </div>
         ) : (
           <ul className={styles.list}>

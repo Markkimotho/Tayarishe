@@ -2,11 +2,36 @@
 from collections.abc import Callable
 from copy import deepcopy
 import logging
+import re
 
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, ValidationError
 
+from app.prompt_library import TASKS
+
 logger = logging.getLogger(__name__)
+
+
+def _words(text: str) -> str:
+    return ' ' + ' '.join(re.findall(r'[^\W_]+', text.casefold())) + ' '
+
+
+# Match complete, distinctive sentences from our own instructions. Exclude
+# learner data, source passages and short phrases shared with ordinary lessons.
+_STUDY_INSTRUCTIONS = frozenset(
+    _words(sentence)
+    for task in ('coach_questions', 'interview_followup', 'adaptive_question', 'quiz_questions', 'flashcards')
+    for sentence in re.split(r'[.!?]\s+', TASKS[task].instructions)
+    if len(sentence.split()) >= 5
+)
+
+
+def reject_instruction_echo(*fields: str) -> None:
+    for field in fields:
+        if field:
+            text = _words(field)
+            if any(sentence in text for sentence in _STUDY_INSTRUCTIONS):
+                raise ValueError('Copied a task instruction. Write original study material for the learner.')
 
 
 class GenerationFailed(Exception):

@@ -1,4 +1,5 @@
 """Ingestion queue with leases, heartbeats and workspace-scoped access (SQLite files or Postgres)."""
+import errno
 import json
 import logging
 import threading
@@ -7,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from prometheus_client import Gauge, Counter
 
 from app.config import get_base_settings
@@ -18,6 +20,20 @@ router = APIRouter(prefix='/api/kb/jobs', tags=['Ingestion jobs'])
 BACKLOG = Gauge('tayarishe_ingestion_jobs', 'Ingestion jobs by state', ['state'])
 WORKER_HEARTBEAT = Gauge('tayarishe_worker_heartbeat_timestamp', 'Worker heartbeat timestamp')
 JOB_RESULTS = Counter('tayarishe_ingestion_results_total', 'Ingestion outcomes', ['status'])
+
+
+STAGING_BYTES = Gauge('tayarishe_ingestion_staged_bytes', 'Bytes of regular staged files observed at the last sweep')
+CLEANUP_ERRORS = Counter('tayarishe_ingestion_cleanup_errors_total', 'Staged files that could not be removed or inspected')
+
+
+def _unlink(path: Path) -> bool:
+    try:
+        path.unlink(missing_ok=True)
+        return True
+    except OSError:
+        CLEANUP_ERRORS.inc()
+        logging.getLogger('app.jobs').warning('staged_upload_cleanup_failed')
+        return False
 
 
 class UnreadableUpload(ValueError):
@@ -49,8 +65,11 @@ def enqueue(kind, payload):
 def snapshot(row):
     # Expose the original display name only. Paths and scrape prompts stay server-side.
     source = json.loads(row['payload']).get('source') if row['kind'] == 'file' else None
+    result = row['result'].copy()
+    if result.pop('ocr_chunk', None):
+        result['ocr_preview'] = True
     return dict(id=row['id'], source=source, state=row['state'], attempts=row['attempts'],
-                result=row['result'], error=row['error'])
+                result=result, error=row['error'])
 
 
 @router.get('')
@@ -66,9 +85,24 @@ def get_job(job_id: str):
     return snapshot(row)
 
 
+@router.get('/{job_id}/preview')
+def preview(job_id: str):
+    from app.vectorstore import ocr_preview
+    row = store().get(workspace_id.get(), job_id)
+    key = row['result'].get('ocr_chunk') if row and row['state'] == 'completed' else None
+    data = ocr_preview(key) if key else None
+    if not data:
+        raise HTTPException(404, 'This scan preview is no longer available.')
+    return JSONResponse(data, headers={'Cache-Control': 'private, no-store'})
+
+
 @router.post('/{job_id}/retry')
 def retry_job(job_id: str):
-    if not store().retry(workspace_id.get(), job_id):
+    try:
+        accepted = store().retry(workspace_id.get(), job_id)
+    except QueueFull:
+        raise HTTPException(429, 'Workspace ingestion queue is full. Retry later.') from None
+    if not accepted:
         raise HTTPException(409, 'No failed job available to retry in this workspace')
     return get_job(job_id)
 
@@ -93,9 +127,11 @@ async def upload_jobs(files: list[UploadFile] = File(...)):
             staged.append((uuid.uuid4().hex, 'file', dict(path=str(path.resolve()), source=name)))
             path.write_bytes(data)
         return {'jobs': admit(staged)}
-    except BaseException:
+    except BaseException as exc:
         for _, _, payload in staged:
-            Path(payload['path']).unlink(missing_ok=True)
+            _unlink(Path(payload['path']))
+        if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise HTTPException(507, 'Upload storage is full. No files were queued. Try again later.') from None
         raise
 
 
@@ -143,15 +179,15 @@ def run_once(worker_id='embedded'):
             if not docs:
                 raise UnreadableUpload()
             added = ingest_documents(docs, job=job)
-        store().complete(job['id'], job['run_token'], dict(chunks_added=added), time.time())
+        result = dict(chunks_added=added)
+        if job['kind'] == 'file' and docs[0].metadata.get('extraction') == 'ocr':
+            result['ocr_chunk'] = docs[0].metadata.get('id')
+        store().complete(job['id'], job['run_token'], result, time.time())
         JOB_RESULTS.labels('success').inc()
         if job['kind'] == 'file':
             current = store().get(job['workspace'], job['id'])
             if current and current['state'] == 'completed' and current['run_token'] == job['run_token']:
-                try:
-                    Path(payload['path']).unlink(missing_ok=True)
-                except OSError:
-                    logging.getLogger('app.jobs').warning('staged_upload_cleanup_failed')
+                _unlink(Path(payload['path']))
     except Exception as exc:
         # Raw parser/provider exceptions can contain private document fragments.
         message = exc.detail if getattr(exc, 'status_code', None) == 402 else 'Ingestion failed. Check readiness or retry with another file.'
@@ -184,20 +220,28 @@ def cleanup_staging(now: float) -> int:
     before = now - settings.job_retention_days * 86400
     folder = Path(settings.jobs_dir) / 'files'
     candidates = []
+    staged_bytes = 0
     for path in folder.glob('*/*'):
         if path.is_symlink() or path.parent.is_symlink():
             continue
         try:
-            if path.is_file() and path.stat().st_mtime < before:
-                candidates.append(path)
+            if not path.is_file():
+                continue
+            stat = path.stat()
+            staged_bytes += stat.st_size
+            if stat.st_mtime < before:
+                candidates.append((path, stat.st_size))
         except FileNotFoundError:
             continue
+        except OSError:
+            CLEANUP_ERRORS.inc()
     retained = store().retained_paths(before)
     removed = 0
-    for path in candidates:
-        if str(path.resolve()) not in retained:
-            path.unlink(missing_ok=True)
+    for path, size in candidates:
+        if str(path.resolve()) not in retained and _unlink(path):
+            staged_bytes -= size
             removed += 1
+    STAGING_BYTES.set(staged_bytes)
     return removed
 
 

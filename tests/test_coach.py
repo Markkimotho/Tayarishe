@@ -567,3 +567,143 @@ def test_superseded_start_cannot_overwrite_retry(monkeypatch):
         assert client.post(path, json=body).status_code == 409
     assert client.post(path, json=body).json()['question']['question'] == QUESTIONS[0]['question']
     assert len(client.get('/api/coach/history?learner=alice').json()['sessions']) == 1
+
+
+def test_weak_topics_merge_alternate_labels_without_crossing_course_or_complexity():
+    from app.coach import _weak_topics
+
+    def attempt(subject, concept, mark):
+        return dict(mode='recap', subject=subject, topic=subject,
+                    answers=[dict(topic=concept, result=dict(score=mark))])
+
+    sessions = [attempt(' ML ', '  Decision   trees ', 100) for _ in range(5)] + [
+        attempt('Machine Learning', 'decision trees', 0),
+        attempt('machine learning', 'O(n²)', 0),
+        attempt('ML', 'O(n)', 100),
+        attempt('Physics', 'Energy', 0),
+        attempt('C++', 'Ownership', 20),
+        attempt('C#', 'CLR', 20),
+        attempt('C', 'Pointers', 0)]
+    assert _weak_topics(sessions, 0, 'machine  learning') == ['O(n²)']
+    assert _weak_topics(sessions, 0, 'C plus plus') == ['Ownership']
+    assert _weak_topics(sessions, 0, 'C sharp') == ['CLR']
+    assert _weak_topics(sessions, 0, 'AI') == []
+    assert _weak_topics([], 0, 'ML') == []
+
+
+def test_review_with_selected_notes_only_counts_cited_misses_from_that_source():
+    from app.coach import _weak_topics
+
+    session = dict(mode='exam', topic='SQL', finished=True, deadline=0,
+                   questions=[{}, {}, {}, dict(topic='Indexes', citation=dict(source='a.pdf')),
+                              dict(topic='Locks', citation=dict(source='b.pdf'))],
+                   answers=[dict(topic='Joins', citation=dict(source='a.pdf'), result=dict(score=0)),
+                            dict(topic='Keys', citation=dict(source='b.pdf'), result=dict(score=0)),
+                            dict(topic='Views', result=dict(score=0))])
+    assert set(_weak_topics([session], 1, 'Structured Query Language', source='a.pdf')) == {'Indexes', 'Joins'}
+    assert _weak_topics([session], 1, 'SQL', source='A.pdf') == []
+
+
+@pytest.mark.parametrize('minutes', [5, 10, 20])
+def test_revision_budget_survives_slow_generation_resume_and_grading_without_leaking_marks(local_runtime, minutes):
+    llm, _ = local_runtime
+    clock = [1000.]
+    def generate(*args, **kwargs):
+        clock[0] += 90
+        return SimpleNamespace(content=json.dumps(QUESTIONS))
+
+    llm.return_value.invoke.side_effect = generate
+    with patch('app.coach.time.time', side_effect=lambda: clock[0]):
+        initial = start(mode='exam', minutes=minutes * 4 // 5, revision_minutes=minutes)
+        assert initial['deadline'] == 1090 + minutes * 48
+        assert initial['revision_plan'] == dict(review_seconds=minutes * 12, average_seconds=None)
+        clock[0] += 140
+        def grade(*args, **kwargs):
+            clock[0] += 12
+            return dict(score=0, feedback='Incorrect')
+        with patch('app.coach.validate_answer', side_effect=grade):
+            assert submit(initial, 'B').status_code == 200
+        path = f"/api/coach/sessions/{initial['id']}?learner=alice"
+        resumed = client.get(path).json()
+        assert resumed['deadline'] == initial['deadline'] + 12
+        assert resumed['revision_plan'] == dict(review_seconds=minutes * 12, average_seconds=140)
+        assert not resumed['answers'] and not resumed['summary']
+        clock[0] = resumed['deadline'] + 1
+        final = client.get(path).json()
+        assert final['summary']['missed'] == 1 and final['summary']['unanswered'] == 1
+        assert final['revision_plan']['review_seconds'] == minutes * 12
+
+
+def test_inconsistent_revision_budget_fails_before_generation(local_runtime):
+    llm, _ = local_runtime
+    for mode in ('exam', 'recap'):
+        result = client.post('/api/coach/sessions', json=dict(topic='Physics', learner='alice',
+                             mode=mode, minutes=5, revision_minutes=5))
+        assert result.status_code == 422
+    llm.assert_not_called()
+
+
+@pytest.mark.parametrize('marks,confidence,action', [
+    ((5, 10, 12), 5, 'counterexample'),
+    ((10, 30, 14), 2, 'causal steps'),
+    ((35, 8, 14), 2, 'execution trace'),
+    ((35, 36, 4), 2, 'observable outcome'),
+    ((40, 36, 19), 4, 'constraint'),
+])
+def test_interview_missing_hint_gives_a_dimension_specific_retry(local_runtime, marks, confidence, action):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    llm.return_value.invoke.return_value.content = json.dumps(dict(QUESTIONS[1], question='What if volume doubles?'))
+    rubric = dict(zip(('reasoning', 'accuracy', 'clarity'), marks))
+    with patch('app.coach.validate_answer', return_value=dict(score=sum(marks), rubric=rubric,
+               feedback='Check your assumptions.', hint='   ')):
+        result = client.post(f"/api/coach/sessions/{session['id']}/answers", json=dict(
+            index=0, learner='alice', answer='At fixed temperature and pressure.', confidence=confidence)).json()
+    assert action in result['answers'][0]['result']['hint']
+    assert result['answers'][0]['result']['score'] == sum(marks)
+    assert 'PV=nRT' not in result['answers'][0]['result']['hint']
+
+
+def test_interview_probe_cannot_smuggle_answers_in_choices(local_runtime):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    llm.return_value.invoke.return_value.content = json.dumps(dict(
+        QUESTIONS[1], question='What if volume doubles?', options={'A': 'The secret reference'}))
+    with patch('app.coach.validate_answer', return_value=dict(score=45, feedback='Check temperature.')):
+        result = submit(session, 'The pressure changes.').json()
+    assert len(result['answers']) == 1 and result['answers'][0]['result']['score'] == 45
+    assert result['total'] == 2 and 'original set' in result['notice']
+    assert 'secret reference' not in str(result)
+
+
+def test_interview_rejects_instruction_echo_before_save_and_allows_retry(local_runtime):
+    llm, _ = local_runtime
+    body = dict(model='test:7b', learner='alice', mode='interview', topic='Binary search', n=2,
+                start_key='interview-recovery')
+    question = dict(QUESTIONS[1], topic='Binary search')
+    echoed = [dict(question, question=text) for text in (
+        'Write exactly count distinct practice questions.',
+        'Cover the objectives without repeating already_covered questions.')]
+    llm.return_value.invoke.return_value.content = json.dumps(echoed)
+    assert client.post('/api/coach/sessions', json=body).status_code == 502
+    assert llm.return_value.invoke.call_count == 2
+    assert not client.get('/api/coach/history?learner=alice').json()['sessions']
+    valid = [dict(question, question=text, answer='Compare the middle key and discard half.') for text in (
+        'Explain how binary search narrows its interval.', 'What happens with duplicate keys?')]
+    llm.return_value.invoke.side_effect = [SimpleNamespace(content=json.dumps(batch)) for batch in (echoed, valid)]
+    recovered = client.post('/api/coach/sessions', json=body)
+    assert recovered.status_code == 200
+    assert recovered.json()['question']['question'] == valid[0]['question']
+    assert len(client.get('/api/coach/history?learner=alice').json()['sessions']) == 1
+
+
+def test_interview_discards_formatted_instruction_probe_without_losing_grade(local_runtime):
+    llm, _ = local_runtime
+    session = start(mode='interview')
+    echo = '1. **Anchor IT** in a specific claim\n from student_answer!'
+    llm.return_value.invoke.return_value.content = json.dumps(dict(QUESTIONS[1], question=echo))
+    with patch('app.coach.validate_answer', return_value=dict(score=45, feedback='Check temperature.')):
+        result = submit(session, 'The pressure changes.').json()
+    assert result['answers'][0]['result']['score'] == 45
+    assert result['total'] == 2 and 'original set' in result['notice']
+    assert 'student_answer' not in str(result)

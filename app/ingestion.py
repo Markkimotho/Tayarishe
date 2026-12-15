@@ -75,7 +75,7 @@ def _try_ocr(pdf_path: Path, source_name: str) -> list[Document]:
             if text.strip():
                 pages.append(Document(
                     page_content=text,
-                    metadata={"source": source_name, "page": i},
+                    metadata={"source": source_name, "page": i, "extraction": "ocr"},
                 ))
         logger.info("OCR extracted %d page(s) from %s", len(pages), source_name)
         return pages
@@ -142,6 +142,25 @@ IMAGE_EXTENSIONS = frozenset(
 )
 
 
+def _possible_labels(page, text: str) -> str:
+    """Find boxed labels on small, sparse photos for review only."""
+    if not 10 <= len(text.strip()) <= 250 or not 100_000 <= page.width * page.height <= 2_000_000:
+        return ''
+    import pytesseract
+    from PIL import ImageFilter
+
+    try:
+        # Removing thin boxes can also erase symbols. Never replace or extend
+        # the indexed text with this second pass, even if it looks better.
+        sparse = page.convert('L').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
+        candidates = pytesseract.image_to_string(sparse, config='--psm 11', timeout=5)
+    except Exception:
+        return ''
+    lines = {line.strip().casefold() for line in text.splitlines()}
+    return '\n'.join(line.strip() for line in candidates.splitlines()
+                     if line.strip() and line.strip().casefold() not in lines)[:200]
+
+
 def load_and_chunk_image(
     image_path: str | Path, source_name: str | None = None
 ) -> list[Document]:
@@ -155,7 +174,7 @@ def load_and_chunk_image(
 
     try:
         import pytesseract
-        from PIL import Image
+        from PIL import Image, ImageOps
     except ImportError:
         logger.warning(
             "Image OCR needs Pillow + pytesseract + the tesseract binary. "
@@ -165,7 +184,11 @@ def load_and_chunk_image(
 
     try:
         with Image.open(image_path) as img:
-            text = pytesseract.image_to_string(img, config="--psm 3")
+            # Camera pixels may be stored sideways. Orient the in-memory view
+            # without modifying the staged original or copying EXIF to chunks.
+            with ImageOps.exif_transpose(img) as upright:
+                text = pytesseract.image_to_string(upright, config="--psm 3")
+                labels = _possible_labels(upright, text or '')
     except Exception as exc:
         logger.warning("OCR failed for image %s: %s", source_name, exc)
         return []
@@ -180,11 +203,13 @@ def load_and_chunk_image(
         length_function=len,
     )
     chunks = splitter.create_documents(
-        [text], metadatas=[{"source": source_name, "page": 0, "type": "image"}]
+        [text], metadatas=[{"source": source_name, "page": 0, "type": "image", "extraction": "ocr"}]
     )
     for i, chunk in enumerate(chunks):
         chunk.metadata["chunk_index"] = i
         chunk.metadata["id"] = _chunk_id(source_name, 0, i, chunk.page_content)
+    if chunks and labels:
+        chunks[0].metadata['ocr_extra'] = labels
     logger.info("OCR'd image %s → %d chunk(s)", source_name, len(chunks))
     return chunks
 

@@ -1,5 +1,11 @@
 # Recorded local-model checks
 
+## Study-v5 development model
+
+[Live report](study-v5-qwen2.5-0.5b.json) records an unsuccessful run on 15 December 2026. The command was `python -m scripts.quality_gate --live --model qwen2.5:0.5b` with the dedicated local Ollama endpoint and `nomic-embed-text:latest`. This uses a temporary Chroma collection and synthetic documents. The chat and embedding calls use the running models.
+
+The target document appeared among the first two hits in four of four cases. None of the four answers passed the source-name citation check. Three passed the required-term and forbidden-claim checks. The model generated zero usable quiz questions and two structurally valid flashcards out of three requested for each. This is a failed model gate, separate from the seven-topic pgvector benchmark and the Coach grading exercise. Do not use the local model's results as hosted evidence.
+
 ## Study-v3 drawing routing
 
 `study-v3-drawing-routing-qwen2.5-7b.json` records one live question-generation

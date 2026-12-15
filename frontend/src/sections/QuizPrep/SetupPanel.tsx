@@ -49,7 +49,7 @@ export function SetupPanel({ generating, error, onGenerate }: Props) {
 
   if (kbEmpty) {
     return (
-      <EmptyState
+      <EmptyState icon="quiz"
         title="No study material yet"
         description="Upload a PDF or scrape a topic from the top bar, then come back to generate a quiz."
       />

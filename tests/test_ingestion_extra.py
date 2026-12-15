@@ -23,6 +23,7 @@ def _install_fake_ocr(text: str):
 
     image_mod.open = lambda _p: _Ctx()
     pil.Image = image_mod
+    pil.ImageOps = types.SimpleNamespace(exif_transpose=lambda image: image)
 
     pytesseract = types.ModuleType("pytesseract")
     pytesseract.image_to_string = lambda _img, config="": text
@@ -104,3 +105,44 @@ def test_ingest_empty_returns_zero():
     from app import vectorstore as vs
 
     assert vs.ingest_documents([]) == 0
+
+
+def test_phone_scan_is_upright_before_ocr_and_keeps_original_bytes(tmp_path):
+    from PIL import Image
+    from unittest.mock import Mock
+
+    # Stored sideways with a marker on the lower left. The camera requests
+    # 90 degrees clockwise so OCR must see that marker on the upper left.
+    image = Image.new('L', (60, 150), 255)
+    image.paste(0, (0, 130, 20, 150))
+    exif = Image.Exif()
+    exif[274] = 6
+    path = tmp_path / 'formula.jpg'
+    image.save(path, exif=exif)
+    original = path.read_bytes()
+    observed = []
+
+    def inspect(page, config):
+        observed.append((page.size, page.getpixel((8, 8)) < 50))
+        return 'A force diagram with F = m a.'
+
+    with patch.dict(sys.modules, {'pytesseract': Mock(image_to_string=inspect)}):
+        chunks = load_and_chunk_image(path)
+
+    assert observed == [((150, 60), True)]
+    assert chunks[0].metadata['source'] == path.name and path.read_bytes() == original
+    assert chunks[0].metadata['extraction'] == 'ocr'
+
+
+def test_sparse_second_pass_never_becomes_indexed_text(tmp_path):
+    from PIL import Image
+    from unittest.mock import Mock
+    page = tmp_path / 'diagram.png'
+    Image.new('L', (640, 480), 255).save(page)
+    text = 'Force = mass x acceleration'
+    ocr = Mock()
+    ocr.image_to_string.side_effect = [text, text + '\nInput\nOutput']
+    with patch.dict(sys.modules, {'pytesseract': ocr}):
+        chunks = load_and_chunk_image(page)
+    assert chunks[0].page_content == text
+    assert chunks[0].metadata['ocr_extra'] == 'Input\nOutput'

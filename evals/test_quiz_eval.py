@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from app.api import app
+from app.quiz import QuizItem
 from app.vectorstore import ingest_documents
 
 pytestmark = pytest.mark.eval
@@ -44,12 +45,10 @@ def seed_kb():
 
 
 def _valid_mcq(q: dict) -> bool:
-    opts = q.get("options") or {}
-    return (
-        bool(q.get("question"))
-        and len(opts) >= 2
-        and q.get("correct") in opts
-    )
+    try:
+        return QuizItem.model_validate(q).type == 'mcq'
+    except ValueError:
+        return False
 
 
 def test_mcq_generation_quality(chat_model):
@@ -69,20 +68,23 @@ def test_mcq_generation_quality(chat_model):
     questions = resp.json()
     assert isinstance(questions, list) and len(questions) > 0
 
-    valid = [q for q in questions if _valid_mcq(q)]
-    ratio = len(valid) / len(questions)
-    assert ratio >= 0.6, f"Only {ratio:.0%} of MCQs were well-formed: {questions}"
+    valid = {' '.join(q['question'].casefold().split()) for q in questions if _valid_mcq(q)}
+    assert len(questions) <= n, 'Received more questions than requested'
+    assert len(valid) / n >= 0.6, f"Only {len(valid)} distinct valid MCQs out of {n} requested"
 
 
 def test_validation_grades_correct_answer(chat_model):
-    questions = client.post(
+    generation = client.post(
         "/api/quiz/generate",
         json={"topic": _TOPIC, "question_type": "mcq", "n": 3, "model": chat_model},
-    ).json()
+    )
+    assert generation.status_code == 200, f'Quiz generation failed before grading ({generation.status_code})'
+    questions = generation.json()
+    assert isinstance(questions, list) and questions, 'No generated quiz to grade'
     mcq = next((q for q in questions if _valid_mcq(q)), None)
     assert mcq is not None, "no well-formed MCQ to grade"
 
-    result = client.post(
+    validation = client.post(
         "/api/quiz/validate",
         json={
             "question": mcq["question"],
@@ -91,6 +93,8 @@ def test_validation_grades_correct_answer(chat_model):
             "question_type": "mcq",
             "model": chat_model,
         },
-    ).json()
+    )
+    assert validation.status_code == 200, f'Quiz validation failed ({validation.status_code})'
+    result = validation.json()
     assert result["is_correct"] is True
     assert result["score"] == 100

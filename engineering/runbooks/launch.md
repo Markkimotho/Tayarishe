@@ -27,6 +27,26 @@ The checks validate configuration shape. Also open all three public links signed
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
+### Deck gestures and artwork
+
+1. Open the installed app in light and dark mode. Inspect the hummingbird in the launcher mask and on startup. Verify the illustrated tutor, notes, code, quiz and empty deck screens with large text.
+2. Open a three-card deck. Verify the fan settles on press and the next question stays hidden during a flip. Scroll a long answer and then swipe horizontally from its text. A short drag or interruption should return the same card. A committed swipe and a simultaneous tap must count once.
+3. Mark one card for review. Check the score and repeat only that card, then restart the full deck. Repeat with reduced motion and a screen reader. Verify the hidden faces stay silent.
+4. Simulate a failed load, retry and reopen. Reject a web save and verify both fields remain editable. Repeat offline with and without a cached deck. Capture device and browser versions, frame timings and screen-reader behavior under #101.
+
+### Avatar and profile checks
+
+1. Start with a fresh synthetic profile. Choose **Pick avatar** before entering a name. Change character, turn the head and choose a colour. **Done** should return to setup without writing a profile.
+2. Complete the study questions, go back from the last page and return. Shuffle and submit immediately. The saved portrait should match the last visible selection. Reject the first request and verify retry preserves the draft.
+3. Reload Account with billing disabled. Select the avatar, change only its appearance and save. Verify the name, level, subjects, goal and study history are unchanged. Repeat with an older monogram and cancel before saving.
+4. Run the responsive browser check and both mobile exports. Check image decoding, large text, reduced motion, focus order and tap targets on both signed platforms. Confirm the same portrait returns after a cold start and disappears on logout.
+
+### Local regressions before staging
+
+- For #43 and #57, start a diagnostic with a selected source and each of the 5, 10 and 20 minute budgets. Check the correction allowance after reopening. Delay grading across the deadline. A learner can see pacing during the exam and gets topic priorities only after completion. Check confident mistakes, untouched objectives and local retries that leave the first quiz score unchanged.
+- For #52, run `python -m scripts.check_ocr` with Tesseract installed. Inspect the extracted formula and diagram labels on the upright and sideways fixtures. In Study, use **Check extracted text** on a recent scan. The first excerpt comes from the active workspace and disappears from the preview endpoint when its chunk is removed. Possible labels are extra OCR guesses for review and stay outside indexed text. The primary excerpt is still indexed automatically. Review full images and low-confidence text before trusting marks.
+- For #93 and #94, run `python -m pytest tests/test_code_assistant.py tests/test_quiz_eval_contract.py -q`. Repeat the separate live suite with a fresh working directory, synthetic notes, a disposable store and explicit model aliases. Keep failures in the denominator. The quiz gate requires at least three distinct valid items out of five requested. An HTTP failure during generation blocks the grading check.
+
 Use a disposable staging account with indexed notes on Newton's second law. Confirm the upload succeeded first. The gateway smoke test writes study sessions and consumes credits. Record deployed versions, selected models, timings, costs and sanitized results. Keep tokens out of logs. Check the release aliases using a configured model environment. An empty release alias list must fail.
 
 ```sh
@@ -86,13 +106,15 @@ RUN_NETWORK_READS=1 python -m pytest -s tests/test_network_reads.py
 5. Verify identity-to-workspace mapping, an unrelated account boundary and closure records. Reconcile ledger balances and reservations against the checkpoint. Replay synthetic payment notifications twice and verify one credit. Resume the queue and confirm exactly one indexed copy, one settlement and cleanup.
 6. Record elapsed time, unrecovered records, oldest pending job, discrepancies and corrective actions. Keep traffic paused if identity or payment state is inconsistent. Require an independent reviewer to sign off on the measured results.
 
-For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
+The quality workflow now requires its own PostgreSQL service and runs the authenticated TCP rehearsal with 1, 4, 8 and 16 clients. For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
 
 ## Interrupted session creation
 
 Apply migration `005_coach_starts` before enabling the updated clients. A start request can include a random `start_key` of 16 to 80 letters, digits, underscores or hyphens. Reuse it only for the identical submitted settings. On a retry during generation the server returns 409. A later replay returns the current session, including any progress already saved. Changing settings requires a new key. Existing clients without a key retain the previous behavior.
 
-A workspace-scoped lease expires after ten minutes. The next start cleans expired leases. Only the current token can atomically publish a session and remove the lease. A retry after expiry may incur another provider call. The fake ledger test verifies one eligible settlement across failure, success and replay. A temporary hold can still block a replay before it reaches the route. Clients keep the key in memory, so after losing the process check recent sessions first. Persistent recovery before the first response remains open.
+A workspace-scoped lease expires after ten minutes. The next start cleans expired leases. Only the current token can atomically publish a session and remove the lease. A retry after expiry may incur another provider call. The fake ledger test verifies one eligible settlement across failure, success and replay. A temporary hold can still block a replay before it reaches the route. Mobile stores a random start key under a digest of the login scope and settings before sending. The recovery entry contains no raw topic or filename. Unconfirmed attempts can be retried with the same settings in the same login. Two overlapping screens share the pending request. Unreadable recovery data blocks submission. A failed cleanup can replay a previously confirmed session. The browser keeps its key in memory only. Check recent sessions before retrying after a reload, a change of login or a storage failure.
+
+On a signed device, interrupt the app after acceptance but before the response arrives. Relaunch with the same login and settings and verify the session ID, question index and settlement. Repeat with a different account and confirm no old session appears. The screen remount test uses simulated storage and does not establish survival after process death.
 
 ## Interrupted Coach grading
 
@@ -102,8 +124,10 @@ Billing can reserve a temporary hold for each POST. Failed or obsolete grades re
 
 ## Technical retrieval and grading gates
 
-Run `python -m scripts.technical_retrieval` in a separate process with the intended embedding settings and a disposable loopback `APP_TEST_DATABASE_URL` that permits database creation. The script creates a temporary database, applies migrations, uploads a synthetic PDF and checks the seven expected first pages and three absent topics. It reports rank, recall at three, false matches and abstentions. It exits unsuccessfully on indexing errors or misses. The deterministic contract in `tests/test_pgvector_store.py` exercises the same reporting path with test vectors. Never treat that run as release-model evidence.
+Run `python -m scripts.technical_retrieval` in a separate process with the intended embedding settings and a disposable loopback `APP_TEST_DATABASE_URL` that permits database creation. The script creates a temporary database, applies migrations, uploads a synthetic PDF and checks the seven expected first pages and three absent topics. It reports rank, recall at three, false matches and abstentions. A second PDF adds ambiguous terms and unrelated initials. Recheck all seven topics by short name and expanded name against the original file, page and sentence. A separate workspace must find no matches. The script fails on indexing errors, incorrect first results, unexpected matches or cross-workspace hits. The deterministic contract in `tests/test_pgvector_store.py` exercises the same reporting path with test vectors. Never treat that run as release-model evidence.
 
 Coach in notes mode, Quiz and Cards accept an optional exact `source` from the indexed source list. Filtering occurs before the candidate limit. Names can group multiple uploads with the same label. A filename alone cannot identify a version. Semantic support for every citation and conflict handling still need independent review.
+
+For #97, inject verbatim generation instructions as a question, answer, card and follow-up. New material must pass validation before publication. Exhausted repairs must leave no new session. A rejected probe must keep the original set and accepted grade. The guard checks normalized complete sentences of at least five words from the five generation tasks. Review short echoes, paraphrases and domain correctness separately.
 
 The optional evaluation suite skips when no provider is available. In release mode the same preflight must fail when required aliases are missing, even when the provider lists no models. The Coach suite contains twelve paired grading cases and one explicit abstention per model.

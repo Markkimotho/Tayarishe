@@ -57,7 +57,7 @@ export function RegularChat() {
           </div>
         }
         empty={
-          <EmptyState
+          <EmptyState icon="notes"
             title="Regular Chat"
             description={
               count === 0

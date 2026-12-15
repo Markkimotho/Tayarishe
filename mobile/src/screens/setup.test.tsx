@@ -108,3 +108,45 @@ test('daily-goal tiles sit in half-width slots, two per row', async () => {
   while (slot && StyleSheet.flatten(slot.props.style)?.width === undefined) slot = slot.parent;
   expect(StyleSheet.flatten(slot!.props.style).width).toBe('50%');
 });
+
+test('a pose picked before entering a name survives Done, Back and the last step', async () => {
+  await render(<Setup />);
+  const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  await press('Pick avatar');
+  await press('Kai, Mint headphones');
+  await press('Turn right');
+  await press('green colour');
+  await press('Done');
+  expect(mockSave).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Your name'), 'Lee');
+  await next();
+  await next();
+  await press('Law');
+  await next();
+  await next();
+  expect(screen.getByRole('button', { name: 'Kai, Mint headphones', selected: true })).toBeTruthy();
+  await press('Back');
+  await next();
+  await press('Start learning');
+  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ display_name: 'Lee', accent: 'green', avatar_seed: 'tp3r02gr' }));
+});
+
+test('the account shortcut saves only appearance and keeps the exact pose after a refused save', async () => {
+  mockOnboarded = true;
+  mockSave.mockRejectedValueOnce(new Error('Unable to save'));
+  await render(<Setup editing avatarOnly />);
+  const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  expect(screen.queryByLabelText('Your name')).toBeNull();
+  await press('Zuri, Gold headband and round glasses');
+  await press('Restore my monogram');
+  expect(screen.queryByLabelText('Turn right')).toBeNull();
+  await press('Ari, Saffron beanie');
+  await press('Turn left');
+  await press('amber colour');
+  await press('Save changes');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Unable to save');
+  expect(mockBack).not.toHaveBeenCalled();
+  await press('Save changes');
+  expect(mockSave.mock.calls).toEqual([[{ avatar_seed: 'tp3l08am', accent: 'amber' }], [{ avatar_seed: 'tp3l08am', accent: 'amber' }]]);
+  expect(mockBack).toHaveBeenCalledTimes(1);
+});

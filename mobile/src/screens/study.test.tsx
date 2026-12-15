@@ -122,3 +122,23 @@ test('reopens a mixed queue and retries only the failed scan, without reporting 
   expect(await screen.findByText('Queued for indexing.')).toBeTruthy();
   expect(screen.getByText('blank.pdf')).toBeTruthy();
 });
+
+test('a scan preview is requested on demand and uncertain labels stay separate', async () => {
+  (getJson as jest.Mock).mockResolvedValueOnce({ jobs: [
+    { id: 'scan', source: 'notes.jpg', state: 'completed', result: { chunks_added: 1, ocr_preview: true } },
+  ] }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    text: 'Force = mass x acceleration', possible_labels: 'Input and Output',
+  });
+  await render(<Study />);
+  const button = await screen.findByRole('button', { name: 'Check extracted text from notes.jpg' });
+  expect(getJson).not.toHaveBeenCalledWith('/api/kb/jobs/scan/preview');
+  await fireEvent.press(button);
+  expect(await screen.findByText(/Could not load this scan/)).toBeTruthy();
+  await fireEvent.press(button);
+  expect(getJson).toHaveBeenCalledWith('/api/kb/jobs/scan/preview');
+  expect(await screen.findByText('Force = mass x acceleration')).toBeTruthy();
+  expect(screen.getByText(/Unverified labels/)).toBeTruthy();
+  expect(screen.getByText('Input and Output')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Hide extracted text' }));
+  expect(screen.queryByText('Input and Output')).toBeNull();
+});

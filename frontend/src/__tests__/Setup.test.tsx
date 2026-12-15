@@ -74,3 +74,44 @@ it('editing saves and returns to Account; a refused save is explained and stays 
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(screen.getByTestId('where')).toHaveTextContent('/account');
 });
+
+it('picks a posed portrait before entering a name and saves the visible result on immediate shuffle', async () => {
+  const user = userEvent.setup();
+  renderAt('/setup');
+  await user.click(screen.getByRole('button', { name: 'Pick avatar' }));
+  await user.click(screen.getByRole('button', { name: /Kai, Mint/ }));
+  await user.click(screen.getByRole('button', { name: 'Turn right' }));
+  await user.click(screen.getByRole('radio', { name: 'green colour' }));
+  expect(screen.getByRole('img', { name: 'Your avatar' }).getAttribute('src')).toContain('kai-right.webp');
+  await user.click(screen.getByRole('button', { name: 'Done' }));
+  expect(ctx.save).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText('Your name'), 'Kai{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Physics' }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(screen.getByRole('button', { name: /Kai, Mint/ })).toHaveAttribute('aria-pressed', 'true');
+  await user.click(screen.getByRole('button', { name: 'Shuffle avatar' }));
+  const displayed = screen.getByRole('img', { name: 'Your avatar, Kai' }).getAttribute('src');
+  expect(displayed).not.toContain('kai-');
+  await user.click(screen.getByRole('button', { name: 'Start learning' }));
+  const { readPortrait } = await import('../../../mobile/portraits/catalog');
+  const saved = readPortrait(ctx.save.mock.calls[0][0].avatar_seed)!;
+  expect(displayed).toContain(saved.portrait.name.toLowerCase() + '-right.webp');
+  expect(ctx.save.mock.calls[0][0].accent).toBe('green');
+});
+
+it('opens directly from Account and updates only the look, preserving a legacy monogram until changed', async () => {
+  ctx.onboarded = true;
+  const user = userEvent.setup();
+  renderAt('/setup?edit=1&avatar=1');
+  expect(screen.getByRole('img', { name: 'Your avatar' }).tagName).toBe('svg');
+  await user.click(screen.getByRole('button', { name: /Ari, Saffron/ }));
+  await user.click(screen.getByRole('button', { name: 'Restore my monogram' }));
+  expect(screen.getByRole('img', { name: 'Your avatar' }).tagName).toBe('svg');
+  await user.click(screen.getByRole('button', { name: /Mika, Plum/ }));
+  await user.click(screen.getByRole('button', { name: 'Turn left' }));
+  await user.click(screen.getByRole('radio', { name: 'coral colour' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(ctx.save).toHaveBeenCalledWith({ avatar_seed: 'tp3l07co', accent: 'coral' });
+});

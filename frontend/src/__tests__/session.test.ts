@@ -41,3 +41,18 @@ it('signs out back to the site', async () => {
 it('refuses to sign in before it is configured', async () => {
   await expect(import('../auth/session').then(async m => { m.resetSessionForTests(); await m.session.signIn(); })).rejects.toThrow('not configured');
 });
+
+it('invalidates private responses before the provider finishes signing out', async () => {
+  const { setTokenProvider, setUnauthorizedHandler, resetAccessForTests } = await import('../api/access');
+  configureSession(config);
+  const lock = vi.fn();
+  setTokenProvider(session.token);
+  setUnauthorizedHandler(lock);
+  calls.signOut.mockRejectedValueOnce(new Error('provider offline'));
+  try {
+    await expect(session.signOut()).rejects.toThrow('provider offline');
+    expect(lock).toHaveBeenCalledOnce();
+  } finally {
+    resetAccessForTests();
+  }
+});

@@ -16,6 +16,8 @@ interface KBState {
   count: number;
   sources: KBSource[];
   busy: boolean;
+  stale: boolean;
+  retry: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   upload: (files: File[]) => Promise<string>;
   scrape: (topic: string, numResults?: number) => Promise<string>;
@@ -30,28 +32,40 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
   const [sources, setSources] = useState<KBSource[]>([]);
   const [busy, setBusy] = useState(false);
 
+  const [stale, setStale] = useState(false);
+  const revision = useRef(0);
   const inFlight = useRef<Promise<void> | null>(null);
   const load = useCallback(async () => {
+    const snapshot = revision.current;
     try {
       const [{ count }, { sources }, queued] = await Promise.all([
         api.kbCount(),
         api.kbSources(),
         api.kbJobs(),
       ]);
+      if (snapshot !== revision.current) return;
+      setStale(false);
       setCount(count);
       setSources(sources);
       setJobs(queued.jobs);
     } catch {
-      /* leave previous state on transient failure */
+      if (snapshot === revision.current) setStale(true);
     }
   }, []);
 
   const refresh = useCallback(() => {
-    inFlight.current ??= load().finally(() => { inFlight.current = null; });
-    return inFlight.current;
+    if (inFlight.current) return inFlight.current;
+    const request = load().finally(() => {
+      if (inFlight.current === request) inFlight.current = null;
+    });
+    inFlight.current = request;
+    return request;
   }, [load]);
   const afterWrite = useCallback(async () => {
-    await inFlight.current;
+    // A pre-write read cannot replace an acknowledged upload or resurrect
+    // cleared files. Start a fresh read even if that request has stalled.
+    revision.current++;
+    inFlight.current = null;
     await refresh();
   }, [refresh]);
 
@@ -96,10 +110,19 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
     [acknowledge, afterWrite],
   );
 
+  const retry = useCallback(async (id: string) => {
+    const job = await api.kbRetryJob(id);
+    acknowledge({ jobs: [job] });
+    await afterWrite();
+  }, [acknowledge, afterWrite]);
+
   const clear = useCallback(async () => {
     setBusy(true);
     try {
       await api.kbClear();
+      setSources([]);
+      setCount(0);
+      setJobs([]);
       await afterWrite();
     } finally {
       setBusy(false);
@@ -111,22 +134,24 @@ export function KnowledgeBaseProvider({ children }: { children: ReactNode }) {
     visible();
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('online', visible);
+    window.addEventListener('focus', visible);
     return () => {
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', visible);
+      window.removeEventListener('focus', visible);
     };
   }, [refresh]);
 
   const pending = jobs.some(j => j.state === 'pending' || j.state === 'running');
   useEffect(() => {
-    if (!pending || busy) return;
-    const timer = window.setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refresh(); }, 5000);
+    if (busy) return;
+    const timer = window.setInterval(() => { if (!document.hidden && navigator.onLine !== false) void refresh(); }, pending ? 5000 : 120000);
     return () => clearInterval(timer);
   }, [refresh, pending, busy]);
 
   const value = useMemo(
-    () => ({ jobs, count, sources, busy: busy || jobs.some(j => j.state === 'pending' || j.state === 'running'), refresh, upload, scrape, clear }),
-    [jobs, count, sources, busy, refresh, upload, scrape, clear],
+    () => ({ jobs, count, sources, busy: busy || pending, stale, retry, refresh, upload, scrape, clear }),
+    [jobs, count, sources, busy, pending, stale, retry, refresh, upload, scrape, clear],
   );
 
   return <KBContext.Provider value={value}>{children}</KBContext.Provider>;

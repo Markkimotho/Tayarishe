@@ -58,3 +58,44 @@ test('a formatted question cannot disclose its explanation before answering', as
   await fireEvent.press(screen.getByRole('button', { name: 'A. 2' }));
   expect(screen.getByRole('button', { name: 'View formatted explanation 1' })).toBeTruthy();
 });
+
+test('a malformed answer key never replaces a usable quiz or creates an unanswerable row', async () => {
+  (postJson as jest.Mock).mockResolvedValueOnce([
+    { question: 'Unit of energy?', options: { A: 'Watt', B: 'Joule' }, correct: 'B' },
+    { question: 'Broken', options: { A: 'A', B: 'B' }, correct: 'D' },
+    { question: 'Ambiguous', options: { A: 'Watt', B: '  watt' }, correct: 'B' },
+    null,
+  ]).mockResolvedValueOnce([{ question: 'No options' }]);
+  await render(<Quiz />);
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Units');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  expect(await screen.findByText(/Only 1 of 5 questions/)).toBeTruthy();
+  expect(screen.queryByText('Broken')).toBeNull();
+  expect(screen.queryByText('Ambiguous')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  expect(await screen.findByText(/No usable questions/)).toBeTruthy();
+  expect(screen.getByText('Unit of energy?')).toBeTruthy();
+});
+
+test('retries just the misses locally without counting repeat answers toward the daily goal', async () => {
+  const study = jest.spyOn(jest.requireActual('@/utils/streak'), 'recordStudy').mockResolvedValue(1);
+  jest.clearAllMocks();
+  (postJson as jest.Mock).mockResolvedValue([
+    { question: 'Unit of force?', options: { A: 'Newton', B: 'Joule' }, correct: 'A' },
+    { question: 'Unit of energy?', options: { A: 'Watt', B: 'Joule' }, correct: 'B' },
+  ]);
+  await render(<Quiz />);
+  await fireEvent.changeText(screen.getByLabelText('Topic'), 'Units');
+  await fireEvent.press(screen.getByRole('button', { name: 'Make a quiz' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'A. Newton' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'A. Watt' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Retry missed questions' }));
+  expect(screen.queryByText('Unit of force?')).toBeNull();
+  expect(screen.queryByText(/Not quite/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'B. Joule' }));
+  expect(screen.getByText(/Retry score 1 of 1/)).toBeTruthy();
+  expect(screen.getByText(/First attempt 1 of 2/)).toBeTruthy();
+  expect(study).toHaveBeenCalledTimes(2);
+  expect(postJson).toHaveBeenCalledTimes(1);
+  study.mockRestore();
+});

@@ -119,3 +119,57 @@ test('restores the exact pending receipt after restart and releases the button o
   expect(mockReceipts['tayarishe.receipt.u-abc']).toBeUndefined();
   expect(pack).toBeEnabled();
 });
+
+test('an activity outage preserves the available balance and recovers on manual refresh', async () => {
+  const serve = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string) => {
+    if (path === '/api/billing/history') throw new Error('activity offline');
+    return serve(path);
+  });
+  await render(<Account />);
+  expect(await screen.findByText('1,234')).toBeTruthy();
+  expect(await screen.findByText(/Could not load activity/)).toBeTruthy();
+  expect(screen.queryByText('No activity yet.')).toBeNull();
+  api.mockImplementation(serve);
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh balance' }));
+  expect(await screen.findByText('Credits purchased')).toBeTruthy();
+  expect(screen.queryByText(/Could not load activity/)).toBeNull();
+});
+
+test('displays fractional holds at closure and warns when an updated balance is unavailable', async () => {
+  const serve = api.getMockImplementation()!;
+  await render(<Account />);
+  await screen.findByText('1,234');
+  api.mockImplementation(async (path: string) => path === '/api/billing/balance'
+    ? { available_credits: 0, reserved_credits: 0.125, starter_credits: 0 } : serve(path));
+  await fireEvent.press(screen.getByRole('button', { name: 'Delete my account' }));
+  expect(await screen.findByText(/0.125 credits are still held/)).toBeTruthy();
+  expect(screen.queryByText(/1,234 remaining credits/)).toBeNull();
+  api.mockImplementation(async (path: string) => {
+    if (path === '/api/billing/balance') throw new Error('offline');
+    return serve(path);
+  });
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh balance' }));
+  expect(await screen.findByText(/Cannot verify your current balance or holds/)).toBeTruthy();
+  expect(screen.queryByText(/0.125 credits are still held/)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
+  expect(screen.getByRole('button', { name: 'Permanently delete my account' })).toBeEnabled();
+});
+
+test('a packs outage cannot hide a pending receipt or prevent reconciliation', async () => {
+  const serve = api.getMockImplementation()!;
+  mockReceipts['tayarishe.receipt.u-abc'] = 'persisted';
+  api.mockImplementation(async (path: string) => {
+    if (path.includes('/packs')) throw new Error('no packs');
+    return serve(path);
+  });
+  await render(<Account />);
+  expect(await screen.findByText(/Store purchase received/)).toBeTruthy();
+  expect(postJson).toHaveBeenCalledWith('/api/billing/store-receipt', { transaction_id: 'persisted' });
+  (postJson as jest.Mock).mockResolvedValue({ status: 'refunded' });
+  api.mockImplementation(serve);
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh balance' }));
+  expect(await screen.findByText(/store reported a refund/)).toBeTruthy();
+  expect(mockReceipts['tayarishe.receipt.u-abc']).toBeUndefined();
+  expect(await screen.findByRole('button', { name: '5,000 credits for KES 650.00' })).toBeEnabled();
+});

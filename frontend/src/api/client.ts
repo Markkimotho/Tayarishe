@@ -56,8 +56,8 @@ export const api = {
       body: JSON.stringify({ model }),
     }),
 
-  kbCount: () => request<CountResponse>("/api/kb/count"),
-  kbSources: () => request<SourcesResponse>("/api/kb/sources"),
+  kbCount: () => request<CountResponse>("/api/kb/count", { signal: AbortSignal.timeout(15000) }),
+  kbSources: () => request<SourcesResponse>("/api/kb/sources", { signal: AbortSignal.timeout(15000) }),
   kbScrape: (topic: string, num_results = 3) =>
     request<IngestResponse | { jobs: IngestionJob[] }>("/api/kb/jobs/scrape", {
       method: "POST",
@@ -76,7 +76,7 @@ export const api = {
     });
   },
 
-  kbJobs: () => request<{ jobs: IngestionJob[] }>('/api/kb/jobs'),
+  kbJobs: () => request<{ jobs: IngestionJob[] }>('/api/kb/jobs', { signal: AbortSignal.timeout(15000) }),
   kbJob: (id: string) => request<IngestionJob>(`/api/kb/jobs/${id}`),
   kbRetryJob: (id: string) => request<IngestionJob>(`/api/kb/jobs/${id}/retry`, { method: 'POST' }),
 

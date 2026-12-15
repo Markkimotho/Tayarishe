@@ -110,3 +110,9 @@ Learners should see Tayarishe, not Logto. In the Logto admin console, **Sign-in 
 - Name the applications **Tayarishe** (Applications), which is what consent screens show.
 
 `scripts/local_stack/setup_logto.py` applies all of this to the local stack.
+
+### In-flight writes during closure
+
+For OIDC workspaces, the API checks closure before admission and again at the durable write. PostgreSQL uses a shared transaction lock keyed by the hashed workspace marker. Advancing the marker takes its exclusive counterpart. File storage keeps the closure database read transaction open during each short write. A write that finishes first is included in the subsequent purge. A late write receives 409 while closure is pending or 401 after closure.
+
+Keep inference and network calls outside these sections. The regression suite covers budgets, profile saves, deck creation, session and drawing storage, queue admission and an API request paused after authentication. It does not verify provider revocation or settlement of outstanding external calls.

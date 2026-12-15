@@ -241,7 +241,23 @@ def test_selected_source_filters_before_candidate_limit_and_respects_owner():
 
 
 def test_configured_benchmark_contract_with_deterministic_vectors():
-    from scripts.technical_retrieval import benchmark
+    from scripts.technical_retrieval import benchmark, competing_sources
     report = benchmark()
     assert report['first'] == report['recalled_at_3'] == report['positives'] == 7
     assert report['false_matches'] == 0 and report['abstentions'] == report['negatives'] == 3
+    competing = competing_sources()
+    assert competing['passed'] and competing['unrelated_hits'] == 0
+    for field in ('literal', 'variants'):
+        assert list(competing[field].values()) == [1] * 7
+
+
+def test_ocr_preview_matches_exact_workspace_and_chunk():
+    scan = doc('Formula ' * 100, extraction='ocr', ocr_extra='Output')
+    vectorstore.ingest_documents([scan])
+    key = scan.metadata['id']
+    assert vectorstore.ocr_preview(key) == dict(text=scan.page_content[:500], possible_labels='Output')
+    token = workspace_id.set('other-reader')
+    try:
+        assert vectorstore.ocr_preview(key) is None
+    finally:
+        workspace_id.reset(token)

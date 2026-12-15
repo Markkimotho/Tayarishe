@@ -244,3 +244,46 @@ def test_concurrent_admission_and_superseded_lease(backend):
         assert not current
     with publication(new) as current:
         assert current
+
+
+def test_manual_retry_cannot_bypass_workspace_capacity(backend):
+    store = jobs.store()
+    jobs.enqueue('scrape', {'topic': 'interrupted'})
+    old = jobs.claim()
+    store.fail(old['id'], old['run_token'], 'failed', time.time())
+    for i in range(20):
+        jobs.enqueue('scrape', {'topic': str(i)})
+    with pytest.raises(HTTPException) as busy:
+        jobs.retry_job(old['id'])
+    assert busy.value.status_code == 429
+    assert jobs.get_job(old['id'])['state'] == 'failed'
+    current = jobs.claim()
+    store.complete(current['id'], current['run_token'], {}, time.time())
+    assert jobs.retry_job(old['id'])['state'] == 'pending'
+    assert store.count_open(workspace_id.get()) == 20
+
+
+def test_failed_cleanup_does_not_stop_the_sweep_or_reveal_a_filename(backend, monkeypatch, caplog):
+    from pathlib import Path
+    folder = Path(get_base_settings().jobs_dir) / 'files' / 'local'
+    folder.mkdir(parents=True)
+    stuck, orphan = folder / 'private.pdf', folder / 'other.pdf'
+    for path in (stuck, orphan):
+        path.write_bytes(b'notes')
+    original = Path.unlink
+
+    def denied(path, **kwargs):
+        if path == stuck:
+            raise PermissionError(str(path))
+        return original(path, **kwargs)
+
+    before = jobs.CLEANUP_ERRORS._value.get()
+    with monkeypatch.context() as patcher:
+        patcher.setattr(Path, 'unlink', denied)
+        assert jobs.cleanup_staging(time.time() + 8 * 86400) == 1
+    assert stuck.exists() and not orphan.exists()
+    assert jobs.CLEANUP_ERRORS._value.get() == before + 1
+    assert jobs.STAGING_BYTES._value.get() == 5
+    assert 'private.pdf' not in caplog.text
+    assert jobs.cleanup_staging(time.time() + 8 * 86400) == 1
+    assert jobs.STAGING_BYTES._value.get() == 0

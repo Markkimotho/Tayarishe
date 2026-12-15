@@ -13,6 +13,7 @@ from app import db, jobs, migrate_db
 from app.api import app
 from app.config import get_base_settings
 from app.retriever import get_retriever
+from app.workspace import workspace_id
 from scripts.restore_drill import disposable
 
 PAGES = {
@@ -26,30 +27,64 @@ PAGES = {
 }
 
 
-def benchmark():
+ALIASES = ('artificial intelligence', 'machine learning', 'C plus plus', 'C sharp',
+           'Golang', 'linear time', 'Structured Query Language')
+DISTRACTORS = (
+    'The AI initials here are a student name, not the field of study.',
+    'The recipe uses 100 ml of milk.', 'C is a procedural programming language.',
+    'Play the C sharp chord on a keyboard.', 'We go to school by bus.',
+    'O(1) means constant time.', 'NoSQL stores can use key and value pairs.',
+)
+
+
+def _upload(name, sentences):
     with pymupdf.open() as pdf:
-        for sentence in [*PAGES.values(), 'We go to the store and buy 100 ml of milk.']:
+        for sentence in sentences:
             pdf.new_page().insert_textbox((48, 48, 520, 720), (sentence + ' ') * 5)
         raw = pdf.tobytes()
-    start = monotonic()
-    response = TestClient(app).post('/api/kb/jobs/upload', files={'files': ('tech.pdf', raw, 'application/pdf')})
+    response = TestClient(app).post('/api/kb/jobs/upload', files={'files': (name, raw, 'application/pdf')})
     if response.status_code != 202 or not jobs.run_once():
         raise RuntimeError('Synthetic PDF admission or worker failed')
     if jobs.get_job(response.json()['jobs'][0]['id'])['state'] != 'completed':
         raise RuntimeError('Indexing failed. Check parser, embedding availability and dimension.')
+
+
+def _ranks(queries):
     search = get_retriever(top_k=3)
     ranks = {}
-    for page, (query, sentence) in enumerate(PAGES.items()):
+    for page, (query, sentence) in enumerate(zip(queries, PAGES.values(), strict=True)):
         hits = search.invoke(query)
         ranks[query] = next((i for i, hit in enumerate(hits, 1)
                              if hit.metadata.get('page') == page and hit.metadata.get('source') == 'tech.pdf'
                              and sentence in hit.page_content), None)
+    return ranks
+
+
+def benchmark():
+    start = monotonic()
+    _upload('tech.pdf', [*PAGES.values(), 'We go to the store and buy 100 ml of milk.'])
+    ranks = _ranks(PAGES)
+    search = get_retriever(top_k=3)
     absent = ['thermodynamics', 'photosynthesis', 'astronomy']
     false_matches = sum(bool(search.invoke(query)) for query in absent)
     return dict(rank=ranks, positives=len(PAGES), first=sum(r == 1 for r in ranks.values()),
                 recalled_at_3=sum(bool(r) for r in ranks.values()), negatives=len(absent),
                 false_matches=false_matches, abstentions=len(absent) - false_matches,
                 elapsed_ms=round((monotonic() - start) * 1000))
+
+
+def competing_sources():
+    # Run after benchmark() so its original measurements remain comparable.
+    _upload('distractors.pdf', DISTRACTORS)
+    literal, variants = _ranks(PAGES), _ranks(ALIASES)
+    token = workspace_id.set('unrelated-benchmark-owner')
+    try:
+        other = get_retriever(top_k=3)
+        leaks = sum(bool(other.invoke(query)) for query in PAGES)
+    finally:
+        workspace_id.reset(token)
+    return dict(literal=literal, variants=variants, unrelated_hits=leaks,
+                passed=not leaks and all(rank == 1 for rank in (*literal.values(), *variants.values())))
 
 
 def main():
@@ -68,10 +103,11 @@ def main():
         try:
             migrate_db.apply()
             report = benchmark()
+            report['competing'] = competing_sources()
         finally:
             db.close()
     print(json.dumps(dict(backend=settings.inference_backend, embedding=alias, **report)))
-    if report['first'] != 7 or report['false_matches']:
+    if report['first'] != 7 or report['false_matches'] or not report['competing']['passed']:
         raise SystemExit(1)
 
 

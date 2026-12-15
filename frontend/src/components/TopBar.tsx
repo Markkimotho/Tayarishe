@@ -8,10 +8,11 @@ import styles from "./TopBar.module.css";
 interface Props {
   title: string;
   isMobile: boolean;
+  mobileOpen: boolean;
   onOpenMenu: () => void;
 }
 
-export function TopBar({ title, isMobile, onOpenMenu }: Props) {
+export function TopBar({ title, isMobile, mobileOpen, onOpenMenu }: Props) {
   const { online, modelCount } = useModelContext();
   const { count, sources, busy } = useKnowledgeBase();
   const [kbOpen, setKbOpen] = useState(false);
@@ -25,6 +26,8 @@ export function TopBar({ title, isMobile, onOpenMenu }: Props) {
             className={styles.hamburger}
             onClick={onOpenMenu}
             aria-label="Open menu"
+            aria-controls="study-navigation"
+            aria-expanded={mobileOpen}
           >
             <span /> <span /> <span />
           </button>

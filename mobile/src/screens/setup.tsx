@@ -4,23 +4,23 @@
  * Five short steps: name, goal, subjects and level, daily goal, look (accent colour and avatar).
  * Choreography: one step at a time; forward enters from the right and back from the left
  * (240ms strong ease-out), the old step leaves faster (160ms) while the new one arrives, and the
- * screen's colour follows the accent the learner picks. Shuffling the avatar flips it in 3D.
- * Reduced motion: steps crossfade, the avatar changes without turning.
+ * screen's colour follows the accent the learner picks.
+ * Reduced motion disables transitions. Each pose is a distinct Blender render.
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import Animated, { FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { FadeOut, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Avatar } from '@/components/avatar';
+import { PortraitStudio } from '@/components/portrait-studio';
 import { Button, Field, Icon, Notice, PressableScale, ProgressBar, Segmented, type IconName } from '@/components/ui';
-import { EASE_IN_OUT, EASE_OUT } from '@/constants/motion';
+import { EASE_OUT } from '@/constants/motion';
 import { accentColors, Fonts, Radius, type Accent } from '@/constants/theme';
 import { useProfile, type Profile } from '@/hooks/use-profile';
 import { useTheme } from '@/hooks/use-theme';
-import { newSeed } from '@/utils/avatar';
+import { portraits, portraitSeed } from '../../portraits/catalog';
 import { haptics } from '@/utils/haptics';
 
 export const POPULAR_SUBJECTS = ['Biology', 'Chemistry', 'Physics', 'Mathematics', 'Computer science', 'Economics',
@@ -34,7 +34,6 @@ const PACES = [
   { value: 5, title: 'Light', detail: 'A few minutes' }, { value: 10, title: 'Steady', detail: 'About ten minutes' },
   { value: 20, title: 'Focused', detail: 'A proper session' }, { value: 40, title: 'Intense', detail: 'Exam season' },
 ];
-const ACCENTS: Accent[] = ['blue', 'amber', 'green', 'coral'];
 const STEPS = 5;
 
 const enterFrom = (side: 1 | -1) => () => {
@@ -45,13 +44,26 @@ const enterFrom = (side: 1 | -1) => () => {
 };
 const LEAVE = FadeOut.duration(160);
 
-export function Setup({ editing = false }: { editing?: boolean }) {
+export function Setup({ editing = false, avatarOnly = false }: { editing?: boolean; avatarOnly?: boolean }) {
+  const context = useProfile();
+  if (context.status === 'loading') return <View />;
+  if (context.status !== 'ready') return <View style={styles.scroll}>
+    <Notice text="Could not load your profile. Reopen your account to try again." kind="error" />
+    <Button label="Go back" onPress={() => router.back()} />
+  </View>;
+  return <Editor editing={editing} direct={editing && avatarOnly && context.profile.onboarded} />;
+}
+
+function Editor({ editing, direct }: { editing: boolean; direct: boolean }) {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const { profile, workspace, save } = useProfile();
-  const [draft, setDraft] = useState<Profile>(() => ({ ...profile, avatar_seed: profile.avatar_seed || newSeed() }));
-  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState<Profile>(() => ({ ...profile, avatar_seed: profile.onboarded || profile.avatar_seed ? profile.avatar_seed : portraitSeed(portraits[0], profile.accent) }));
+  const [step, setStep] = useState(direct ? 4 : 0);
+  const [quick, setQuick] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const saving = useRef(false);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,16 +75,24 @@ export function Setup({ editing = false }: { editing?: boolean }) {
   // and also if the server says it already was (set up on another device).
   useEffect(() => { if (!editing && profile.onboarded) router.replace('/'); }, [editing, profile.onboarded]);
 
-  const go = (to: number) => { setDirection(to > step ? 1 : -1); setStep(to); haptics.select(); };
+  const go = (to: number) => {
+    if (saving.current) return;
+    Keyboard.dismiss();
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    setError(''); setDirection(to > step ? 1 : -1); setStep(to); haptics.select();
+  };
   const finish = async (asIs = false) => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true); setError('');
     try {
-      await save({ ...(asIs ? profile : draft), avatar_seed: draft.avatar_seed, onboarded: true });
+      await save(direct ? { avatar_seed: draft.avatar_seed, accent: draft.accent }
+        : { ...(asIs ? profile : draft), avatar_seed: draft.avatar_seed, accent: draft.accent, onboarded: true });
       haptics.success();
       if (editing) router.back();                    // first-time setup leaves through the effect above
     } catch (e) {
       setError((e as Error).message || 'Could not save. Please retry.');
-      setBusy(false);
+      saving.current = false; setBusy(false);
     }
   };
   const toggleSubject = (subject: string) => set({
@@ -82,15 +102,14 @@ export function Setup({ editing = false }: { editing?: boolean }) {
   });
   const addCustom = () => { const s = custom.trim(); if (s) { toggleSubject(s.slice(0, 60)); setCustom(''); } };
   const canContinue = step === 0 ? draft.display_name.trim().length > 0 : step === 2 ? draft.subjects.length > 0 : true;
-  const seed = `${workspace}:${draft.avatar_seed}`;
 
   const body = useMemo(() => {
     switch (step) {
       case 0: return <>
-        <View style={styles.hero}><Avatar seed={seed} name={draft.display_name} size={104} /></View>
-        <Title text="What should we call you?" sub="It’s how Tayarishe greets you." />
+        <PortraitStudio workspace={workspace} draft={draft} set={set} open={() => { setQuick(true); go(4); }} />
+        <Title text="What should we call you?" sub="Choose a name for your study space." />
         <Field label="Your name" hideLabel value={draft.display_name} onChangeText={t => set({ display_name: t.slice(0, 40) })}
-          placeholder="Your first name" autoFocus={!editing} autoCapitalize="words" returnKeyType="next" accent={draft.accent}
+          placeholder="Your first name" autoCapitalize="words" returnKeyType="next" accent={draft.accent}
           onSubmitEditing={() => canContinue && go(1)} />
       </>;
       case 1: return <>
@@ -142,43 +161,38 @@ export function Setup({ editing = false }: { editing?: boolean }) {
         </View>
       </>;
       default: return <>
-        <Title text="Pick your look" sub="Your colour and avatar follow you across the app, on every device." />
-        <ShuffleAvatar seed={seed} name={draft.display_name} reduced={reduced} onShuffle={() => set({ avatar_seed: newSeed() })} />
-        <View style={styles.swatches}>
-          {ACCENTS.map(a => <PressableScale key={a} onPress={() => set({ accent: a })} accessibilityLabel={`${a} colour`} accessibilityState={{ selected: draft.accent === a }}
-            style={[styles.swatch, { borderColor: draft.accent === a ? colors[a] : 'transparent' }]}>
-            <LinearGradient colors={[colors[a], colors[`${a}Deep`]]} style={styles.swatchFill}>
-              {draft.accent === a && <Icon name={{ ios: 'checkmark', android: 'check' }} size={18} color="#ffffff" />}
-            </LinearGradient>
-          </PressableScale>)}
-        </View>
+        <Title text="Pick your avatar" sub="Choose a character, pose and colour." />
+        <PortraitStudio workspace={workspace} draft={draft} set={set} original={profile.onboarded ? profile.avatar_seed : undefined} />
       </>;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, draft, custom, colors, seed, reduced, editing]);
+  }, [step, draft, custom, colors, workspace, profile.onboarded, profile.avatar_seed, reduced, editing]);
 
   return <View style={[styles.flex, { backgroundColor: colors.background }]}>
     <LinearGradient pointerEvents="none" colors={[accent.soft, colors.background]} style={[styles.wash, { height: insets.top + 320 }]} />
-    <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
-      {step > 0 ? <PressableScale onPress={() => go(step - 1)} accessibilityLabel="Back" style={styles.topButton}>
+    <View pointerEvents={busy ? 'none' : 'auto'} style={[styles.top, { paddingTop: insets.top + 8 }]}>
+      {step > 0 && !direct ? <PressableScale disabled={busy} onPress={() => { go(quick ? 0 : step - 1); setQuick(false); }} accessibilityLabel="Back" style={styles.topButton}>
         <Icon name={{ ios: 'chevron.left', android: 'arrow_back' }} size={20} color={colors.text} />
-      </PressableScale> : editing ? <PressableScale onPress={() => router.back()} accessibilityLabel="Close" style={styles.topButton}>
+      </PressableScale> : editing ? <PressableScale disabled={busy} onPress={() => router.back()} accessibilityLabel="Close" style={styles.topButton}>
         <Icon name={{ ios: 'xmark', android: 'close' }} size={18} color={colors.text} />
       </PressableScale> : <View style={styles.topButton} />}
-      <View style={styles.flex}><ProgressBar value={(step + 1) / STEPS} accent={draft.accent} label={`Step ${step + 1} of ${STEPS}`} /></View>
-      {!editing ? <PressableScale onPress={() => void finish(true)} accessibilityLabel="Skip for now" style={styles.topButton}>
+      <View style={styles.flex}>{!direct && <ProgressBar value={(quick ? 1 : step + 1) / STEPS} accent={draft.accent}
+        label={`Step ${quick ? 1 : step + 1} of ${STEPS}`} />}</View>
+      {!editing ? <PressableScale disabled={busy} onPress={() => void finish(true)} accessibilityLabel="Skip for now" style={styles.topButton}>
         <Text style={[styles.skip, { color: colors.textSecondary }]}>Skip</Text>
       </PressableScale> : <View style={styles.topButton} />}
     </View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-      <Animated.View key={step} entering={reduced ? undefined : enterFrom(direction)} exiting={reduced ? undefined : LEAVE} style={styles.step}>
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      contentContainerStyle={styles.scroll} pointerEvents={busy ? 'none' : 'auto'}>
+      <Animated.View key={step} entering={reduced ? undefined : enterFrom(direction)} exiting={reduced ? undefined : LEAVE} style={[styles.step, step === 4 && styles.gallery]}>
         {body}
       </Animated.View>
     </ScrollView>
     <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
       <Notice text={error} kind="error" />
-      {step < STEPS - 1
-        ? <Button label="Continue" accent={draft.accent} icon={{ ios: 'arrow.right', android: 'arrow_forward' }} disabled={!canContinue} onPress={() => go(step + 1)} />
+      {quick ? <Button label="Done" accent={draft.accent} onPress={() => { setQuick(false); go(0); }} />
+        : step < STEPS - 1
+        ? <Button label="Continue" accent={draft.accent} icon={{ ios: 'arrow.right', android: 'arrow_forward' }} disabled={!canContinue || busy} onPress={() => go(step + 1)} />
         : <Button label={editing ? 'Save changes' : 'Start learning'} accent={draft.accent} icon={{ ios: 'sparkles', android: 'auto_awesome' }} busy={busy} onPress={() => void finish()} />}
     </View>
   </View>;
@@ -208,35 +222,15 @@ function Choice({ title, detail, icon, selected, accent, onPress }: { title: str
   </PressableScale>;
 }
 
-/** The avatar turns over (rotateY, 420ms) as a new one is drawn: the swap happens edge-on, unseen. */
-function ShuffleAvatar({ seed, name, reduced, onShuffle }: { seed: string; name: string; reduced: boolean; onShuffle: () => void }) {
-  const colors = useTheme();
-  const turn = useSharedValue(0);
-  const style = useAnimatedStyle(() => ({ transform: [{ perspective: 800 }, { rotateY: `${turn.get()}deg` }] }));
-  const shuffle = () => {
-    haptics.snap();
-    if (reduced) { onShuffle(); return; }
-    turn.set(withSequence(withTiming(90, { duration: 210, easing: EASE_IN_OUT }), withTiming(-90, { duration: 0 }), withTiming(0, { duration: 210, easing: EASE_OUT })));
-    setTimeout(onShuffle, 210);
-  };
-  return <View style={styles.shuffle}>
-    <Animated.View style={style}><Avatar seed={seed} name={name} size={128} label={`Your avatar${name ? `, ${name}` : ''}`} /></Animated.View>
-    <PressableScale onPress={shuffle} accessibilityLabel="Shuffle avatar" style={[styles.shuffleButton, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Icon name={{ ios: 'shuffle', android: 'shuffle' }} size={16} color={colors.text} />
-      <Text style={[styles.shuffleText, { color: colors.text }]}>Shuffle</Text>
-    </PressableScale>
-  </View>;
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   wash: { position: 'absolute', top: 0, left: 0, right: 0 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 },
   topButton: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center' },
   skip: { fontFamily: Fonts.bodySemi, fontSize: 16 },
-  scroll: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24 },
+  scroll: { paddingHorizontal: 20, paddingVertical: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
   step: { gap: 14 },
-  hero: { alignItems: 'center', marginBottom: 6 },
+  gallery: { gap: 8 },
   titleBlock: { gap: 6, marginBottom: 4 },
   title: { fontFamily: Fonts.display, fontSize: 30, letterSpacing: -0.8, lineHeight: 36 },
   sub: { fontFamily: Fonts.body, fontSize: 17, lineHeight: 23 },
@@ -259,11 +253,5 @@ const styles = StyleSheet.create({
   paceValue: { fontFamily: Fonts.display, fontSize: 30, letterSpacing: -1 },
   paceTitle: { fontFamily: Fonts.heading, fontSize: 16 },
   paceDetail: { fontFamily: Fonts.body, fontSize: 14 },
-  shuffle: { alignItems: 'center', gap: 14, marginVertical: 8 },
-  shuffleButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 40, borderRadius: Radius.pill, borderWidth: 1.5 },
-  shuffleText: { fontFamily: Fonts.bodyBold, fontSize: 15 },
-  swatches: { flexDirection: 'row', justifyContent: 'center', gap: 16, marginTop: 8 },
-  swatch: { width: 62, height: 62, borderRadius: 31, borderWidth: 3, padding: 4 },
-  swatchFill: { flex: 1, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
   bottom: { paddingHorizontal: 20, gap: 10 },
 });

@@ -27,3 +27,15 @@ it.each([200, 401])('discards a late %i without leaking data or logging out the 
   expect(await response.text()).not.toContain('first profile');
   expect(expire).not.toHaveBeenCalled();
 });
+
+it('blocks delayed callbacks from sending requests without credentials after sign-out', async () => {
+  const send = vi.fn(async () => new Response('private'));
+  vi.stubGlobal('fetch', send);
+  setTokenProvider(async () => 'first');
+  setTokenProvider(null);
+  expect((await apiFetch('/api/profile')).status).toBe(401);
+  expect(send).not.toHaveBeenCalled();
+  setTokenProvider(async () => 'second');
+  expect((await apiFetch('/api/profile')).status).toBe(200);
+  expect(send).toHaveBeenCalledOnce();
+});

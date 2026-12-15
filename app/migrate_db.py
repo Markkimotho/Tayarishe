@@ -1,4 +1,5 @@
 """Apply app/migrations/*.sql in order, once each, under an advisory lock."""
+import re
 import sys
 from pathlib import Path
 
@@ -11,8 +12,17 @@ LOCK_KEY = 7_201_118
 def check_vector(conn):
     # An image upgrade alone does not upgrade an installed database extension.
     vector = conn.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()
-    if not vector or tuple(map(int, vector['extversion'].split('.')[:2])) < (0, 8):
+    version = re.fullmatch(r'(\d+)\.(\d+)(?:\.\d+)?', vector['extversion']) if vector else None
+    if not version or tuple(map(int, version.groups())) < (0, 8):
         raise RuntimeError('pgvector 0.8 or later required for iterative search. Upgrade the vector extension before startup.')
+
+    # Loading the type registers the library's real settings. A dotted SET
+    # alone can succeed as a placeholder even when the library is too old.
+    conn.execute("SELECT '[1]'::vector")
+    if not conn.execute("SELECT 1 FROM pg_settings WHERE name='hnsw.iterative_scan' "
+                        "AND 'relaxed_order' = ANY(enumvals)").fetchone():
+        raise RuntimeError('pgvector 0.8 or later with iterative search is required. '
+                           'Check that the server library matches the installed extension and restart PostgreSQL.')
 
 
 def apply() -> list[str]:

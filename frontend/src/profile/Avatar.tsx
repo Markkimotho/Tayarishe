@@ -1,8 +1,26 @@
-// The learner's generated avatar (same seed, same look as the phone app), drawn as inline SVG.
-import { useId } from 'react';
+// Both clients render the same portrait. Existing monograms stay intact.
+import { useId, useState } from 'react';
 import { avatarSpec, initialOf } from './avatarSpec';
 
-export function Avatar({ seed, name, size = 40, label }: { seed: string; name: string; size?: number; label?: string }) {
+import { readPortrait } from '../../../mobile/portraits/catalog';
+
+const images = import.meta.glob<string>('../../../mobile/portraits/*.webp', { eager: true, query: '?url', import: 'default' });
+interface Props { seed: string; name: string; size?: number; label?: string; tint?: string }
+
+export function Avatar({ seed, name, size = 40, label, tint }: Props) {
+  const look = readPortrait(seed);
+  const [failed, setFailed] = useState('');
+  if (look) {
+    const file = look.portrait.name.toLowerCase() + '-' + look.pose;
+    const url = images['../../../mobile/portraits/' + file + '.webp'];
+    if (url && failed !== url) return <img key={file} src={url} alt={label || ''} draggable={false}
+      width={size} height={size} onError={() => setFailed(url)}
+      style={{ display: 'block', borderRadius: '50%', backgroundColor: tint ?? look.tint }} />;
+  }
+  return <Monogram seed={seed} name={name} size={size} label={label} />;
+}
+
+function Monogram({ seed, name, size, label }: Props & { size: number }) {
   const spec = avatarSpec(seed);
   const letter = initialOf(name);
   const id = useId().replace(/:/g, '');

@@ -8,7 +8,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from app import db as pg
+from app import closures
 from app.workspace import workspace_id
 
 
@@ -95,12 +95,13 @@ def sqlite_drawings(path: Path):
 
 @contextmanager
 def open_sqlite(opener, path: Path, wrapper):
-    conn = opener(path)
-    try:
-        with conn:
-            yield wrapper(conn)
-    finally:
-        conn.close()
+    with closures.writing(workspace_id.get()):
+        conn = opener(path)
+        try:
+            with conn:
+                yield wrapper(conn)
+        finally:
+            conn.close()
 
 
 # ---- Postgres (shared tables, every query filtered by workspace) --------------------------------
@@ -175,5 +176,5 @@ class PgDrawings:
 
 @contextmanager
 def open_postgres(wrapper):
-    with pg.transaction() as conn:
+    with closures.writing(workspace_id.get()) as conn:
         yield wrapper(conn)

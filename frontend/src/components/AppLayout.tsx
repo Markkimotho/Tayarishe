@@ -47,12 +47,13 @@ export function AppLayout() {
         onToggleCollapse={toggleCollapse}
         isMobile={isMobile}
         mobileOpen={mobileOpen}
-          onCloseMobile={closeMobile}
+        onCloseMobile={closeMobile}
       />
       <div className={styles.main}>
         <TopBar
           title={section.label}
           isMobile={isMobile}
+          mobileOpen={mobileOpen}
           onOpenMenu={() => setMobileOpen(true)}
         />
         <main className={styles.content} key={section.id}>

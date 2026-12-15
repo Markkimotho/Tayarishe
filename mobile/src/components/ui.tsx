@@ -23,7 +23,8 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
 }
 
 // The hit area stays fixed while a shared value drives the visual response.
-export function PressableScale({ children, onPress, disabled, style, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint }: {
+export function PressableScale({ children, onPress, onPressureChange, disabled, style, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint }: {
+  onPressureChange?: (held: boolean) => void;
   children: ReactNode; onPress?: () => void; disabled?: boolean; style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string; accessibilityRole?: 'button' | 'tab' | 'link'; accessibilityHint?: string;
   accessibilityState?: { disabled?: boolean; selected?: boolean; busy?: boolean };
@@ -36,8 +37,13 @@ export function PressableScale({ children, onPress, disabled, style, accessibili
   const release = () => pressure.set(reduced ? 0 : withSpring(0, PRESS_RELEASE));
   useEffect(() => { if (disabled || reduced) pressure.set(0); }, [disabled, pressure, reduced]);
   return <Pressable onPress={onPress} disabled={disabled}
-    onPressIn={() => { if (!reduced) pressure.set(withTiming(1, { duration: PRESS_MS, easing: EASE_OUT })); }}
-    onPressOut={release} style={({ pressed }) => reduced && pressed && !disabled ? { opacity: 0.76 } : undefined}
+    onPressIn={() => {
+      if (!reduced) {
+        onPressureChange?.(true);
+        pressure.set(withTiming(1, { duration: PRESS_MS, easing: EASE_OUT }));
+      }
+    }}
+    onPressOut={() => { onPressureChange?.(false); release(); }} style={({ pressed }) => reduced && pressed && !disabled ? { opacity: 0.76 } : undefined}
     hitSlop={8} pressRetentionOffset={16} accessibilityRole={accessibilityRole} accessibilityLabel={accessibilityLabel}
     accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled, ...accessibilityState }}>
     <Animated.View style={[!reduced && COLOR_TRANSITION, style, response]}>{children}</Animated.View>

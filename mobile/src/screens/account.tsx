@@ -33,6 +33,7 @@ export function Account() {
   const [cursor, setCursor] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [receiptKey, setReceiptKey] = useState('');
+  const initializedKey = useRef('');
   const charging = useRef(false);
   const live = useRef(true);
   const latestRead = useRef(0);
@@ -45,67 +46,131 @@ export function Account() {
   const [deleting, setDeleting] = useState(false);
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [balanceState, setBalanceState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [storeFailed, setStoreFailed] = useState(false);
+  const [storeAttempt, setStoreAttempt] = useState(0);
+  const statement = useRef(0);
+  const paging = useRef(false);
+
+  const readStatement = useCallback(() => {
+    const current = ++statement.current;
+    const active = () => live.current && current === statement.current;
+    paging.current = false;
+    setBalanceState('loading');
+    setHistoryState('loading');
+    void getJson<Balance>('/api/billing/balance').then(value => {
+      if (!active()) return;
+      setBalance(value);
+      setBalanceState('ready');
+    }, () => { if (active()) setBalanceState('failed'); });
+    void getJson<Page>('/api/billing/history').then(page => {
+      if (!active()) return;
+      setHistory(page.entries);
+      setCursor(page.next_before_id ?? null);
+      setHistoryState('ready');
+    }, () => { if (active()) setHistoryState('failed'); });
+  }, []);
+
   const refresh = useCallback(async (key = receiptKey) => {
     const read = ++latestRead.current;
-    const receipt = key ? await SecureStore.getItemAsync(key) : null;
-    let confirmed = '';
-    if (receipt && receipt !== 'unknown') {
-      const result = await postJson<{ status: string }>('/api/billing/store-receipt', { transaction_id: receipt });
-      if (['completed', 'refunded', 'refunded_partially'].includes(result.status)) confirmed = result.status;
+    const active = () => live.current && read === latestRead.current;
+    readStatement();
+    if (!key) return false;
+    const receipt = await SecureStore.getItemAsync(key);
+    if (!active()) return false;
+    if (!receipt) {
+      if (!charging.current) setPending(false);
+      return true;
     }
-    const [b, h] = await Promise.all([getJson<Balance>('/api/billing/balance'), getJson<Page>('/api/billing/history')]);
-    if (!live.current || read !== latestRead.current) return false;
-    setBalance(b); setHistory(h.entries); setCursor(h.next_before_id ?? null);
-    if (!receipt) return false;
-    if (!confirmed) {
-      setPending(true);
-      setNotice(receipt === 'unknown' ? 'Payment status is uncertain. Check your store receipt and contact support before buying again.'
-        : 'Store purchase received. Checking for your credits. Please do not buy again.');
+    setPending(true);
+    if (receipt === 'unknown') {
+      setNotice('Payment status is uncertain. Check your store receipt and contact support before buying again.');
       return false;
     }
+    const result = await postJson<{ status: string }>('/api/billing/store-receipt', { transaction_id: receipt });
+    if (!active()) return false;
+    if (!['completed', 'refunded', 'refunded_partially'].includes(result.status)) {
+      setNotice('Store purchase received. Checking for your credits. Please do not buy again.');
+      return false;
+    }
+    if (await SecureStore.getItemAsync(key) !== receipt || !active()) return false;
     await SecureStore.deleteItemAsync(key);
+    if (!active()) return false;
     setPending(false); setError('');
-    if (confirmed === 'completed') haptics.success();
-    setNotice(confirmed === 'completed' ? 'Purchase confirmed. Your balance has been refreshed.' : 'The store reported a refund. Check your updated balance.');
+    if (polling.current) clearTimeout(polling.current);
+    if (result.status === 'completed') haptics.success();
+    setNotice(result.status === 'completed' ? 'Purchase confirmed. Check your updated balance.' : 'The store reported a refund. Check your updated balance.');
+    readStatement();
     return true;
-  }, [receiptKey]);
+  }, [receiptKey, readStatement]);
+
+  useEffect(() => {
+    live.current = true;
+    // Invalidate reads on remount, including the development effect replay.
+    latestRead.current++;
+    statement.current++;
+    return () => {
+      live.current = false;
+      if (polling.current) clearTimeout(polling.current);
+    };
+  }, []);
 
   useFocusEffect(useCallback(() => {
     void refresh().catch(e => setError(e.message));
   }, [refresh]));
 
   const more = async () => {
-    if (cursor == null) return;
+    if (cursor == null || paging.current || historyState === 'loading') return;
+    const current = statement.current;
+    paging.current = true;
+    setHistoryState('loading');
     try {
       const page = await getJson<Page>(`/api/billing/history?before_id=${cursor}`);
-      setHistory(old => [...old, ...page.entries.filter(entry => !old.some(e => e.id === entry.id))]);
+      if (!live.current || current !== statement.current) return;
+      if (page.next_before_id != null && page.next_before_id >= cursor) throw new Error('Invalid cursor');
+      setHistory(old => Array.from(new Map([...old, ...page.entries].map(entry => [entry.id, entry])).values()));
       setCursor(page.next_before_id ?? null);
-    } catch (e) { setError((e as Error).message); }
+      setHistoryState('ready');
+    } catch {
+      if (live.current && current === statement.current) setHistoryState('failed');
+    } finally {
+      if (current === statement.current) paging.current = false;
+    }
   };
 
   useEffect(() => {
-    live.current = true;
-    (async () => {
+    let cancelled = false;
+    const active = () => live.current && !cancelled;
+    void (async () => {
       try {
-        const p = await getJson<{ packs: Pack[] }>('/api/billing/packs?channel=store');
-        setPacks(p.packs);
+        // Reconcile a previous charge even when the store catalogue is down.
         const me = await getJson<{ workspace: string }>('/api/auth/me');
         const key = 'tayarishe.receipt.' + me.workspace;
-        const existing = await SecureStore.getItemAsync(key);
-        if (!live.current) return;
-        setPending(!!existing); setReceiptKey(key);
-        if (await startPurchases(me.workspace)) {
-          setPrices(await storePrices(p.packs.map(x => x.product_id).filter((x): x is string => !!x)));
+        if (!active()) return;
+        if (initializedKey.current !== key) {
+          const existing = await SecureStore.getItemAsync(key);
+          if (!active()) return;
+          initializedKey.current = key;
+          setPending(!!existing); setReceiptKey(key);
         }
-      } catch (e) {
-        setError((e as Error).message);
+        const p = await getJson<{ packs: Pack[] }>('/api/billing/packs?channel=store');
+        if (!active()) return;
+        setPacks(p.packs);
+        if (await startPurchases(me.workspace) && active()) {
+          const values = await storePrices(p.packs.map(x => x.product_id).filter((x): x is string => !!x));
+          if (active()) setPrices(values);
+        }
+        if (active()) setStoreFailed(false);
+      } catch {
+        if (active()) setStoreFailed(true);
       }
     })();
-    return () => { live.current = false; if (polling.current) clearTimeout(polling.current); };
-  }, []);
+    return () => { cancelled = true; };
+  }, [storeAttempt]);
 
   const purchase = async (pack: Pack) => {
-    if (charging.current || pending || !receiptKey) return;
+    if (charging.current || pending || !receiptKey || storeFailed || balanceState !== 'ready') return;
     charging.current = true;
     setError(''); setNotice(''); setBuying(pack.id);
     try {
@@ -164,13 +229,15 @@ export function Account() {
         {balance ? <>
           <Text style={styles.balance}>{number(balance.available_credits)}</Text>
           {balance.starter_credits > 0 && <Text style={styles.heroNote}>{`${number(balance.starter_credits)} of these are free starter credits, usable with open models.`}</Text>}
-        </> : <ActivityIndicator color="#ffffff" style={styles.loading} />}
+        </> : balanceState === 'loading' && <ActivityIndicator color="#ffffff" style={styles.loading} />}
+        {balanceState === 'failed' && <Text style={styles.heroNote}>{balance ? 'Last known balance. It may be out of date.' : 'Balance unavailable. Refresh to retry.'}</Text>}
         {balance && balance.reserved_credits > 0 && <Text style={styles.heroNote}>{number(balance.reserved_credits)} credits held for work in progress.</Text>}
         <Text style={styles.heroNote}>Cost varies by model and study activity.</Text>
       </LinearGradient>
     </View>
 
     <Text accessibilityRole="header" style={[styles.section, { color: colors.text }]}>Buy credits</Text>
+    {storeFailed && <Body muted>Store prices unavailable. Refresh your balance to retry.</Body>}
     {!purchasesAvailable()
       ? <Card><Body muted>Buying credits in this app is not available yet. You can top up on the website.</Body></Card>
       : <View style={styles.packs}>
@@ -179,7 +246,7 @@ export function Account() {
           const label = buying === p.id ? 'Opening the store…' : `${number(p.credits)} credits for ${price}`;
           const accent = (['blue', 'amber', 'green', 'coral'] as const)[i % 4];
           return <View key={p.id} style={styles.packSlot}>
-            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !receiptKey || !balance} onPress={() => void purchase(p)}
+            <PressableScale accessibilityLabel={label} disabled={!p.available || !p.product_id || !prices[p.product_id] || buying !== '' || pending || !receiptKey || !balance || storeFailed || balanceState !== 'ready'} onPress={() => void purchase(p)}
               style={[styles.pack, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }, (!p.available || !p.product_id) && styles.dim]}>
               <View style={[styles.packIcon, { backgroundColor: colors[`${accent}Soft`] }]}>
                 {buying === p.id ? <ActivityIndicator color={colors[accent]} /> : <Icon name={{ ios: 'bolt.fill', android: 'bolt' }} size={18} color={colors[accent]} />}
@@ -194,7 +261,10 @@ export function Account() {
 
     <Text accessibilityRole="header" style={[styles.section, { color: colors.text }]}>History</Text>
     <Card style={styles.history}>
-      {history.length === 0 ? <Body muted>No activity yet.</Body> : history.map((e, i) => <View key={e.id}
+      {historyState === 'failed' && <Body muted>{history.length ? 'Could not update activity. The list may be out of date.' : 'Could not load activity. Refresh to retry.'}</Body>}
+      {historyState === 'loading' && <Body muted>Checking activity…</Body>}
+      {historyState === 'ready' && !history.length && cursor === null && <Body muted>No activity yet.</Body>}
+      {history.map((e, i) => <View key={e.id}
         style={[styles.row, i > 0 && { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth }]}>
         <View style={[styles.rowIcon, { backgroundColor: e.credits > 0 ? colors.successSoft : colors.backgroundElement }]}>
           <Icon name={e.credits > 0 ? { ios: 'plus', android: 'add' } : { ios: 'sparkles', android: 'auto_awesome' }} size={14}
@@ -205,18 +275,27 @@ export function Account() {
       </View>)}
     </Card>
 
-    {cursor != null && <Button label="Older activity" variant="secondary" onPress={() => void more()} />}
-    <Button label="Refresh balance" variant="secondary" onPress={() => void refresh().catch(e => setError(e.message))} />
+    {cursor != null && <Button label="Older activity" disabled={historyState === 'loading'} variant="secondary" onPress={() => void more()} />}
+    <Button label="Refresh balance" variant="secondary" onPress={() => {
+      setError('');
+      if (storeFailed) setStoreAttempt(n => n + 1);
+      void refresh().catch(e => setError(e.message));
+    }} />
     <HelpLink />
     <Button label="Sign out" variant="secondary" icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }} onPress={() => void signOut()} />
 
     <Card style={[styles.danger, { borderColor: colors.dangerSoft }]}>
       <Text accessibilityRole="header" style={[styles.dangerTitle, { color: colors.danger }]}>Delete account</Text>
-      {!confirming ? <Button label="Delete my account" variant="danger" icon={{ ios: 'trash', android: 'delete' }} onPress={() => setConfirming(true)} /> : <>
+      {!confirming ? <Button label="Delete my account" variant="danger" icon={{ ios: 'trash', android: 'delete' }} onPress={() => { readStatement(); setConfirming(true); }} /> : <>
         <Body>{`This permanently deletes your notes, documents, decks and practice history, and closes your sign-in.${
-          balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ' Any remaining credits will be lost. Check your balance and pending purchases first.'}`}</Body>
+          balanceState === 'ready' && balance && balance.available_credits > 0 ? ` Your ${number(balance.available_credits)} remaining credits will be lost and cannot be refunded.` : ' Any remaining credits will be lost. Check your balance and pending purchases first.'}`}</Body>
+        {balanceState === 'loading' && <Body>Checking your latest balance and holds…</Body>}
+        {balanceState === 'failed' && <Body>Cannot verify your current balance or holds. Any unused purchased credits will be lost.</Body>}
+        {balanceState === 'ready' && balance && balance.available_credits === 0 && <Body>Available balance is zero.</Body>}
+        {balanceState === 'ready' && balance && balance.reserved_credits > 0 && <Body>{number(balance.reserved_credits)} credits are still held for work in progress.</Body>}
+        {pending && <Body>There is an unresolved store payment. Keep your receipt and wait for confirmation before closing your account.</Body>}
         <Field label="Type DELETE to confirm" value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} />
-        <Button label="Permanently delete my account" variant="danger" busy={deleting} disabled={typed !== 'DELETE'} onPress={() => void remove()} />
+        <Button label="Permanently delete my account" variant="danger" busy={deleting} disabled={typed !== 'DELETE' || balanceState === 'loading'} onPress={() => void remove()} />
         <Button label="Cancel" variant="ghost" compact onPress={() => { setConfirming(false); setTyped(''); }} />
       </>}
     </Card>
@@ -231,7 +310,12 @@ function ProfileCard({ profile, seed }: { profile: Profile; seed: string }) {
   const goal = profile.goal === 'exam' && profile.exam_context.trim() ? `Preparing for ${profile.exam_context.trim()}` : GOAL_LINE[profile.goal];
   return <Card style={styles.profile}>
     <View style={styles.profileTop}>
-      <Avatar seed={seed} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+      <PressableScale accessibilityLabel="Change avatar" onPress={() => router.push({ pathname: '/setup', params: { edit: '1', avatar: '1' } })}>
+        <Avatar seed={seed} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+        <View style={[styles.editAvatar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Icon name={{ ios: 'pencil', android: 'edit' }} size={15} color={colors.text} />
+        </View>
+      </PressableScale>
       <View style={styles.flex}>
         <Text accessibilityRole="header" style={[styles.profileName, { color: colors.text }]}>{name || 'Your profile'}</Text>
         <Text style={[styles.profileGoal, { color: colors.textSecondary }]}>{`${goal} · ${profile.level[0].toUpperCase()}${profile.level.slice(1)}`}</Text>
@@ -249,6 +333,7 @@ function ProfileCard({ profile, seed }: { profile: Profile; seed: string }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   profile: { gap: 12 },
+  editAvatar: { position: 'absolute', right: -2, bottom: -2, borderRadius: 14, padding: 4, borderWidth: 1 },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   profileName: { fontFamily: Fonts.display, fontSize: 22, letterSpacing: -0.5 },
   profileGoal: { fontFamily: Fonts.body, fontSize: 15, marginTop: 2 },

@@ -21,10 +21,15 @@ _TOPICS = {
 }
 _PATTERNS = {name: re.compile(r'(?<!\w)(?:' + pattern + r')(?!\w)', re.I)
              for name, pattern in _TOPICS.items()}
+_INITIALS = re.compile(r'\b(?:(?:ai|ml)\s+initials|initials(?:\s+are|\s*:)?\s+(?:ai|ml))\b', re.I)
 _GO_CONTEXT = re.compile(r'\b(golang|goroutines?|channels?|interfaces?|packages?|func|programming|compiler|concurrency|language)\b', re.I)
 
 
 def technical_topics(text, *, query=False):
+    if not query:
+        # Remove only the explicit attribution. A later subject mention in the
+        # same passage must still match, including a spelled-out expansion.
+        text = _INITIALS.sub(' ', text)
     found = {term for term, pattern in _PATTERNS.items() if pattern.search(text)}
     if 'go' in found and not _GO_CONTEXT.search(text):
         # Lowercase "go" in ordinary prose is a verb. Keep standalone searches.

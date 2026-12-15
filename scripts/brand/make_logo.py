@@ -1,50 +1,61 @@
-"""Draw the brand logo as PNGs: the diamond mark (deep green with a mint square, as in the apps)
-beside "Tayarishe" in Manrope ExtraBold. Used where SVG text cannot load our font, such as
-the sign-in page (Logto). Deterministic: same inputs, same pixels.
+"""Export the hummingbird to app, PWA and sign-in sizes.
 
-    .venv/bin/python scripts/brand/make_logo.py
-writes frontend/public/brand/logo.png (dark text), logo-dark.png (light text) and mark.png.
+Run with Pillow, rsvg-convert and the mobile Manrope dependency installed.
+Edit frontend/public/favicon.svg to change the shape everywhere.
 """
+from io import BytesIO
 from pathlib import Path
+import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 FONT = ROOT / 'mobile/node_modules/@expo-google-fonts/manrope/800ExtraBold/Manrope_800ExtraBold.ttf'
-OUT = ROOT / 'frontend/public/brand'
-BRAND, MINT = (25, 79, 60, 255), (201, 230, 188, 255)
-SCALE = 2                                   # draw at 2x for sharp screens
+PUBLIC = ROOT / 'frontend/public'
+MOBILE = ROOT / 'mobile/assets/images'
+BRAND = PUBLIC / 'brand'
+PAPER = '#e1fff0'
 
 
-def mark(size: int) -> Image.Image:
-    """The diamond: a rounded square rotated 45 degrees, with a mint square inside."""
-    big = size * 4                          # supersample, then shrink for smooth edges
-    tile = Image.new('RGBA', (big, big), (0, 0, 0, 0))
-    d = ImageDraw.Draw(tile)
-    inset = int(big * 0.15)
-    d.rounded_rectangle((inset, inset, big - inset, big - inset), radius=int(big * 0.2), fill=BRAND)
-    inner = int(big * 0.34)
-    d.rounded_rectangle((inner, inner, big - inner, big - inner), radius=int(big * 0.07), fill=MINT)
-    return tile.rotate(45, resample=Image.BICUBIC).resize((size, size), Image.LANCZOS)
+def mark(size):
+    svg = PUBLIC / 'favicon.svg'
+    png = subprocess.check_output(['rsvg-convert', '-w', str(size * 2), str(svg)])
+    return Image.open(BytesIO(png)).resize((size, size), Image.Resampling.LANCZOS)
 
 
-def logo(text_colour: tuple[int, int, int, int]) -> Image.Image:
-    height = 48 * SCALE
-    font = ImageFont.truetype(str(FONT), int(26 * SCALE))
+def tile(size, fraction, paper=True):
+    icon = Image.new('RGBA', (size, size), PAPER if paper else (0, 0, 0, 0))
+    width = round(size * fraction)
+    inset = (size - width) // 2
+    icon.alpha_composite(mark(width), (inset, inset))
+    return icon.convert('RGB') if paper else icon
+
+
+def logo(text_colour):
+    height = 144
+    font = ImageFont.truetype(str(FONT), 92)
     label = 'Tayarishe'
     left, top, right, bottom = font.getbbox(label)
-    m = mark(height)
-    width = height + int(12 * SCALE) + (right - left) + int(4 * SCALE)
-    image = Image.new('RGBA', (width, height), (0, 0, 0, 0))
-    image.alpha_composite(m, (0, 0))
-    ImageDraw.Draw(image).text((height + int(12 * SCALE) - left, (height - (bottom - top)) // 2 - top), label, font=font, fill=text_colour)
+    image = Image.new('RGBA', (height + 32 + right - left, height))
+    image.alpha_composite(mark(height))
+    ImageDraw.Draw(image).text((height + 21 - left, (height - bottom - top) // 2),
+                               label, font=font, fill=text_colour)
     return image
 
 
 if __name__ == '__main__':
-    OUT.mkdir(parents=True, exist_ok=True)
-    logo((31, 38, 43, 255)).save(OUT / 'logo.png', optimize=True)
-    logo((238, 241, 244, 255)).save(OUT / 'logo-dark.png', optimize=True)
-    mark(128).save(OUT / 'mark.png', optimize=True)
-    for name in ('logo.png', 'logo-dark.png', 'mark.png'):
-        print(name, Image.open(OUT / name).size)
+    logo('#172c2b').save(BRAND / 'logo.png', optimize=True)
+    logo('#eefaf7').save(BRAND / 'logo-dark.png', optimize=True)
+    mark(192).save(BRAND / 'mark.png', optimize=True)
+    mark(256).save(MOBILE / 'mark.png', optimize=True)
+    for size, file in [(192, 'icon-192'), (512, 'icon-512'), (180, 'apple-touch-icon'), (512, 'maskable-512')]:
+        tile(size, .59 if file.startswith('maskable') else .81).save(PUBLIC / 'icons' / (file + '.png'))
+    tile(1024, .81).save(MOBILE / 'icon.png')
+    tile(64, .85).save(MOBILE / 'favicon.png')
+    Image.new('RGB', (1024, 1024), PAPER).save(MOBILE / 'android-icon-background.png')
+    adaptive = tile(1024, .47, paper=False)
+    adaptive.save(MOBILE / 'android-icon-foreground.png')
+    monochrome = Image.new('RGBA', adaptive.size, 'white')
+    monochrome.putalpha(adaptive.getchannel('A'))
+    monochrome.save(MOBILE / 'android-icon-monochrome.png')
+    mark(1024).save(MOBILE / 'splash-icon.png')

@@ -1,9 +1,11 @@
 /* Tayarishe service worker: makes the app installable and opens offline to the cached shell.
  * It never stores learner data: API calls, sign-in and payments always use the network. */
 importScripts('/sw-strategy.js');
-var SHELL = 'prep-shell-v3';
-var RUNTIME = 'prep-runtime-v3';
-var PRECACHE = ['/', '/prepare', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
+var SHELL = 'prep-shell-v4';
+var RUNTIME = 'prep-runtime-v4';
+var PRECACHE = ['/', '/prepare', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/brand/logo.png', '/study/notes.webp', '/study/tutor.webp', '/study/code.webp', '/study/cards.webp',
+  '/study/quiz.webp', '/study/trophy.webp', '/study/sprout.webp'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(SHELL).then(function (cache) { return cache.addAll(PRECACHE).then(async function () {

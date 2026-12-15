@@ -4,6 +4,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+node "$ROOT/frontend/scripts/study-assets.mjs"
 OUT="$ROOT/frontend/public/social-preview.png"
 for candidate in "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "$(command -v chromium || true)"; do
   [ -n "$candidate" ] && [ -x "$candidate" ] && BROWSER="$candidate" && break

@@ -238,9 +238,10 @@ def store_receipt(account_id: str, body: StoreReceipt):
 
 
 @router.get('/v1/accounts/{account_id}/history', response_model=HistoryOut)
-def get_history(account_id: str, limit: int = Query(50, ge=1, le=200), before_id: int | None = Query(None, ge=1)):
+def get_history(account_id: str, limit: int = Query(50, ge=1, le=200), before_id: int | None = Query(None, ge=1),
+                include_holds: bool = True):
     with db.transaction() as conn:
-        rows = ledger.history(conn, account_id, limit + 1, before_id)
+        rows = ledger.history(conn, account_id, limit + 1, before_id, include_holds=include_holds)
     page = rows[:limit]
     return HistoryOut(entries=[HistoryEntry(**r.__dict__) for r in page],
                       next_before_id=page[-1].id if len(rows) > limit else None)

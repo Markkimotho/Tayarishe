@@ -10,6 +10,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from app import closures
 from app import db
 from app.config import get_base_settings
 
@@ -53,12 +54,17 @@ class SqliteStore:
     def insert(self, job_id, workspace, owner, kind, payload: dict) -> None:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
-    def admit(self, workspace, owner, items):
-        with self.database() as conn:
+    @contextmanager
+    def _reserve(self, workspace, slots):
+        with closures.writing(workspace), self.database() as conn:
             conn.execute('BEGIN IMMEDIATE')
             count = conn.execute("SELECT count(*) FROM jobs WHERE workspace=? AND state IN ('pending','running')", (workspace,)).fetchone()[0]
-            if count + len(items) > 20:
+            if count + slots > 20:
                 raise QueueFull()
+            yield conn
+
+    def admit(self, workspace, owner, items):
+        with self._reserve(workspace, len(items)) as conn:
             for job_id, kind, payload in items:
                 conn.execute('INSERT INTO jobs (id,workspace,owner,kind,payload,state,attempts,lease,updated,result,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                              (job_id, workspace, owner, kind, json.dumps(payload), 'pending', 0, 0, time.time(), '{}', ''))
@@ -73,7 +79,7 @@ class SqliteStore:
             return self._row(row) if row else None
 
     def retry(self, workspace: str, job_id: str) -> bool:
-        with self.database() as conn:
+        with self._reserve(workspace, 1) as conn:
             return bool(conn.execute("UPDATE jobs SET state='pending', attempts=0, error='', updated=? WHERE id=? AND workspace=? AND state='failed'",
                                      (time.time(), job_id, workspace)).rowcount)
 
@@ -145,12 +151,17 @@ class PgStore:
     def insert(self, job_id, workspace, owner, kind, payload: dict) -> None:
         self.admit(workspace, owner, [(job_id, kind, payload)])
 
-    def admit(self, workspace, owner, items):
-        with db.transaction() as conn:
+    @contextmanager
+    def _reserve(self, workspace, slots):
+        with closures.writing(workspace) as conn:
             conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (workspace,))
             count = conn.execute("SELECT count(*) AS n FROM app.ingestion_jobs WHERE workspace=%s AND state IN ('pending','running')", (workspace,)).fetchone()['n']
-            if count + len(items) > 20:
+            if count + slots > 20:
                 raise QueueFull()
+            yield conn
+
+    def admit(self, workspace, owner, items):
+        with self._reserve(workspace, len(items)) as conn:
             for job_id, kind, payload in items:
                 conn.execute('INSERT INTO app.ingestion_jobs (workspace,id,owner,kind,payload,state,attempts,lease,updated,result,error) '
                              "VALUES (%s,%s,%s,%s,%s::jsonb,'pending',0,0,%s,'{}'::jsonb,'')", (workspace, job_id, owner, kind, json.dumps(payload), time.time()))
@@ -165,7 +176,7 @@ class PgStore:
             return self._row(row) if row else None
 
     def retry(self, workspace: str, job_id: str) -> bool:
-        with db.transaction() as conn:
+        with self._reserve(workspace, 1) as conn:
             return bool(conn.execute("UPDATE app.ingestion_jobs SET state='pending', attempts=0, error='', updated=%s WHERE workspace=%s AND id=%s AND state='failed'",
                                      (time.time(), workspace, job_id)).rowcount)
 
@@ -227,12 +238,12 @@ def get_store():
 def publication(job):
     """Hold the claimed row through publication. Purge and re-claim wait for this writer."""
     if db.enabled():
-        with db.transaction() as conn:
+        with closures.writing(job['workspace']) as conn:
             row = conn.execute("SELECT run_token, lease FROM app.ingestion_jobs WHERE workspace=%s AND id=%s AND state='running' FOR UPDATE",
                                (job['workspace'], job['id'])).fetchone()
             yield conn if (row and row["run_token"] == job['run_token'] and row['lease'] > time.time()) else None
     else:
-        with SqliteStore().database() as conn:
+        with closures.writing(job['workspace']), SqliteStore().database() as conn:
             conn.execute('BEGIN IMMEDIATE')
             row = conn.execute("SELECT run_token, lease FROM jobs WHERE workspace=? AND id=? AND state='running'",
                                (job['workspace'], job['id'])).fetchone()
