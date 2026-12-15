@@ -20,12 +20,12 @@ The checks validate configuration shape. Also open all three public links signed
 | Issues | Implemented on this branch | Still required |
 | --- | --- | --- |
 | #35 #38 #39 | Typed controls, per-file status and retry, recent sessions, per-question drafts and replay protection for starts and grades | Interrupt each stage on both phones. Check multiple outstanding uploads, slow requests and process death before a response. |
-| #36 #47 #49 | The clients start in notes mode. Retrieval failures stop generation. Mobile Coach, Quiz and Cards can restrict practice to an indexed filename before ranking. Files with identical names still share that filter. Short technical terms are recognized. Notes-mode Coach, generated quizzes and decks validate exact excerpts against bounded passages. | Test relevance, OCR errors, ambiguous names, competing sources, selection by document and whether the cited passage actually supports the answer. Older clients can still use the compatibility mode. |
+| #36 #47 #49 | The clients start in notes mode. Retrieval failures stop generation. Web and mobile Coach, Quiz and Cards can restrict practice to an indexed filename before ranking. Files with identical names still share that filter. Short technical terms are recognized. Notes-mode Coach, generated quizzes and decks validate exact excerpts against bounded passages. | Test relevance, OCR errors, ambiguous names, competing sources, selection by document and whether the cited passage actually supports the answer. Older clients can still use the compatibility mode. |
 | #37 #45 #46 | Empty results become errors. Validate options and rationale, require rubric dimensions for written exam and interview grading and check all four modes in the gateway smoke test. | Run the configured aliases. Have a subject reviewer compare keys, scores and feedback to reference answers. Measure abstentions and false passes separately. |
 | #41 #42 #43 #44 | Server clock synchronization, deferred exam feedback, skip and revisit, early submission, topic scores, and two interview probes at most | Check device clock skew, full exam navigation, weak-topic remediation and follow-up relevance under varied reasoning. |
 | #48 #52 #80 | Mobile requests text-answerable questions. File picker filters formats and checks size. Metro embeds KaTeX WOFF2 fonts from the installed package into the Study DOM CSS. CI verifies every face in the export. | Check offline glyphs, scaling, code and long equations on real hardware. Try the formatted question view in Coach and Quiz and return to a draft. Verify camera capture, rotated photos, extraction previews and diagram support. Keep the KaTeX license and font attribution with distribution notices. |
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
-| #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
+| #56 #57 | Both quiz clients offer continuation and cancellation. Revision presets reserve a fifth of 5, 10 or 20 minutes for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
 ### Deck gestures and artwork
 
@@ -51,10 +51,18 @@ Use a disposable staging account with indexed notes on Newton's second law. Conf
 
 ```sh
 python -m scripts.smoke_gateway "$STAGING_URL" --token "$STAGING_ACCESS_TOKEN"
-RELEASE_EVAL=1 COACH_EVAL_MODELS="$REQUIRED_MODEL_ALIASES" python -m pytest -m eval evals/test_coach_eval.py
+RELEASE_EVAL=1 EVAL_MODELS="$REQUIRED_MODEL_ALIASES" STORAGE_BACKEND=files AUTH_MODE=tokens BILLING_ENABLED=false python -m pytest -m eval evals --junitxml=grading.xml
 ```
 
 The offline quality report checks the dataset and schema. It does not measure live grading. For each model include correct, partially correct, incorrect and unanswerable examples. Reject a run with missing modes, skipped required models, incorrect citations or ungradable answers counted as failures by the learner.
+
+The second command uses isolated local files and the configured provider. Gateway model calls may cost money even with app billing disabled. Supply a single explicit comma-separated list in `EVAL_MODELS`. The older `COACH_EVAL_MODELS` is supported if the lists agree. Omit the older variable when switching environments. Each alias must pass twelve paired grades, one conflict abstention, two Code cases, two quiz cases and three API journeys. Filtering out required cases is a failed run. The synthetic PDF journeys require a real worker step, notes-only generation, answer submission and a new client reading the session. These checks cannot establish hosted identity or ledger reconciliation.
+
+### Partial generation and disputes
+
+`GENERATION_BUDGET_SECONDS` defaults to 90. After the deadline, no further batch or repair starts. An in-flight provider call has its own transport timeout. The Quiz clients stop waiting after 120 seconds. Cancellation stops the client waiting and does not guarantee a refund. To continue, request only the remaining count with `exclude_questions` and the same notes, topic and settings. Confirm that earlier answers and marks survive an unavailable provider or a duplicate item. A new request can incur charges. Coach requires the complete requested set before creating a session.
+
+After completion, a dispute excludes that answer from the score, weak-topic history and future packs. Verify on a second client after refreshing. Reverse the dispute and check the original grade. Previously created decks remain unchanged.
 
 ## Mobile, accounts and payments
 
@@ -96,6 +104,16 @@ docker compose -f docker-compose.hosted.yml -f docker-compose.monitoring.yml -f 
 ```
 
 Before enabling alerts in production, check web, billing and readiness targets in staging. Confirm a missing credential yields 401 and the scrape credential cannot read a profile. Interrupt the staging readiness probe for over two minutes. Check the alert reaches the designated on-call receiver and produces a resolved event after recovery. Record delivery times and the responder. Monitor the notification service independently because a failed route can also hide its own alert.
+
+### Concurrent mobile checks
+
+Run `python -m pytest -s tests/test_mobile_mixed_load.py` against disposable storage only. The PostgreSQL fixture clears the test schema. To exercise the paced variant on an isolated staging copy, set `MOBILE_SOAK_CYCLES=60` and allow about 20 minutes. The two-round smoke check runs eight synthetic accounts through profile, history and jobs reads plus manual deck creation, card insertion, list, read, removal and a final list. No model or payment calls are needed.
+
+The proposed smoke limits are one second read p95, two seconds write p95, zero request failures and a metrics scrape under two million bytes. Stop on a five-second stall, cross-account result or pool error. Quarantine a failing candidate and keep the previous version in service. Measure CPU, memory, pool waits and queue drain separately during staging uploads and worker restarts. These measurements are still needed to set hosted capacity.
+
+### File-backed flashcard recovery
+
+An unreadable library returns HTTP 503. Pause edits, preserve the damaged file and check available storage and permissions. Restore a validated backup of that workspace's `decks.json` and confirm the expected deck and card counts before resuming writes. An empty replacement loses existing work.
 
 ### Repeatable local database checks
 

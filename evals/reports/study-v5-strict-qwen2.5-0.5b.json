@@ -1,0 +1,121 @@
+{
+  "dataset_version": "1.0",
+  "mode": "live",
+  "prompt_version": "study-v5",
+  "prompt_sha256": "5da361bf771de0d4c5ca89e5866bc28715020bfadecf8aa680022ebc532ae52e",
+  "dataset_sha256": "4404212b10ba7c1b79eb8e60aaeaf2d9861f93a5bb7da2e1813e0948c64b90b9",
+  "evaluated_at": "2026-12-15T18:21:02.010724+00:00",
+  "model": "qwen2.5:0.5b",
+  "embedding_model": "nomic-embed-text",
+  "cases": [
+    {
+      "id": "force-units",
+      "retrieval": true,
+      "citation": false,
+      "grounded": true
+    },
+    {
+      "id": "molar-ratio",
+      "retrieval": true,
+      "citation": false,
+      "grounded": true
+    },
+    {
+      "id": "heterozygotes",
+      "retrieval": true,
+      "citation": false,
+      "grounded": false
+    },
+    {
+      "id": "binary-complexity",
+      "retrieval": true,
+      "citation": false,
+      "grounded": true
+    }
+  ],
+  "model_digest": "a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",
+  "embedding_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+  "ollama_version": {
+    "version": "0.18.3"
+  },
+  "errors": {
+    "quiz": "GenerationFailed"
+  },
+  "quiz_validity": 0.0,
+  "flashcard_validity": 1.0,
+  "metrics": {
+    "retrieval": 1.0,
+    "citation": 0.0,
+    "grounded": 0.75
+  },
+  "thresholds": {
+    "retrieval": 0.75,
+    "grounded": 0.75,
+    "citation": 0.75,
+    "quiz_validity": 0.66,
+    "flashcard_validity": 0.66
+  },
+  "passed": false,
+  "candidate": "8cf4f4c4b7acf476915d37a777efb1218500ce0e",
+  "environment": "isolated development Ollama and Chroma",
+  "evaluation_suite": {
+    "required_passes": 20,
+    "seconds": 338.707,
+    "cases": {
+      "test_rubric_discriminates_answers": {
+        "passed": 1,
+        "failed": 11,
+        "skipped": 0,
+        "seconds": 216.094
+      },
+      "test_conflicting_evidence_requires_explicit_abstention": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 7.918
+      },
+      "test_code_assistant_returns_code_block": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 3.743
+      },
+      "test_code_assistant_remembers_context": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 4.143
+      },
+      "test_unsupported_notes": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 1.621
+      },
+      "test_notes_exam": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "seconds": 26.31
+      },
+      "test_technical_interview": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "seconds": 29.504
+      },
+      "test_mcq_generation_quality": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "seconds": 24.843
+      },
+      "test_validation_grades_correct_answer": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0,
+        "seconds": 22.676
+      }
+    }
+  }
+}

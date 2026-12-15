@@ -11,8 +11,7 @@ for an isolated Chroma/Ollama benchmark. This check requires `INFERENCE_BACKEND=
 source citation correctness, required evidence/forbidden claims, MCQ validity, and
 flashcard structural validity. It uses a temporary vector collection and never
 writes to the learner's knowledge base. Reports record dataset version, model tag
-and digest, embedding tag, and Ollama version. No prompts or answers are uploaded
-as CI artifacts. Exact-term evidence checks are conservative heuristics; they do
+and digest, embedding tag, and Ollama version. The quality JSON excludes prompts and responses. The separate JUnit file may contain synthetic case names and failure details. Use only synthetic fixtures. Exact-term evidence checks are conservative heuristics; they do
 not replace subject-matter review, difficulty calibration, or a human usefulness
 assessment of flashcards.
 
@@ -29,3 +28,10 @@ and threshold regressions fail the live gate, not skip it. A model not passing t
 gate stays unverified in the catalogue. Require the deterministic job in branch
 protection and review the live report before tagging a release. Runner provisioning
 and repository branch-protection settings remain administrator operations.
+
+
+## Release evaluation coverage
+
+The live workflow runs the full pytest suite under `evals/` even when the golden report fails. See the [release commands](launch.md#local-regressions-before-staging). Each required alias must pass all 20 cases. A missing alias, skipped required case, omitted journey or filtered subset fails the release run. A blocked model response fails its mode even if the remaining cases meet the numerical thresholds. Generated questions and cards require exact passages from the retrieved notes. An exact excerpt establishes provenance only. A reviewer still needs to check that it supports the answer.
+
+The hosted smoke script is a separate staging check. The isolated API suite uses file storage, token mode and disabled application billing. It cannot verify the configured hosted issuer, entitlements or credit settlement.

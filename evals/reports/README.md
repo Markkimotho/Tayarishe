@@ -1,5 +1,11 @@
 # Recorded local-model checks
 
+## Study-v5 strict generation and API journeys
+
+[Development report at 8cf4f4c](study-v5-strict-qwen2.5-0.5b.json) combines the live quality report and the counts and timings from a separate 20-case evaluation. Qwen 2.5 0.5B failed both gates. It returned three structurally valid cards with excerpts, no usable quiz questions and no correctly cited answers. Only one of twelve paired grading cases passed. The exam and interview accepted the uploaded synthetic PDF and started, then rejected the first answer with HTTP 502. No charge or hosted identity behavior was measured.
+
+The API tests ran with `RELEASE_EVAL=1 EVAL_MODELS=qwen2.5:0.5b` to check enforcement. This was a local development model. No model responses, learner content or local machine identifiers are included. Each group needs every case to pass. A separate run with 19 deselections exited unsuccessfully as expected.
+
 ## Study-v5 development model
 
 [Live report](study-v5-qwen2.5-0.5b.json) records an unsuccessful run on 15 December 2026. The command was `python -m scripts.quality_gate --live --model qwen2.5:0.5b` with the dedicated local Ollama endpoint and `nomic-embed-text:latest`. This uses a temporary Chroma collection and synthetic documents. The chat and embedding calls use the running models.

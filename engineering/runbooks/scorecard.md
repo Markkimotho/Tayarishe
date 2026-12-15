@@ -1,6 +1,6 @@
 # Tayarishe mobile launch scorecard
 
-**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate c88e9ba](https://github.com/Markkimotho/Tayarishe/commit/c88e9ba1abfc79ce476937698769428889399d47) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
+**Decision — hold public launch.** Reviewed on 15 December 2026 against [candidate a2c35b9](https://github.com/Markkimotho/Tayarishe/commit/a2c35b9b9e36c201a384c80169ede3a2459dde2e) on `fix/launch-readiness` after #102 merged. The target is **10/10 in every row**. The [verification runbook](launch.md) maps the remaining work to the issues in [study tracker #58](https://github.com/Markkimotho/Tayarishe/issues/58) and [operations tracker #81](https://github.com/Markkimotho/Tayarishe/issues/81).
 
 The [acceptance audit](acceptance.md) records all 145 criteria and the remaining work. These scores are engineering estimates. Read the four point values from left to right. **Functionality** earns up to 3 points for the main path and recovery behavior. **Automated tests** earn up to 3 for happy paths, failures and regressions. **Integration** earns up to 2 for exercising connected components locally. **Release verification** earns up to 2 for the configured release candidate and independent acceptance. Missing evidence earns zero for its dimension. Scores describe evidence coverage. No category has signed release verification. A release blocker takes precedence over any score.
 
@@ -8,12 +8,12 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 
 | Area | Readiness | Points | Verified locally | Missing for 10/10 |
 | --- | ---: | --- | --- | --- |
-| Technical interview preparation | 6/10 | 1+3+2+0 | Scripted reasoning, constraint changes, prior turns, probe recovery and hints. Live binary search pair failed | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
+| Technical interview preparation | 6/10 | 1+3+2+0 | Scripted reasoning, constraint changes, prior turns, probe recovery and hints. Local notes interview started and then failed grading | Run unseen interviews on every release model. Compare follow-ups and feedback with interviewers' judgments. |
 | Exam simulation | 8/10 | 3+3+2+0 | Barrier and fake clock across SQLite and PostgreSQL, guarded retries, adaptive pacing, withheld results and simulated settlement | Exercise two signed devices, process loss, ungradable retries, real settlement and device clock changes. |
 | Adaptive learning | 6/10 | 2+3+1+0 | Recent attempts, source isolation, label aliases, missed quiz retries and time-aware diagnostics | Persist standalone quiz mistakes into Coach history and measure improvement on unseen questions. |
 | Document grounding | 6/10 | 1+3+2+0 | PDF through pgvector, OCR previews and local Nomic retrieval. Live development answers passed zero of four citation checks | Verify release embeddings, source versions, OCR, contradictions and whether cited text supports the answer. |
 | AI grading | 5/10 | 1+3+1+0 | Strict rubrics pass deterministic tests. Local Qwen failed 11 of 12 paired cases | Run the 13 cases per release model, then compare partial credit and false passes against a larger human-marked set. |
-| Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, offline cache failures, failed read recovery, touch gestures and missed-card review | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
+| Flashcards | 7/10 | 2+3+2+0 | Grounded generation, correction cards, corrupt file protection, offline cache failures, failed read recovery, touch gestures and missed-card review | Test offline cold starts, full storage, edits and mastery across devices. Review generated cards for quality. |
 | Conversational tutoring | 6/10 | 2+3+1+0 | Mode drafts, cancellation, late frames and Code prompt echo protection. Live recall varied across runs | Test real multi-turn teaching, incorrect assumptions, lost connectivity, image input and recovery after process death. |
 | Mobile session reliability | 7/10 | 2+3+2+0 | Expo refresh against a rotating HTTP issuer, offline retries, account-scoped caches, late responses and practice recovery | Verify stored keys through process death, live rotation, offline expiry and multiple accounts. |
 | Testing infrastructure | 8/10 | 3+3+2+0 | Four clean suites, JavaScript exports, PostgreSQL restore, real local embeddings and Chromium smoke | Require live model and signed-device gates on the release candidate and keep CI green. |
@@ -25,9 +25,9 @@ The [acceptance audit](acceptance.md) records all 145 criteria and the remaining
 | --- | ---: | --- | --- | --- |
 | Backend architecture | 8/10 | 3+3+2+0 | Isolated workers, transactional session starts and grades, migrations and pool recovery | Test old and new writer compatibility, end-to-end time limits and worker loss under load. |
 | Billing and ledger implementation | 8/10 | 3+3+2+0 | PostgreSQL ledger, fractional balances, filtered history, exact receipts, replay and refunds | Reconcile sandbox events and provider usage through restarts. |
-| Web application | 7/10 | 2+3+2+0 | 176 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
+| Web application | 7/10 | 2+3+2+0 | 185 tests, production build, offline smoke, profile retry, avatar persistence and Chromium touch input | Verify supported browsers, installed PWA updates, offline behavior and large-bundle startup cost. |
 | Database persistence | 8/10 | 3+3+2+0 | PostgreSQL migrations, pgvector 0.6.2 to 0.8.7 upgrade and rollback copy, restore and pool tests | Recreate deployed containers and verify existing volumes, migration rollback and extension upgrades. |
-| Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, 20 Doctor checks, both exports and embedded math fonts | Resolve remaining npm findings, verify API origin, signing, entitlements, install and upgrade. |
+| Mobile packaging | 6/10 | 2+2+2+0 | SDK 58 dependency alignment, clean npm 10 and 11 audits, 20 Doctor checks, both exports and embedded math fonts | Verify API origin, signing, entitlements, install and upgrade. |
 | Authentication and sessions | 7/10 | 2+3+2+0 | Local Chromium PKCE flow, cross-tab logout, two accounts, token rotation, delayed 401 and body cancellation | Verify live PKCE redirects, revocation, cross-device access and closure retries. |
 | Accessibility | 6/10 | 2+3+1+0 | Shared control labels, focus indicators, accents and 101 gradient samples per theme and accent in contrast.test.ts | Check VoiceOver, TalkBack, dynamic type, keyboard navigation, equations and reduced motion. |
 | Payment experience | 6/10 | 2+3+1+0 | Exact receipt recovery during catalogue outages, stale balance, holds, failed history, duplicate and refund tests | Run sandbox purchases on both stores. Reconcile termination before the transaction ID arrives and test support escalation. |
@@ -60,6 +60,36 @@ At the earlier baseline, three runs achieved **7/7 top one, 7/7 recall at three,
 A separate exploratory run on the same local model replaced literal terms with artificial intelligence, machine learning, C plus plus, C sharp, Golang, linear time and Structured Query Language. All seven pages still ranked first. A second PDF with 100 ml, ordinary verbs, C, a musical chord, NoSQL and constant time returned 0/7 false matches. A synthetic second owner retrieved zero SQL passages from the first workspace. These observations are outside the suite count.
 
 The default service lacked `nomic-embed-text` in the earlier run. The isolated development instance now has a 768-dimensional model. The hosted vector schema requires 1,024 dimensions. The configured release gateway and `embed-default` were unavailable. Repeat the benchmark there. The fixed seven pages contain the query strings. Additional owner and distractor tests do not establish semantic correctness on disputed material, aliases, scans or long real courses.
+
+## P1 verification at a2c35b9
+
+[Issue-level evidence](acceptance.md#p1-evidence-by-issue) covers 62 P1 issues. Fifteen have local or CI verification for the scoped fix, 31 have incomplete work or failing evaluations and 16 primarily need external evidence. No score increased in this pass. The new tests strengthen existing evidence within the same scoring bands. No release-verification points were awarded.
+
+### Application checks
+
+The [initial run](https://github.com/Markkimotho/Tayarishe/actions/runs/49613799518) passed billing, container and application checks. Its mobile job failed at installation. npm 10.9.9 interpreted the glob override differently from npm 11.4.2. A simpler selector preserved the locked versions. Both clean installs reported zero audit findings. Tooling deprecation warnings remain.
+
+[Quality run 49614583554](https://github.com/Markkimotho/Tayarishe/actions/runs/49614583554) passed all four jobs at `a2c35b9`. Across the four suites, **1,308 tests passed with no failures or skips**. These totals exclude the live evaluations.
+
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Application | 794 | 0 | 0 |
+| Billing | 163 | 0 | 0 |
+| Web | 185 | 0 | 0 |
+| Mobile | 166 | 0 | 0 |
+
+CI exercised PostgreSQL with pgvector, restored application and billing archives in 90 and 65 ms respectively, recreated the read-only container and ran responsive and offline browser checks. Expo Doctor passed 20/20 checks. Both JavaScript exports passed the font and asset checks. No signed install was tested. Vite reported large bundles and Actions reported the Node 20 runtime transition.
+
+A three-cycle local file-store run with eight synthetic learners completed 144 reads and 72 writes. Read p95 was 53.0 ms and write p95 was 108.0 ms. The process used 0.63 CPU seconds and exposed 25,717 bytes of metrics. The initial cold-start run exposed #105. Concurrent SQLite startup and migration now have explicit coverage. The workload does not measure AI capacity, queue drain or production network latency.
+
+### Development models
+
+The [strict report](https://github.com/Markkimotho/Tayarishe/blob/fix/launch-readiness/evals/reports/study-v5-strict-qwen2.5-0.5b.json) records the AI code at `8cf4f4c`. Subsequent candidate changes concerned npm compatibility, web exam rendering and exam tests. These runs used local Ollama 0.18.3, Qwen 2.5 0.5B, Nomic embeddings and synthetic data. The release embedding service and paid gateway were unavailable.
+
+- Technical retrieval on Chroma took 2,766 ms for the baseline. Seven literal queries ranked first, with three of three abstentions. Seven aliases also ranked first against competing sources. No unrelated workspace hits were returned.
+- The live suite took 338.71 seconds. **Five passed, 15 failed and zero skipped.** One of twelve grading comparisons passed. Conflict abstention, two Code cases and the unsupported-topic check passed. Both notes sessions reached the first submission and returned HTTP 502. Both quiz cases failed at generation. No release-model judgment can be inferred.
+- The separate golden gate failed. It retrieved the correct source in 4/4 cases, passed the evidence-term check in 3/4 and the citation check in 0/4. It produced 0/3 valid MCQs and 3/3 structurally valid cards with excerpts. These counts do not establish semantic correctness. An earlier attempt stopped with a safety error. Blocked output now fails the run while retaining other measurements.
+- A deliberate subset of one passing case with 19 deselected returned exit code 1 as required. The [release runbook](launch.md#local-regressions-before-staging) describes the required alias and coverage checks.
 
 ## Account recovery verification at c88e9ba
 

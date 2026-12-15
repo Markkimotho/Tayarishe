@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate c88e9ba](https://github.com/Markkimotho/Tayarishe/commit/c88e9ba1abfc79ce476937698769428889399d47). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate a2c35b9](https://github.com/Markkimotho/Tayarishe/commit/a2c35b9b9e36c201a384c80169ede3a2459dde2e). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 45 are verified, 82 are partial, 17 are external, 1 is unverified and 0 are missing. The additional tables bring coverage to all 90 open issues, including the two trackers.
+Across 45 issues and 145 criteria, 48 are verified, 79 are partial, 17 are external, 1 is unverified and 0 are missing. The additional tables bring coverage to all 92 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -26,7 +26,7 @@ Use the first column to sequence changes that depend on each other. Independent 
 | Order | Open issues | Check before relying on this work |
 | --- | --- | --- |
 | 1. Session integrity | #39 #41 #42 #83 | Submit at the deadline and retry a lost response. Both clients must agree on a single result, with no early solution or duplicate settlement. |
-| 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 #100 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
+| 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 #100 #104 #105 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
 | 3. Identity and deletion | #1 #22 #27 #32 #40 #60 #61 #66 #68 #72 #88 #103 | Switch accounts during reads, writes and retries. Check stale completions, workspace isolation and deletion after restart. |
 | 4. Ingestion and evidence | #3 #18 #35 #36 #37 #38 #47 #49 #52 #62 #63 | Upload mixed and rotated material. Check exact ownership and source support through generation, rejection, retry and cleanup. |
 | 5. Model quality | #2 #4 #7 #8 #23 #28 #44 #45 #46 #93 #94 #96 #97 | Reject instruction echoes, verify answer keys and compare unseen correct, partial and incorrect answers before using scores for mastery. |
@@ -143,19 +143,19 @@ New logins bind the cache to the verified workspace and a fresh login ID. Existi
 
 `test_coach.py`, `Coach.test.tsx`
 
-Separate pacing and attempted mistakes. Harder advice needs coverage. Extend mixed per-topic and all-wrong rendering cases to both clients.
+Five timed question sets cover zero attempts, one perfect answer, five misses, partial coverage and a complete strong result. A separate multi-topic regression checks the distinction between a low overall mark and a misconception. Web and mobile show zero attempts separately from five mistakes.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Verified | Show attempted, missed, unanswered and timed-out separately. Keep unanswered at zero overall. |
 | 2 | Verified | Distinguish insufficient evidence and pacing from concept failure. Require adequate coverage for a harder recommendation. |
-| 3 | Partial | Test 0/5, 1/5 perfect, all incorrect, partial by topic, and complete strong sessions. |
+| 3 | Verified | Test 0/5, 1/5 perfect, all incorrect, partial by topic, and complete strong sessions. |
 
 ### [#42](https://github.com/Markkimotho/Tayarishe/issues/42) Make mobile Exam mode a timed assessment with deferred marking
 
 `test_coach.py`, `test_session_stores.py`, `coach.test.tsx`
 
-Server deadline, withholding, skip and guarded completion work locally. Vary phone clocks, connectivity, termination and resume on signed builds.
+The server owns the deadline. Both clients support skip, revisit and confirmed finish. Web draft answers follow the skipped question key. Vary phone clocks, connectivity, backgrounding and termination on signed builds.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -181,12 +181,12 @@ Review matches explicit course aliases and keeps five recent marks per concept. 
 
 `test_coach.py`, `test_rubric.py`
 
-Bounded probes use weak dimensions and late misconceptions. If a model omits a hint, the learner gets a matching retry exercise. Written probes containing choices are rejected without losing the grade. The real local interview in the scorecard fell back twice and produced no adaptive probe. Verify progress and fallback on both signed platforms and obtain independent interview review.
+Both clients separate planned questions from probes. Probe validation, provider or safety failures leave the validated grade intact and explain why the original question remains. Synthetic concurrency, storage and backpressure cases exercise later turns. Real grading on the development model still fails. See the scorecard for the live run.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Verified | Define a bounded interview plan and follow-up budget. Choose probes using the latest answer and prior evidence, including late misconceptions. |
-| 2 | Partial | Show stable progress and explain fallback when a probe fails. Preserve the submitted answer. |
+| 2 | Verified | Show stable progress and explain fallback when a probe fails. Preserve the submitted answer. |
 | 3 | Verified | Give a final reasoning, accuracy and clarity breakdown with example improvements. |
 | 4 | Verified | Add scripted cases on concurrency versus parallelism, memory per worker, storage bottlenecks and backpressure. Verify behavior beyond turn one. |
 
@@ -194,7 +194,7 @@ Bounded probes use weak dimensions and late misconceptions. If a model omits a h
 
 `test_rubric.py`, `test_coach.py`, `test_quiz.py`
 
-Strict grades reject boolean scores and invented rubric dimensions. The small local model still misgraded correct answers. On one synthetic binary search pair it gave the incorrect answer 70 and the reasoned answer 64. Add dispute handling, exclude invalid items and compare alternative methods against human marks.
+Both clients show rubric marks and allow a learner to dispute or restore a submitted answer. A dispute removes the item from progress, weak topics and future correction materials. Existing decks remain unchanged. Distractors show the selected and expected text and the supplied rationale. Individual misconception diagnosis and human calibration remain open.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ Strict grades reject boolean scores and invented rubric dimensions. The small lo
 
 `test_quality_gate.py`, `test_smoke_gateway.py`, `test_coach_eval.py`
 
-The release gate rejects an empty alias list. The live development runs in the scorecard failed grading, citation and quiz checks. The local golden suite now uses the guarded model factory and a temporary vector store. The quiz gate validates the requested count and checks generation before scoring. Require human keys, all release aliases, costs and disagreement review.
+The release run now checks all 20 cases per alias and fails a filtered run even when the one selected case passes. The API journeys use a synthetic PDF and disposable local storage. Hosted identity, gateway costs, independent answer judgments, scanned notes and signed-device journeys remain open.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -244,7 +244,7 @@ Mobile requests text-compatible questions. Challenge every adaptation with visua
 
 `test_pgvector_store.py`, `test_study_evidence.py`, `coach.test.tsx`
 
-Files filter before ranking and quotes are checked. Add immutable versions and spans, collision and contradiction handling, independent support review and deletion tests.
+Web and mobile restrict generation by source before retrieval. Indexed excerpts carry chunk identity, offsets and a content digest. Ambiguous quotes fail, and invalid batches get one repair. Legacy citations may lack offsets. Same-name uploads, deletion, conflicting passages and independent entailment checks remain open.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ A saved transaction is reconciled even when store products or account history fa
 
 `test_generation_batches.py`, `test_billing_wiring.py`
 
-Mobile Quiz reports valid delivered counts, filters unanswerable rows and preserves the previous set. Measure time and cost by alias. Add total budget, partial continuation, cancellation and deduplicated retry tests.
+Quiz continuation on both clients requests the missing count with earlier questions excluded. Generation stops starting batches and repairs after the budget expires. The current provider call can still finish. Test alias-specific latency, duplicate charges, disconnects and balance exhaustion. Deck continuation and provider-side cancellation remain open.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -405,13 +405,13 @@ Injected partial writes and exhausted space return HTTP 507 and clean up staged 
 
 `test_jobs.py`, `test_jobs_store.py`, `KnowledgeBasePanel.test.tsx`
 
-Atomic admission rejects invalid final files and excess capacity. Interrupted writes roll back and manual retries use the queue limit. Add lost-response replay keys and explicit per-file admission errors.
+An invalid file rejects the batch with its filename. A lost response gets one retry with the same key. The queue serializes capacity and replay checks. Tests cover disk failure, capacity, invalid final files and dropped responses. Verify billed retries on staging and recovery after process death. A newly selected batch receives a new key.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Partial | Choose atomic admission or explicit per-file accepted and rejected results with job IDs. Preserve accepted work across network retries without duplicate charges. |
 | 2 | Partial | Display file-level errors and retry only rejected files. Reserve capacity consistently under concurrent uploads. |
-| 3 | Partial | Test invalid last file, insufficient slots, disk failure and interrupted response. |
+| 3 | Verified | Test invalid last file, insufficient slots, disk failure and interrupted response. |
 
 ### [#64](https://github.com/Markkimotho/Tayarishe/issues/64) Rehearse a coordinated hosted restore including queued uploads and payment reconciliation
 
@@ -477,7 +477,7 @@ Both clients wait for confirmed saves. Tests cover timed-out discovery, cached l
 
 `App.routes.test.tsx`, `mobile/src/app`
 
-Review native recovery boundaries. Trigger synthetic release crashes and hangs, inspect redaction, route to a responder and rehearse rollback.
+Each main tab and the deck route can retry or navigate away without sending text, paths or stack traces to diagnostics. Verify unsaved work, symbolication, crash and hang reports, alert delivery and rollback on signed builds.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -501,7 +501,7 @@ Access and metric configuration tested. Run dependency probes and attach actual 
 
 `test_mobile_read_load.py`, `test_network_reads.py`
 
-Bounded labels and staged reads exercised. Agree budgets and run mixed staging writes and worker loss with abort limits.
+A mixed eight-account regression covers reads and manual deck writes with latency, error, metrics size and database pool checks. See the launch runbook for the paced variant. Staging capacity, memory, worker loss, upload backlog and recovery remain unverified.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -625,7 +625,7 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#84](https://github.com/Markkimotho/Tayarishe/issues/84) | Strict docs navigation and source links repaired. | Repeat both strict portals and link checks on the final docs commit. |
 | [#85](https://github.com/Markkimotho/Tayarishe/issues/85) | PostgreSQL 16 tools match the archive server. Local app and billing restores passed. | Restore and downstream Chromium passed in candidate CI. Repeat for the release revision. |
 | [#86](https://github.com/Markkimotho/Tayarishe/issues/86) | SDK 58 alignment passed Expo Doctor and clean bundle tests. | Candidate CI passed. Test native upgrade paths. |
-| [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Failing dependency review. Mobile reports 22 moderate findings. | Assess compatible dependency paths, update safely and verify native installs. |
+| [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Clean npm 10.9.9 and 11.4.2 installs report zero vulnerabilities. The first CI attempt exposed an incompatible override range. | Verify signed builds. Review deprecated tooling before the next SDK upgrade. |
 | [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. A failed callback stays at sign-in. Local SDK tests cover concurrent token requests and retry. Chromium exercised callback, refresh and cross-tab logout with a synthetic issuer. Real HTTP streams stopped during logout. | Repeat with Logto in supported browsers and rotate credentials during streaming. |
 | [#89](https://github.com/Markkimotho/Tayarishe/issues/89) | Web audit clean after updating cross-spawn, DOMPurify and ws. | Recheck production assets and dependency audit in CI. |
 | [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
@@ -641,6 +641,8 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#100](https://github.com/Markkimotho/Tayarishe/issues/100) | The shared avatar catalogue inherited Expo settings in web-only CI. A dedicated TypeScript configuration now lets a clean web installation pass all 166 tests and build without mobile dependencies. | Retain the web-only job when updating shared assets. |
 | [#101](https://github.com/Markkimotho/Tayarishe/issues/101) | Failed library and deck reads offer retry. Web drafts survive a failed write. Mouse and touch checks cover horizontal swipes, vertical scrolling, short drags, overlapping decisions and a missed-card round. | Verify on installed touch browsers and signed devices with slow networks and assistive technology. |
 | [#103](https://github.com/Markkimotho/Tayarishe/issues/103) | Hosted starts now replay one session for the same workspace, request key and settings. Changing settings returns 409. The regression counts one generation and checks separate accounts. | Check interrupted starts and ledger settlement on the release infrastructure. |
+| [#104](https://github.com/Markkimotho/Tayarishe/issues/104) | Invalid flashcard stores return 503. Read errors, disk exhaustion and failed replacement preserve the original file. | Restore a known-good file before editing a damaged library. |
+| [#105](https://github.com/Markkimotho/Tayarishe/issues/105) | Fresh SQLite stores include the lease token. Concurrent upgrades recheck the schema under a write lock. | Repeat the upgrade test on schema changes. |
 
 ## Related open issues outside the two checklists
 
@@ -657,3 +659,27 @@ These groups cover the earlier backlog without counting repeated provider work t
 | #21, #26 | Ledger simulation cannot confirm Paddle sandbox events and reconciliation. |
 | #24, #29 | The seller, domain and approved public disclosures require an owner decision. |
 | #25, #30 | Measure actual guard overhead, reservation sizes and small-balance admission on approved models before changing pricing. |
+
+
+## P1 evidence by issue
+
+The native P1 label covered 60 issues at the start of this pass. Two new data integrity reports bring the total to 62. The table groups 15 verified issues, 31 partial issues and 16 issues awaiting external evidence. It leaves GitHub state unchanged. Verified means the scoped engineering checks passed. Partial includes outstanding product work or a failed live test. External identifies the primary remaining dependency. The original 145 criteria above use a separate denominator.
+
+| Evidence | P1 issues | Scope or remaining checks |
+| --- | --- | --- |
+| Verified | [#41](https://github.com/Markkimotho/Tayarishe/issues/41) | Exam timing, attempted errors, per-topic omissions and difficulty advice have backend and UI regressions. |
+| Verified | [#66](https://github.com/Markkimotho/Tayarishe/issues/66) [#72](https://github.com/Markkimotho/Tayarishe/issues/72) | Rotation and workspace-based history have local integration coverage. |
+| Verified | [#74](https://github.com/Markkimotho/Tayarishe/issues/74) [#77](https://github.com/Markkimotho/Tayarishe/issues/77) [#85](https://github.com/Markkimotho/Tayarishe/issues/85) [#92](https://github.com/Markkimotho/Tayarishe/issues/92) | Profile volume recreation, profile ignores, pgvector compatibility and archive recovery are exercised. |
+| Verified | [#84](https://github.com/Markkimotho/Tayarishe/issues/84) [#86](https://github.com/Markkimotho/Tayarishe/issues/86) [#89](https://github.com/Markkimotho/Tayarishe/issues/89) [#99](https://github.com/Markkimotho/Tayarishe/issues/99) [#100](https://github.com/Markkimotho/Tayarishe/issues/100) | Strict documentation builds, clean web and mobile builds, self-hosted avatar access and catalogue isolation have checks. |
+| Verified | [#104](https://github.com/Markkimotho/Tayarishe/issues/104) [#105](https://github.com/Markkimotho/Tayarishe/issues/105) | Corrupt deck reads, failed writes and concurrent SQLite startup are covered. |
+| Verified | [#1](https://github.com/Markkimotho/Tayarishe/issues/1) | Token and signed-issuer tests cover protected routes, roles, uploads, deletion, decks and vector isolation. See the [account runbook](accounts.md). |
+| Partial | [#2](https://github.com/Markkimotho/Tayarishe/issues/2) [#3](https://github.com/Markkimotho/Tayarishe/issues/3) | Verify gateway limits, role boundaries and ingestion protections on the release configuration. |
+| Partial | [#4](https://github.com/Markkimotho/Tayarishe/issues/4) [#44](https://github.com/Markkimotho/Tayarishe/issues/44) [#45](https://github.com/Markkimotho/Tayarishe/issues/45) [#46](https://github.com/Markkimotho/Tayarishe/issues/46) [#93](https://github.com/Markkimotho/Tayarishe/issues/93) [#94](https://github.com/Markkimotho/Tayarishe/issues/94) [#96](https://github.com/Markkimotho/Tayarishe/issues/96) [#97](https://github.com/Markkimotho/Tayarishe/issues/97) | Live model results fail. Repeat grounding, grading, Code, quiz and interview journeys for each proposed alias. |
+| Partial | [#42](https://github.com/Markkimotho/Tayarishe/issues/42) [#43](https://github.com/Markkimotho/Tayarishe/issues/43) [#48](https://github.com/Markkimotho/Tayarishe/issues/48) [#49](https://github.com/Markkimotho/Tayarishe/issues/49) [#50](https://github.com/Markkimotho/Tayarishe/issues/50) [#52](https://github.com/Markkimotho/Tayarishe/issues/52) [#56](https://github.com/Markkimotho/Tayarishe/issues/56) | Finish device timing, cross-subject drills, rendering, evidence review, interrupted streams, scans and cost controls. |
+| Partial | [#47](https://github.com/Markkimotho/Tayarishe/issues/47) [#62](https://github.com/Markkimotho/Tayarishe/issues/62) [#63](https://github.com/Markkimotho/Tayarishe/issues/63) | Repeat retrieval on release embeddings. Rehearse retention, crash recovery and upload charge reconciliation. |
+| Partial | [#68](https://github.com/Markkimotho/Tayarishe/issues/68) [#69](https://github.com/Markkimotho/Tayarishe/issues/69) [#70](https://github.com/Markkimotho/Tayarishe/issues/70) [#71](https://github.com/Markkimotho/Tayarishe/issues/71) | Exercise slow startup, crash reporting, alerts and sustained staging load. |
+| Partial | [#73](https://github.com/Markkimotho/Tayarishe/issues/73) [#75](https://github.com/Markkimotho/Tayarishe/issues/75) | Test delayed credits, filtered pagination, stale balances and account closure on connected clients. |
+| Partial | [#79](https://github.com/Markkimotho/Tayarishe/issues/79) [#90](https://github.com/Markkimotho/Tayarishe/issues/90) [#91](https://github.com/Markkimotho/Tayarishe/issues/91) [#95](https://github.com/Markkimotho/Tayarishe/issues/95) [#101](https://github.com/Markkimotho/Tayarishe/issues/101) | Verify installed-browser upgrades, offline recovery, navigation and gestures on touch devices. |
+| External | [#21](https://github.com/Markkimotho/Tayarishe/issues/21) [#22](https://github.com/Markkimotho/Tayarishe/issues/22) [#23](https://github.com/Markkimotho/Tayarishe/issues/23) [#26](https://github.com/Markkimotho/Tayarishe/issues/26) [#27](https://github.com/Markkimotho/Tayarishe/issues/27) [#28](https://github.com/Markkimotho/Tayarishe/issues/28) | Paddle sandbox, Logto and paid provider access are required for the duplicate provider tickets. |
+| External | [#24](https://github.com/Markkimotho/Tayarishe/issues/24) [#29](https://github.com/Markkimotho/Tayarishe/issues/29) [#65](https://github.com/Markkimotho/Tayarishe/issues/65) | The owner must confirm the seller, production domain, support channels and disclosures. |
+| External | [#51](https://github.com/Markkimotho/Tayarishe/issues/51) [#55](https://github.com/Markkimotho/Tayarishe/issues/55) [#64](https://github.com/Markkimotho/Tayarishe/issues/64) [#67](https://github.com/Markkimotho/Tayarishe/issues/67) [#80](https://github.com/Markkimotho/Tayarishe/issues/80) [#87](https://github.com/Markkimotho/Tayarishe/issues/87) [#103](https://github.com/Markkimotho/Tayarishe/issues/103) | Signed devices, store purchases, hosted issuer replay and a coordinated recovery drill require external evidence. |
