@@ -11,13 +11,16 @@ import { apiFetch, hasHostedSession } from '../api/access';
 
 interface Result { score: number; feedback: string; key_missed: string[]; hint: string; rubric?: { reasoning: number; accuracy: number; clarity: number } | null }
 interface Session {
+  disputed?: number[]; subject?: string; source?: string | null;
+  base_answered?: number; planned?: number; probes?: number;
   id: string; topic: string; mode: string; model: string; index: number; total: number;
   server_time?: number; pending?: boolean; retry_grade?: { answer: string; confidence: number } | null;
   revision?: number; notice?: string; deadline: number; done: boolean; grounding: string;
   sources: { source: string; page: string | number }[];
-  question: { key?: string; type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
-  answers: { citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
-  summary: { missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
+  question: { key?: string; type: string; question: string; topic: string; options: Record<string, string>; adaptive?: boolean; probe?: boolean; drawing_required?: boolean; drawing_prompt?: string } | null;
+  answers: { answer?: string; answer_text?: string; confidence?: number; reference_text?: string; citation?: { source: string; page: string | number; quote: string }; question: string; reference: string; explanation: string; result: Result }[];
+  summary: { scored?: number; attempted?: number; unanswered?: number; dimensions?: Result['rubric'];
+    skipped?: { question: string; reference: string; explanation?: string }[]; missed?: number; timed_out?: number; score: number; topics: { topic: string; score: number; missed: string[] }[]; next_actions: string[] } | null;
 }
 const learnerKey = 'tayarishe.learner';
 function learnerId() {
@@ -55,6 +58,7 @@ export function Coach() {
   const [answer, setAnswer] = useState('');
   const [confidence, setConfidence] = useState(3);
   const [feedback, setFeedback] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(0);
@@ -81,6 +85,7 @@ export function Coach() {
       } catch { setError('Draft storage is unavailable. Keep this tab open.'); }
       setAnswer(saved); setConfidence(3); setFeedback(false);
     }
+    setFinishing(false);
     setSession(next);
   }
   const [history, setHistory] = useState<{ sessions: { id: string; topic: string; mode: string; completed: boolean }[]; weak_topics: string[] }>({ sessions: [], weak_topics: [] });
@@ -151,6 +156,18 @@ export function Coach() {
     finally { active.current = false; setBusy(false); }
   }
   function resume(id: string) { void run(async () => display(await read(id))); }
+  function examAction(action: 'defer' | 'finish') {
+    if (!session || session.done) return;
+    void run(async () => {
+      const body = { learner, index: session.index, revision: session.revision ?? 0 };
+      try { display(await request<Session>(`/sessions/${session.id}/${action}`, body)); }
+      catch (error) {
+        const next = await read(session.id).catch(() => null);
+        if (next) display(next);
+        if (!next || (!next.done && next.revision === session.revision)) throw error;
+      }
+    });
+  }
   function submit() {
     if (!session) return;
     void run(async () => {
@@ -175,7 +192,8 @@ export function Coach() {
     <p className="sr-only" role="status">{busy ? 'Working with your local model. This may take a moment.' : 'Ready'}</p>
     {!session ? <>
       <form className={styles.card} onSubmit={e => { e.preventDefault(); run(async () => {
-        const body = { learner, topic, mode, evidence, difficulty, n, minutes, question_type: questionType, model: selected || undefined };
+        const body = { learner, topic, mode, evidence, difficulty, n, minutes: mode === 'exam' ? minutes : 0,
+          question_type: mode === 'interview' ? 'free_response' : questionType, model: selected || undefined };
         const signature = JSON.stringify(body);
         if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: crypto.randomUUID() };
         display(await request<Session>('/sessions', { ...body, start_key: pendingStart.current.key }));
@@ -222,6 +240,7 @@ export function Coach() {
       {session.sources.length > 0 && <details><summary>Source material</summary><ul>{session.sources.map((s, i) => <li key={i}>{s.source} · page {s.page}</li>)}</ul></details>}
       {session.deadline > 0 && !session.done && !session.pending && !session.retry_grade && <p role="timer">Time remaining: {Math.max(0, Math.ceil((session.deadline * 1000 - clock) / 1000))} seconds</p>}
       {error && !session.done && <button disabled={busy} onClick={() => resume(session.id)}>Refresh session</button>}
+      {session.notice && <p role="status">{session.notice}</p>}
       {session.pending ? <p role="status">Answer received. Grading is in progress.</p> : session.retry_grade ? <>
         <p role="status">Your answer is saved. Grading was interrupted and no score was recorded.</p>
         <button className={styles.primary} disabled={busy} onClick={submit}>Retry grading</button>
@@ -234,22 +253,38 @@ export function Coach() {
         </div>}
         <Markdown>{session.answers[session.answers.length - 1].result.feedback}</Markdown>
         <p>{session.answers[session.answers.length - 1].result.hint}</p>
-        <details><summary>Reference answer and solution</summary><Markdown>{session.answers[session.answers.length - 1].reference + '\n\n' + session.answers[session.answers.length - 1].explanation}</Markdown></details>
+        <details><summary>Reference answer and solution</summary><Markdown>{(session.answers[session.answers.length - 1].reference_text ?? session.answers[session.answers.length - 1].reference) + '\n\n' + session.answers[session.answers.length - 1].explanation}</Markdown></details>
         <button className={styles.primary} onClick={() => { setFeedback(false); setAnswer(''); setConfidence(3); }}> {session.done ? 'View results' : 'Next question'} </button>
       </div> : session.done && session.summary ? <>
-        <h3 className={styles.reveal}>Session results · {session.summary.score}%</h3>
+        <h3 className={styles.reveal}>Session results · {session.summary.scored === 0 ? 'No questions left to score' : `${session.summary.score}%`}</h3>
         <p>{session.answers.length} of {session.total} questions answered. Unanswered questions count as zero.</p>
-        {session.summary.missed != null && <p>{session.summary.missed} missed · {session.summary.timed_out} timed out</p>}
+        {!!session.disputed?.length && <p role="status">{session.disputed.length} excluded from progress. Saved decks stay unchanged.</p>}
+        {session.summary.missed != null && <p>{session.summary.missed} missed · {session.summary.unanswered ?? 0} unanswered · {session.summary.timed_out} timed out</p>}
+        {session.summary.dimensions && <p>Average written marks · Reasoning {session.summary.dimensions.reasoning}/40 · Accuracy {session.summary.dimensions.accuracy}/40 · Clarity {session.summary.dimensions.clarity}/20</p>}
         {session.summary.topics.map(t => <div key={t.topic} className={styles.history}><strong>{t.topic}: {t.score}%</strong><p>{t.missed.join(', ')}</p></div>)}
-        {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {a.result.score}%</summary>
+        {session.answers.map((a, i) => <details key={i}><summary>{i + 1}. {a.question} · {session.disputed?.includes(i) ? 'Excluded' : `${a.result.score}%`}</summary>
+          {a.answer && <p>Your answer · {a.answer_text ?? a.answer}</p>}
+          {a.confidence && <p>Confidence {a.confidence}/5</p>}
+          {!!a.result.key_missed?.length && <p>Review · {a.result.key_missed.join(', ')}</p>}
           {a.citation && <blockquote>{a.citation.quote} · {a.citation.source}, page {a.citation.page}</blockquote>}
-          <Markdown>{a.result.feedback}</Markdown><Markdown>{a.explanation || a.reference}</Markdown></details>)}
+          <Markdown>{a.result.feedback}</Markdown>
+          <p>Reference answer</p><Markdown>{a.reference_text ?? a.reference}</Markdown>
+          {a.explanation && <Markdown>{a.explanation}</Markdown>}
+          {a.result.hint && <p>{a.result.hint}</p>}
+          {session.disputed && <button disabled={busy} onClick={() => run(async () => {
+            display(await request<Session>(`/sessions/${session.id}/dispute`, { learner, index: i, disputed: !session.disputed?.includes(i) }));
+          })}>{session.disputed.includes(i) ? 'Restore question' : 'Dispute and exclude from score'}</button>}
+        </details>)}
+        {session.summary.skipped?.map((item, i) => <details key={i}>
+          <summary>Unanswered · {item.question}</summary>
+          <Markdown>{item.reference}</Markdown>{item.explanation && <Markdown>{item.explanation}</Markdown>}
+        </details>)}
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
-        <div className={styles.row}><button onClick={() => { setTopic(session.topic); setMode('review'); setSession(null); }}>Practise weak areas</button>
+        <div className={styles.row}><button onClick={() => { setTopic(session.subject || session.topic); setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setMode('review'); setSession(null); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
       </> : session.question && <form key={session.question.key ?? session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); submit(); }}>
-        {session.notice && <p role="status">{session.notice}</p>}
-        <p>Question {session.index + 1} / {session.total} · {session.question.topic}</p>
+        {session.mode === 'interview' && session.planned ? <p>{session.question.probe ? 'Follow-up' : 'Interview'} · {session.base_answered ?? 0} of {session.planned} core questions complete · {session.question.topic}</p>
+          : <p>Question {session.index + 1} / {session.total} · {session.question.topic}</p>}
         {session.question.adaptive && <p>A targeted question to reinforce the concept you just missed.</p>}
         <Markdown>{session.question.question}</Markdown>
         {['mcq', 'true_false'].includes(session.question.type) ? <fieldset disabled={busy}><legend>Your answer</legend>
@@ -260,7 +295,15 @@ export function Coach() {
           required={session.question.drawing_required} brief={session.question.drawing_prompt} sessionId={session.id} learner={learner} index={session.index} model={selected} />
         <Select label="Confidence" value={String(confidence)} onChange={value => setConfidence(Number(value))} disabled={busy}
           options={[1, 2, 3, 4, 5].map(value => ({ value: String(value), label: `${value} / 5${value === 1 ? ' — guessing' : value === 5 ? ' — confident' : ''}` }))} />
-        <button className={styles.primary} disabled={busy || !answer.trim() || expired}>{busy ? 'Evaluating your answer…' : 'Submit answer'}</button>
+        {session.mode === 'exam' && session.question.key && <div className={styles.row}>
+          {session.index + 1 < session.total && <button type="button" disabled={busy || expired} onClick={() => examAction('defer')}>Skip and revisit</button>}
+          {finishing ? <>
+            <p role="alert">{session.total - session.index} unanswered questions will score zero. You cannot reopen the exam.</p>
+            <button type="button" disabled={busy} onClick={() => setFinishing(false)}>Keep working</button>
+            <button type="button" disabled={busy} onClick={() => examAction('finish')}>Submit exam now</button>
+          </> : <button type="button" disabled={busy || expired} onClick={() => setFinishing(true)}>Finish exam</button>}
+        </div>}
+        <button className={styles.primary} disabled={busy || finishing || !answer.trim() || expired}>{busy ? 'Evaluating your answer…' : 'Submit answer'}</button>
       </form>}
     </section>}
   </div></div>;

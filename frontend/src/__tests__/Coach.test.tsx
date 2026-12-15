@@ -146,3 +146,41 @@ it('self-hosted practice remains usable when local storage is blocked', async ()
     expect(await screen.findByText('Which unit measures energy?')).toBeInTheDocument();
   } finally { get.mockRestore(); }
 });
+
+it('revisits a skipped exam draft by question key and confirms early submission', async () => {
+  const first = { ...session, revision: 0, question: { ...session.question, key: 'energy', type: 'free_response' } };
+  const second = { ...first, revision: 1, question: { ...first.question, key: 'power', question: 'What is power?' } };
+  const finished = { ...first, disputed: [], done: true, index: 1, question: null,
+    answers: [{ question: 'What is power?', answer: 'Joule', reference: 'Watt', result: { score: 0, feedback: 'Check power.' } }],
+    summary: { score: 0, missed: 1, unanswered: 1, timed_out: 0, topics: [], next_actions: [],
+      skipped: [{ question: 'What is energy?', reference: 'Joule' }] } };
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const resource = url.split('/').pop();
+    if (resource?.startsWith('history')) return Response.json({ sessions: [], weak_topics: [] });
+    const body = JSON.parse(String(init?.body ?? '{}'));
+    if (resource === 'defer') return Response.json(second);
+    if (resource === 'answers') return Response.json({ ...first, index: 1, revision: 1 });
+    if (resource === 'finish') return Response.json(finished);
+    if (resource === 'dispute') return Response.json({ ...finished, disputed: body.disputed ? [0] : [] });
+    return Response.json(first);
+  });
+  setup();
+  const click = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+  await userEvent.type(screen.getByLabelText('Topic, subject, or syllabus focus'), 'Physics');
+  await click('Start preparation');
+  await userEvent.type(await screen.findByLabelText('Your reasoning'), 'draft');
+  await click('Skip and revisit');
+  expect(await screen.findByLabelText('Your reasoning')).toHaveValue('');
+  await userEvent.type(screen.getByLabelText('Your reasoning'), 'Joule');
+  await click('Submit answer');
+  expect(await screen.findByLabelText('Your reasoning')).toHaveValue('draft');
+  await click('Finish exam');
+  expect(screen.getByRole('alert')).toHaveTextContent('1 unanswered');
+  await click('Submit exam now');
+  expect(await screen.findByText(/Unanswered · What is energy/)).toBeInTheDocument();
+  await userEvent.click(screen.getByText(/1. What is power/));
+  await click('Dispute and exclude from score');
+  expect(await screen.findByText(/1 excluded from progress/)).toBeInTheDocument();
+  await click('Restore question');
+  expect(screen.queryByText(/excluded from progress/)).toBeNull();
+});
