@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [engineering candidate 375527a](https://github.com/Markkimotho/Tayarishe/commit/375527a64bb02417354bd8df7abcb0a39a901835). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate 81a2a79](https://github.com/Markkimotho/Tayarishe/commit/81a2a798ce1bf57fa6256f7c3f3b25258d150213). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. Additional issues are tracked separately.
+Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. The additional tables bring coverage to all 86 open issues, including the two trackers.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -19,12 +19,29 @@ The baseline was draft [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82
 
 GitHub now reports #82 merged at branch head `35e5951`. Subsequent work went to `fix/launch-readiness` through normal fast-forward pushes. No successor PR was open at review. The local main worktree remains at `079b370`, and `feat/preparation-coach` remains four commits ahead of its remote. Quality checks for the branch require manual dispatch while there is no open PR.
 
+## Order for the remaining work
+
+Use the first column to sequence changes that depend on each other. Independent checks can run in parallel. Verify each change on a disposable copy before using its output in the next group. A failed release check stays open even when the next group can proceed locally.
+
+| Order | Open issues | Check before relying on this work |
+| --- | --- | --- |
+| 1. Session integrity | #39 #41 #42 #83 | Submit at the deadline and retry a lost response. Both clients must agree on a single result, with no early solution or duplicate settlement. |
+| 2. Reproducible builds and recovery | #6 #59 #64 #74 #77 #84 #85 #86 #87 #89 #92 #98 | Rebuild from lockfiles, inspect dependency findings and restore matching archives. Verify rollback before changing durable data. |
+| 3. Identity and deletion | #1 #22 #27 #32 #40 #60 #61 #66 #68 #72 #88 | Switch accounts during reads, writes and retries. Check stale completions, workspace isolation and deletion after restart. |
+| 4. Ingestion and evidence | #3 #18 #35 #36 #37 #38 #47 #49 #52 #62 #63 | Upload mixed and rotated material. Check exact ownership and source support through generation, rejection, retry and cleanup. |
+| 5. Model quality | #2 #4 #7 #8 #23 #28 #44 #45 #46 #93 #94 #96 #97 | Reject instruction echoes, verify answer keys and compare unseen correct, partial and incorrect answers before using scores for mastery. |
+| 6. Revision and progress | #43 #53 #54 #56 #57 | Retain the original attempt, confirm targeted practice and measure improvement on new material across devices. |
+| 7. Interaction and recovery | #9 #48 #50 #67 #69 #78 #79 #80 #90 #91 #95 | Verify offline cold starts, cancellation, focus, readability and frame times on signed devices and installed browsers. |
+| 8. Payments and entitlements | #21 #25 #26 #30 #55 #73 #75 #76 | Use sandbox accounts. Reconcile holds, spend, refunds and replay by transaction and account before recommending another purchase. |
+| 9. Operations and disclosures | #5 #10 #24 #29 #31 #65 #70 #71 | Confirm seller and domain, approved disclosures, support response, monitoring and delivery of a resolved incident. |
+| 10. Release decision | #51 #58 #81 | Verify release configuration, repeat gates on one revision and collect independent device, model, billing and recovery evidence. |
+
 ## Learner journeys
 
 | Journey | Local evidence | Remaining acceptance work |
 | --- | --- | --- |
 | A · Notes | Mixed jobs by filename, rejected invalid batches, explicit evidence mode, owner-scoped retrieval | Test handwritten scans, confirmation of extracted text, ambiguous filenames, interrupted admission and semantic support. |
-| B · Interview | Adaptive probes, late misconceptions, dimension validation and safe abstention | Compare paired reasoning, alternative methods and confident errors with independent marks per release model. |
+| B · Interview | Scripted adaptive probes, late misconceptions and dimension validation. Local grading and probe generation failed | Compare paired reasoning, alternative methods and confident errors with independent marks per release model. |
 | C · Review | Time presets, correction cards, recent attempts and pacing | Connect quiz misses to saved Coach history, expand aliases cautiously and measure transfer on fresh questions. |
 | D · Interaction | Batched text, reader detachment, partial-answer recovery, serialized card decisions and embedded fonts | Compare signed phones and installed browsers under interruption, long input and assistive technology. |
 | E · Identity | Simulated PKCE rotation, request generations and scoped drafts | Cross-device hosted sessions, offline revocation, restart and credential changes against real Logto remain open. |
@@ -101,7 +118,7 @@ Workspace jobs reappear by ID and filename. Zero new chunks is inconclusive. Tes
 
 `test_coach.py`, `coach.test.tsx`, `Coach.test.tsx`
 
-Pending grades reconcile and drafts follow question identity. Keys deduplicate starts while mounted. Add discard, restart persistence and total generation timeout tests.
+Pending grades reconcile and drafts follow question identity. Mobile saves the start key before sending and reuses it after remount with the same settings and login. Tests cover storage failure, login changes, overlap and replay. Web keeps the key in memory. Verify discard, signed-device termination, browser reload and total generation timeouts.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -164,7 +181,7 @@ Review matches explicit course aliases and keeps five recent marks per concept. 
 
 `test_coach.py`, `test_rubric.py`
 
-Bounded probes use weak dimensions and late misconceptions. If a model omits a hint, the learner gets a matching retry exercise. Written probes containing choices are rejected without losing the grade. Verify progress and fallback on both signed platforms and obtain independent interview review.
+Bounded probes use weak dimensions and late misconceptions. If a model omits a hint, the learner gets a matching retry exercise. Written probes containing choices are rejected without losing the grade. The real local interview in the scorecard fell back twice and produced no adaptive probe. Verify progress and fallback on both signed platforms and obtain independent interview review.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -177,7 +194,7 @@ Bounded probes use weak dimensions and late misconceptions. If a model omits a h
 
 `test_rubric.py`, `test_coach.py`, `test_quiz.py`
 
-Strict grades reject boolean scores and invented rubric dimensions. The small local model still misgraded correct answers. Add dispute handling, exclude invalid items and compare alternative methods against human marks.
+Strict grades reject boolean scores and invented rubric dimensions. The small local model still misgraded correct answers. On one synthetic binary search pair it gave the incorrect answer 70 and the reasoned answer 64. Add dispute handling, exclude invalid items and compare alternative methods against human marks.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -190,7 +207,7 @@ Strict grades reject boolean scores and invented rubric dimensions. The small lo
 
 `test_quality_gate.py`, `test_smoke_gateway.py`, `test_coach_eval.py`
 
-The release gate rejects an empty alias list. The separate live local run in the scorecard failed. The quiz gate validates the requested count and checks generation before scoring. Require human keys, all release aliases, costs and disagreement review.
+The release gate rejects an empty alias list. The live development runs in the scorecard failed grading, citation and quiz checks. The local golden suite now uses the guarded model factory and a temporary vector store. The quiz gate validates the requested count and checks generation before scoring. Require human keys, all release aliases, costs and disagreement review.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -203,7 +220,7 @@ The release gate rejects an empty alias list. The separate live local run in the
 
 `test_study_evidence.py`, `test_pgvector_store.py`
 
-Short terms and curated negatives pass locally. Expand contradictory documents, OCR and distractor pairs on the release alias across all three generators.
+The initials on a competing class list displaced the AI lesson. Filtering explicit initials restored the correct file and page for seven short queries and seven expanded names. A second workspace retrieved no passages. Expand contradictory documents, OCR and distractor pairs on the release alias across all three generators.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -614,8 +631,12 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
 | [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Test upgrade from the previous cache in installed browsers. |
 | [#92](https://github.com/Markkimotho/Tayarishe/issues/92) | Self-hosted profile files are ignored and the read-only image recreation check uses a separate volume. | Check existing operator worktrees and backups. |
-| [#93](https://github.com/Markkimotho/Tayarishe/issues/93) | Partial. Split prompt echoes and history contamination have regressions. A local model failed number recall. | Confirm actual recall and stream behavior on the release aliases. |
+| [#93](https://github.com/Markkimotho/Tayarishe/issues/93) | Partial. Split prompt echoes and history contamination have regressions. Number recall failed at `375527a` and passed at `81a2a79` on the same local model. | Confirm actual recall and stream behavior on the release aliases. |
 | [#94](https://github.com/Markkimotho/Tayarishe/issues/94) | Partial. The quiz gate now counts distinct valid rows against the requested volume. Seven contract tests cover bad responses and the threshold. | Obtain usable generated sets from release aliases and independently grade the keys. |
+| [#95](https://github.com/Markkimotho/Tayarishe/issues/95) | Partial. Zero-width menu bars hid the mobile web icon. Chromium checks cover a visible control, focus return, interrupted dismissal and reduced motion. | Check touch, keyboard and screen reader behavior on mobile Safari and Android. |
+| [#96](https://github.com/Markkimotho/Tayarishe/issues/96) | The live evaluation runs again. Three regression tests cover the evaluation path. The development model failed the quality threshold. | Repeat on the candidate models and review generated answers against independent marks. |
+| [#97](https://github.com/Markkimotho/Tayarishe/issues/97) | Partial. The local model generated both interview questions from internal instructions. Both saved examples now fail validation. Six regressions cover repair, recovery, probes, quizzes and cards. | Review questions and references with release models, including short or paraphrased echoes. Existing stored sessions were left intact. |
+| [#98](https://github.com/Markkimotho/Tayarishe/issues/98) | All four quality jobs passed with action runtime warnings. GitHub forced actions declaring Node.js 20 to run on Node.js 24. | Review the three workflows together, isolate upgrades from app changes and repeat quality and documentation builds without deploying. |
 
 ## Related open issues outside the two checklists
 
