@@ -47,6 +47,17 @@ def main():
                 assert not small, (width, route, small)
                 if route == 'prepare':
                     page.screenshot(path=str(output / f'coach-{width}.png'), full_page=True)
+            page.goto(f'{base}/setup?edit=1&avatar=1')
+            page.get_by_role('button', name='Kai, Mint headphones').click()
+            page.get_by_role('button', name='Turn right').click()
+            preview = page.get_by_role('img', name='Your avatar', exact=True)
+            assert 'kai-right' in preview.get_attribute('src')
+            preview.evaluate('img => img.decode()')
+            assert preview.evaluate('img => img.naturalWidth') == 640
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, 'setup')
+            assert page.get_by_role('group', name='Choose your avatar').locator('button').evaluate_all(
+                'buttons => buttons.length === 8 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)')
+            page.screenshot(path=str(output / f'avatar-{width}.png'), full_page=True)
             if width < 768:
                 page.goto(f'{base}/prepare')
                 trigger = page.get_by_role('button', name='Open menu')

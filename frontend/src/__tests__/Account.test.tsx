@@ -176,3 +176,20 @@ it('does not refresh a different account from a late checkout callback', async (
   pay.openCheckout.mock.calls[0][1]();
   expect(api.getBalance).toHaveBeenCalledOnce();
 });
+
+it('keeps the local avatar editor after billing reports disabled', async () => {
+  const { MemoryRouter } = await import('react-router-dom');
+  const profile = await import('../profile/ProfileContext');
+  const { DEFAULT_PROFILE } = await import('../api/profile');
+  const spy = vi.spyOn(profile, 'useProfile').mockReturnValue({ status: 'ready', workspace: 'local', save: vi.fn(),
+    profile: { ...DEFAULT_PROFILE, display_name: 'Tay', avatar_seed: 'tp3d01bl', onboarded: true } });
+  api.getBalance.mockRejectedValue(Object.assign(new Error('Billing is not enabled.'), { status: 404 }));
+  try {
+    render(<MemoryRouter><Account /></MemoryRouter>);
+    await screen.findByText(/does not have billing enabled/);
+    expect(screen.getByRole('link', { name: 'Change avatar' })).toHaveAttribute('href', '/setup?edit=1&avatar=1');
+    expect(screen.getByRole('link', { name: 'Edit profile' })).toBeInTheDocument();
+    expect(screen.queryByText('Buy credits')).toBeNull();
+    expect(screen.queryByText(/Delete my account/i)).toBeNull();
+  } finally { spy.mockRestore(); }
+});

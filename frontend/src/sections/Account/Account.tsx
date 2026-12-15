@@ -69,6 +69,7 @@ export function Account() {
 
   if (unavailable && !hasHostedSession()) {
     return <section className={sectionStyles.section}><div className={styles.page}><h1>Account</h1>
+      <ProfileCard />
       <p>Credits and account settings are available on hosted Tayarishe. This installation does not have billing enabled.</p>
     </div></section>;
   }
@@ -174,7 +175,12 @@ function ProfileCard() {
   const colour = ACCENT_COLOURS[profile.accent];
   const goal = profile.goal === 'exam' && profile.exam_context.trim() ? `Preparing for ${profile.exam_context.trim()}` : GOAL_LINE[profile.goal];
   return <div className={`${styles.card} ${styles.profile}`} aria-label="Your profile">
-    <Avatar seed={`${workspace}:${profile.avatar_seed}`} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+    <Link className={styles.changeAvatar} aria-label="Change avatar" to="/setup?edit=1&avatar=1">
+      <Avatar seed={`${workspace}:${profile.avatar_seed}`} name={name} size={64} label={name ? `${name}'s avatar` : 'Your avatar'} />
+      <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M15 5l4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" />
+      </svg>
+    </Link>
     <div className={styles.profileText}>
       <h2>{name || 'Your profile'}</h2>
       <p className={styles.muted}>{`${goal} · ${profile.level[0].toUpperCase()}${profile.level.slice(1)} · ${profile.daily_goal} a day`}</p>
