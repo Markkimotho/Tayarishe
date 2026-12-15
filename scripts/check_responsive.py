@@ -21,13 +21,17 @@ def main():
 
         def api(route):
             path = route.request.url.split('/api/', 1)[1]
+            if path == 'flashcards/demo':
+                route.fulfill(json=dict(id='demo', name='Algorithms', cards=[
+                    dict(id=str(i), front=f'Prompt {i}', back=f'Answer {i}') for i in range(3)]))
+                return
             body = {'health': dict(online=False, model_count=0),
                     'auth/status': dict(enabled=False),
                     'auth/me': dict(workspace='responsive-test'),
                     'profile': dict(onboarded=True),
                     'models': dict(supported=['glm4:9b', 'deepseek-r1:7b'], installed=[]),
                     'kb/count': dict(count=0), 'kb/sources': dict(sources=[]), 'kb/jobs': dict(jobs=[]),
-                    'flashcards': dict(decks=[])}.get(path, dict(sessions=[], weak_topics=[]))
+                    'flashcards': dict(decks=[dict(id='demo', name='Algorithms', card_count=3)])}.get(path, dict(sessions=[], weak_topics=[]))
             route.fulfill(content_type='application/json', body=json.dumps(body))
 
         page.route('**/api/**', api)
@@ -85,6 +89,34 @@ def main():
                 page.get_by_role('button', name='Close menu').click()
                 assert drawer.evaluate('el => el.inert && getComputedStyle(el).visibility === "hidden"')
                 page.emulate_media(reduced_motion='no-preference')
+        for width, motion in [(375, 'no-preference'), (768, 'reduce')]:
+            page.set_viewport_size(dict(width=width, height=850))
+            page.emulate_media(reduced_motion=motion)
+            page.goto(f'{base}/flashcards')
+            page.get_by_role('button', name=re.compile('Algorithms')).click()
+            page.get_by_role('button', name='Study (3)').click()
+            card = page.get_by_role('button', name='Show answer')
+            card.click()
+            answer = page.get_by_role('button', name='Show question')
+            box = answer.bounding_box()
+            x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+            for distance, vertical in [(.1, 0), (.01, 60), (-.43, 0)]:
+                assert answer.is_visible()
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x + box['width'] * distance, y + vertical, steps=6)
+                page.mouse.up()
+            page.get_by_text('2 / 3 · known 0').wait_for()
+            got_it = page.get_by_role('button', name='Got it')
+            if motion == 'no-preference':
+                got_it.evaluate('button => { button.click(); button.click(); }')
+            else:
+                got_it.click()
+            page.get_by_text('3 / 3 · known 1').wait_for()
+            got_it.click()
+            page.get_by_text('67%', exact=True).wait_for()
+            page.get_by_role('button', name='Review missed (1)').click()
+            page.get_by_text('1 / 1 · known 0').wait_for()
         page.goto(base)
         page.get_by_role('heading', name=re.compile('Study deeply')).wait_for()
         page.screenshot(path=str(output / 'landing.png'), full_page=True)

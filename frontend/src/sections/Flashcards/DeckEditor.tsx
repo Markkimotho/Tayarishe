@@ -1,4 +1,4 @@
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Deck } from "../../api/types";
@@ -103,7 +103,10 @@ export function DeckEditor({ deckId, onBack, onStudy, onChanged }: Props) {
 
       {error && <div role="alert" className={styles.error}>{error}</div>}
       <h2 className={styles.editorTitle}>{deck.name}</h2>
-      {deck.cards.length > 0 && <StudyExport title={deck.name} deckId={deck.id} />}
+      {deck.cards.length > 0 && <details className={styles.pack}>
+        <summary><Download size={17} aria-hidden /> Export study pack</summary>
+        <StudyExport title={deck.name} deckId={deck.id} />
+      </details>}
 
       <div className={styles.addCard}>
         <input

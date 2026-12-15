@@ -46,3 +46,35 @@ describe("StudyMode", () => {
     expect(onExit).toHaveBeenCalledOnce();
   });
 });
+
+it("reviews only the missed cards and can return to the entire deck", async () => {
+  render(<StudyMode deckName="Deck" cards={cards} onExit={vi.fn()} />);
+  const first = screen.getByRole("button", { name: "Show answer" }).getAttribute("aria-describedby")!;
+  const missed = document.getElementById(first)!.textContent!;
+  await userEvent.click(screen.getByRole("button", { name: "Again" }));
+  await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+  await userEvent.click(screen.getByRole("button", { name: "Review missed (1)" }));
+  expect(screen.getByRole("button", { name: "Show answer" })).toHaveAccessibleDescription(missed);
+  expect(screen.getByText(/1 \/ 1/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+  expect(screen.queryByRole("button", { name: /Review missed/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Study again" }));
+  expect(screen.getByText(/1 \/ 2/)).toBeInTheDocument();
+});
+
+it("ignores overlapping decisions and flips until the top card leaves", async () => {
+  render(<StudyMode deckName="Deck" cards={cards} onExit={vi.fn()} />);
+  const card = screen.getByRole("button", { name: "Show answer" });
+  let release!: () => void;
+  const finished = new Promise<void>(resolve => { release = resolve; });
+  const animate = vi.fn(() => ({ finished, cancel: vi.fn() }));
+  Object.defineProperty(card.parentElement, "animate", { value: animate });
+  await userEvent.click(screen.getByRole("button", { name: "Again" }));
+  await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+  await userEvent.click(card);
+  await userEvent.keyboard("{ArrowRight}");
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(card).toHaveAttribute("data-flipped", "false");
+  release();
+  expect(await screen.findByText(/2 \/ 2 · known 0/)).toBeInTheDocument();
+});

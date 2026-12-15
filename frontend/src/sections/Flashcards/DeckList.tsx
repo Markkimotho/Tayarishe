@@ -1,3 +1,4 @@
+import { StudyArt } from "../../components/StudyArt";
 import { useState } from "react";
 import { api, ApiError } from "../../api/client";
 import type { DeckSummary } from "../../api/types";
@@ -17,6 +18,7 @@ interface Props {
 
 
 /** Cover colours cycle through the four area accents, like the phone's deck tiles. */
+const ART = ['sprout', 'code', 'tutor', 'notes'] as const;
 const COVERS = ['green', 'blue', 'amber', 'coral'] as const;
 export function DeckList({ decks, loading, failed, onOpen, onChanged }: Props) {
   const { selected } = useModelContext();
@@ -147,11 +149,10 @@ export function DeckList({ decks, loading, failed, onOpen, onChanged }: Props) {
               data-section-tone={COVERS[i % COVERS.length]}
               onClick={() => onOpen(d.id)}
             >
-              {/* A fanned stack of cards on a gradient cover, as on the phone. */}
               <span className={styles.cover} aria-hidden>
                 <span className={styles.fan}>
                   <span className={styles.fanBack} /><span className={styles.fanMid} />
-                  <span className={styles.fanFront}><strong>{d.card_count}</strong>cards</span>
+                  <span className={styles.fanFront}><StudyArt name={ART[i % ART.length]} size={56} /></span>
                 </span>
               </span>
               <span className={styles.deckName}>{d.name}</span>
