@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field, model_validator
 from app import db as pgdb
 from app import evidence
 from app.config import get_settings
-from app.session_stores import PgSessions, SqliteSessions, open_postgres, open_sqlite, sqlite_sessions
+from app.session_stores import PgSessions, SqliteSessions, open_postgres, open_sqlite, personal_workspace, sqlite_sessions
+from app.workspace import workspace_id
 from app.metering import current_meter
 from app.model_catalog import require_model
 from app.quiz import _build_context, _extract_json, _get_llm, validate_answer
@@ -334,20 +335,28 @@ def history(learner: str):
                     weak_topics=_weak_topics(sessions, now))
 
 
+def _start_identity(req: Start) -> tuple[str, str]:
+    key = hashlib.sha256(json.dumps([req.learner, req.start_key]).encode()).hexdigest()
+    settings = req.model_dump(mode='json')
+    if req.revision_minutes is None:
+        settings.pop('revision_minutes')  # Match replay keys created before revision plans.
+    return key, hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+
+
 @router.post('/sessions')
 def start(req: Start):
+    # The authenticated workspace owns hosted work. A browser reset must not create
+    # a new owner or turn a retry into another generation and charge.
+    original = req
+    if personal_workspace():
+        req = req.model_copy(update={'learner': workspace_id.get()})
     if not req.start_key:
         session = _generate(req)
         with connect() as db:
             save(db, session)
         return public(session)
 
-    # One durable identity per learner and request. No lock is held during inference.
-    key = hashlib.sha256(json.dumps([req.learner, req.start_key]).encode()).hexdigest()
-    settings = req.model_dump(mode='json')
-    if req.revision_minutes is None:
-        settings.pop('revision_minutes')  # Match replay keys created before revision plans.
-    fingerprint = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+    key, fingerprint = _start_identity(req)
     token = uuid.uuid4().hex
     meter = current_meter()
     if meter:
@@ -356,8 +365,15 @@ def start(req: Start):
         if not db.reserve_start(key, token, time.time(), START_LEASE_SECONDS):
             raise HTTPException(409, 'Still preparing this session. Check recent sessions or retry shortly.')
         previous = db.get(key, req.learner, for_update=True)
+        expected = fingerprint
+        if not previous and original.learner != req.learner:
+            # A pre-upgrade client may be retrying its original browser/phone key.
+            # The store still binds this lookup to the signed-in workspace.
+            legacy_key, legacy_fingerprint = _start_identity(original)
+            previous = db.get(legacy_key, req.learner, for_update=True)
+            expected = legacy_fingerprint
         if previous:
-            if previous.get('start_fingerprint') != fingerprint:
+            if previous.get('start_fingerprint') != expected:
                 raise HTTPException(409, 'These settings differ from the original request.')
             db.release_start(key, token)
             return public(previous)
