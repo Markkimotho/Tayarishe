@@ -1,8 +1,8 @@
 # Launch acceptance audit
 
-**Hold public launch.** Evidence is scoped to [candidate deff8e3](https://github.com/Markkimotho/Tayarishe/commit/deff8e36be5ef1143738e1bdec632d4b15351180). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
+**Hold public launch.** Evidence is scoped to [engineering candidate 375527a](https://github.com/Markkimotho/Tayarishe/commit/375527a64bb02417354bd8df7abcb0a39a901835). See the [25-area scorecard](scorecard.md) for the test environment, totals and model results. The tracker references are the open checklists on [#58](https://github.com/Markkimotho/Tayarishe/issues/58) and [#81](https://github.com/Markkimotho/Tayarishe/issues/81) as reviewed on 15 December 2026. No issue closure is implied.
 
-Across 45 issues and 145 criteria, 31 are verified, 89 are partial, 17 are external, 3 are unverified, 5 are missing. The additional issues below are tracked separately.
+Across 45 issues and 145 criteria, 39 are verified, 86 are partial, 17 are external, 3 are unverified and 0 are missing. Additional issues are tracked separately.
 
 Each row follows the original checkbox order. **Verified** means the named local checks cover the stated behavior. **Partial** means an identified part remains unfinished. **Unverified** means code exists but full proof is absent. **Missing** means the required capability or test is absent. **External** requires a configured service, human reviewer or device. **Failing** records an observed failure. The evidence and next work below each heading apply to the whole issue. Test filenames refer to the application, billing, mobile or web suites. An implementation file alone is inspection evidence only.
 
@@ -17,15 +17,17 @@ The baseline was draft [PR #82](https://github.com/Markkimotho/Tayarishe/pull/82
 | `d329b3c` | Landing workspace preview and tests | `5529432`, `b8caa44` |
 | `58c9786` | Selected question format schemas, study setup and browser coverage | `9995143`, `595a235` |
 
+GitHub now reports #82 merged at branch head `35e5951`. Subsequent work went to `fix/launch-readiness` through normal fast-forward pushes. No successor PR was open at review. The local main worktree remains at `079b370`, and `feat/preparation-coach` remains four commits ahead of its remote. Quality checks for the branch require manual dispatch while there is no open PR.
+
 ## Learner journeys
 
 | Journey | Local evidence | Remaining acceptance work |
 | --- | --- | --- |
-| A · Notes | Mixed jobs by filename, rejected invalid batches, explicit evidence mode, owner-scoped retrieval | Test rotated scans, extraction review, ambiguous filenames, interrupted admission and semantic support. |
+| A · Notes | Mixed jobs by filename, rejected invalid batches, explicit evidence mode, owner-scoped retrieval | Test handwritten scans, confirmation of extracted text, ambiguous filenames, interrupted admission and semantic support. |
 | B · Interview | Adaptive probes, late misconceptions, dimension validation and safe abstention | Compare paired reasoning, alternative methods and confident errors with independent marks per release model. |
-| C · Review | Time presets, correction cards, recent attempts and pacing | Connect standalone mistakes, normalize aliases within subject, adapt to remaining time and measure unseen transfer. |
+| C · Review | Time presets, correction cards, recent attempts and pacing | Connect quiz misses to saved Coach history, expand aliases cautiously and measure transfer on fresh questions. |
 | D · Interaction | Batched text, reader detachment, partial-answer recovery, serialized card decisions and embedded fonts | Compare signed phones and installed browsers under interruption, long input and assistive technology. |
-| E · Identity | Simulated PKCE rotation, request generations and scoped drafts | Cross-device hosted sessions, offline revocation, restart and logout during body reads remain open. |
+| E · Identity | Simulated PKCE rotation, request generations and scoped drafts | Cross-device hosted sessions, offline revocation, restart and credential changes against real Logto remain open. |
 | F · Closure | Workspace fences, retry stages and synthetic deletion | Verify real identity removal, interrupted cleanup, retention and accurate public disclosures. |
 | G · Payments | PostgreSQL ledger and simulated transaction matching | Test two identical purchases, refunds, holds and process termination in Apple, Google, RevenueCat and Paddle sandboxes. |
 | H · Operations | Disposable PostgreSQL migrations, archive and network reads | Rehearse coordinated rollback, backlog recovery, restore objectives, alert delivery and mixed traffic. |
@@ -74,7 +76,7 @@ An explicit notes request cannot fall back. Distinguish all preflight failures a
 
 `test_flashcards.py`, `test_api.py`, `quiz.test.tsx`, `cards.test.tsx`
 
-Generation guards protect saved decks. Complete the per-cause API, recovery, telemetry and both client matrices.
+Generation guards protect saved decks. Mobile Quiz filters unusable options, retains a prior usable set and discloses short batches. Complete the per-cause API, recovery, telemetry and both client matrices.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -149,20 +151,20 @@ Server deadline, withholding, skip and guarded completion work locally. Vary pho
 
 `test_coach.py`, `coach.test.tsx`
 
-Review uses subject and recent answers. Test alias isolation. Connect quiz mistakes and measure transfer on unseen problems.
+Review matches explicit course aliases and keeps five recent marks per concept. Selecting a source filters by the citation on each item, including timed omissions. Mobile retries missed quiz rows locally, preserving the first score and daily goal. Persist those misses for cross-session review and test new questions.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Partial | Scope weaknesses to the selected topic, source or session. Allow an explicit cross-subject review. |
 | 2 | Partial | Expose confidence or mark it unknown. Show question, submitted response, reference, feedback, missed concepts and topic breakdown after completion. |
 | 3 | Partial | Launch a targeted retry or flashcard from a mistake. Incorporate quiz misses and show improvement on fresh questions. |
-| 4 | Partial | Test unrelated courses, stale misses, alternate topic labels and zero history. |
+| 4 | Verified | Test unrelated courses, stale misses, alternate topic labels and zero history. |
 
 ### [#44](https://github.com/Markkimotho/Tayarishe/issues/44) Make interview follow-ups respond to reasoning across multiple turns
 
 `test_coach.py`, `test_rubric.py`
 
-Bounded probes use weak dimensions and late misconceptions. Exercise failed probes and progress rendering on both platforms. Obtain independent interview review.
+Bounded probes use weak dimensions and late misconceptions. If a model omits a hint, the learner gets a matching retry exercise. Written probes containing choices are rejected without losing the grade. Verify progress and fallback on both signed platforms and obtain independent interview review.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -175,7 +177,7 @@ Bounded probes use weak dimensions and late misconceptions. Exercise failed prob
 
 `test_rubric.py`, `test_coach.py`, `test_quiz.py`
 
-Schemas and dimension checks reject broken output. Add dispute handling, exclude invalid items and compare alternatives and partial methods to human marks.
+Strict grades reject boolean scores and invented rubric dimensions. The small local model still misgraded correct answers. Add dispute handling, exclude invalid items and compare alternative methods against human marks.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -188,7 +190,7 @@ Schemas and dimension checks reject broken output. Add dispute handling, exclude
 
 `test_quality_gate.py`, `test_smoke_gateway.py`, `test_coach_eval.py`
 
-Empty required alias lists fail. Live chat and embeddings remain unavailable. Require all modes, human keys, credit totals and disagreement review before promotion.
+The release gate rejects an empty alias list. The separate live local run in the scorecard failed. The quiz gate validates the requested count and checks generation before scoring. Require human keys, all release aliases, costs and disagreement review.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -262,19 +264,19 @@ Build guards and bundle checks exist. Supply real API origin and public keys. In
 
 `upload.ts`, `test_ingestion_safety.py`, `test_ingestion_extra.py`
 
-Picker rejects incompatible files before transport. Add rotation, reviewable extraction and a human-checked OCR corpus with equations.
+Phone JPEG orientation is applied before OCR. Real Tesseract 5.5.2 read the formula in three orientations. A second pass found the boxed labels. The mobile preview separates those unindexed guesses from the first indexed excerpt. Test handwriting, complex mathematics, full-page review and withholding uncertain primary OCR.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Partial | Preflight format and size. Convert supported phone formats safely or explain how to resubmit before uploading. |
 | 2 | Partial | Offer camera or photo selection and orientation correction. Show a reviewable extraction preview with retry for empty or unreadable text. |
-| 3 | Missing | Add representative OCR fixtures for formulas, diagrams and rotated pages. Keep uncertain material out of automatic grading until reviewed. |
+| 3 | Partial | Add representative OCR fixtures for formulas, diagrams and rotated pages. Keep uncertain material out of automatic grading until reviewed. |
 
 ### [#53](https://github.com/Markkimotho/Tayarishe/issues/53) Make daily goals and flashcard mastery reflect completed learning
 
 `streak.test.ts`, `mastery.test.ts`, `study.test.tsx`
 
-Rapid answers are serialized and incomplete chat stays uncredited. Test midnight, duplicate completions, restart and delayed recall scheduling.
+Quiz retries no longer double count study and the first score stays visible. Rapid actions are serialized. Test midnight, restarts, network recovery and delayed recall scheduling.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -298,7 +300,7 @@ Failed cache writes retain fresh data with an availability warning. Exercise par
 
 `purchases.test.ts`, `account.test.tsx`, `test_billing_wiring.py`
 
-Local receipt matching and pending guards exist. Verify unknown receipts, support and exact settlement against both stores with real product IDs.
+A saved transaction is reconciled even when store products or account history fail. Pending receipts prevent repeat charges. Test unknown receipts and exact settlement against both stores with real product IDs.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -310,27 +312,27 @@ Local receipt matching and pending guards exist. Verify unknown receipts, suppor
 
 `test_generation_batches.py`, `test_billing_wiring.py`
 
-Bounded batches reject bad output. Measure time and cost by alias. Add total budget, partial continuation, cancellation and deduplicated retry tests.
+Mobile Quiz reports valid delivered counts, filters unanswerable rows and preserves the previous set. Measure time and cost by alias. Add total budget, partial continuation, cancellation and deduplicated retry tests.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | External | Define and measure time to first usable question, full completion and cost per usable item for each supported alias on representative phone connections. |
 | 2 | Partial | Provide cancellable progress and a bounded session-wide timeout. Retain validated work where possible and avoid charging duplicate retries. |
-| 3 | Missing | Show delivered versus requested counts, explain partial sets, and offer continuation without repeating questions. Distinguish partial success in telemetry. |
+| 3 | Partial | Show delivered versus requested counts, explain partial sets, and offer continuation without repeating questions. Distinguish partial success in telemetry. |
 | 4 | Partial | Test slow providers, late invalid batches, retry and insufficient balance before and during practice. |
 
 ### [#57](https://github.com/Markkimotho/Tayarishe/issues/57) Offer a time-boxed revision plan for learners studying at the last minute
 
 `test_coach.py`, `suggestions.test.ts`
 
-Fixed 5, 10 and 20 minute presets reserve correction time. Add a diagnostic, adapt to time spent and test with fresh and returning learners.
+A 5, 10 or 20 minute diagnostic reserves one fifth for correction. The server retains timing across resume and excludes generation and grading. Active advice uses remaining time and mean response duration only. After completion the app prioritizes confident misses and distinguishes partial coverage and untouched topics. Test syllabus coverage and unseen transfer.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Let learners give a time budget, study objective and selected material. Offer a quick diagnostic and reserve time for review. |
-| 2 | Missing | Adapt the plan to remaining time, question duration and performance. Show coverage, unfinished objectives and uncertain evidence separately. |
+| 1 | Verified | Let learners give a time budget, study objective and selected material. Offer a quick diagnostic and reserve time for review. |
+| 2 | Partial | Adapt the plan to remaining time, question duration and performance. Show coverage, unfinished objectives and uncertain evidence separately. |
 | 3 | Partial | Finish with a short correction set and saved follow-up cards. Avoid readiness claims from a tiny sample. |
-| 4 | Missing | Test a first visit and a returning learner across short and longer sessions, including a slow generation path. |
+| 4 | Verified | Test a first visit and a returning learner across short and longer sessions, including a slow generation path. |
 
 ## Operations tracker
 
@@ -350,7 +352,7 @@ Clean lint, generated assets and CI step checked. Repeat after dependency change
 
 `test_jobs_store.py`, `test_account_deletion.py`
 
-Run tokens guard publication on both stores. Reconcile settlement on interruption and test concurrent clearing under sustained ingestion.
+Run tokens guard publication on both stores. Closure fencing also rejects late profile, usage, study and ingestion writes. Reconcile settlement on interruption and test clearing under sustained ingestion.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -362,7 +364,7 @@ Run tokens guard publication on both stores. Reconcile settlement on interruptio
 
 `test_account_deletion.py`, `test_account_deletion_pg.py`
 
-Preflight, durable fencing and retry pass. Confirm identity deletion and re-registration against a disposable hosted tenant on both clients.
+Preflight, durable fencing and retry pass. An admitted request cannot recreate rate-limit rows after deletion. Verify re-registration and identity removal in a disposable hosted tenant.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -374,7 +376,7 @@ Preflight, durable fencing and retry pass. Confirm identity deletion and re-regi
 
 `test_jobs_store.py`, `test_jobs.py`
 
-Successful staging files removed, active work retained. Exercise exhausted disk, interrupted writes and ageing in a monitored deployment.
+Injected partial writes and exhausted space return HTTP 507 and clean up staged files. Retry admission now respects capacity. Staging bytes and cleanup failures are observable. Exercise restart, metadata retention and ageing on monitored infrastructure.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -386,7 +388,7 @@ Successful staging files removed, active work retained. Exercise exhausted disk,
 
 `test_jobs.py`, `test_jobs_store.py`, `KnowledgeBasePanel.test.tsx`
 
-Atomic admission rejects invalid final files and excess capacity. Add lost-response replay keys, per-file admission errors and low-disk injection.
+Atomic admission rejects invalid final files and excess capacity. Interrupted writes roll back and manual retries use the queue limit. Add lost-response replay keys and explicit per-file admission errors.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
@@ -506,11 +508,11 @@ Server scoping and workspace isolation exist. Exercise legacy associations, clea
 
 `account.test.tsx`, `test_billing_web.py`
 
-Balance, product and receipt handling tested in part. Cover independent refresh failures, filtered pages, refunds and cross-device spends.
+Both clients isolate history and balance failures and preserve stale data. Ledger filtering precedes pagination, with bounded lookahead during mixed-version deployment. Test store restart and two-device spend visibility.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Refresh when the tab resumes, provide manual retry and handle balance, products and history independently. Show stale, failed, empty and loading as distinct states. |
+| 1 | Verified | Refresh when the tab resumes, provide manual retry and handle balance, products and history independently. Show stale, failed, empty and loading as distinct states. |
 | 2 | Partial | Implement cursor pagination, including internally filtered pages, with stable ordering and no duplicates. |
 | 3 | Partial | Cover spend, refund, reconnect, other-device changes and page boundaries using synthetic ledger data. |
 
@@ -530,11 +532,11 @@ Profile path, backup and PostgreSQL exercised. Recheck recreation on every image
 
 `account.test.tsx`, `Account.test.tsx`
 
-Deletion warns about credits. Verify held, unknown, offline and stale amounts against both clients before confirmation.
+Both clients refresh balances for closure, show fractional holds and disclose unavailable amounts. Test delayed provider settlement, offline transitions and sign-out on signed clients.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
-| 1 | Partial | Always explain the effect on remaining purchased credits. Present an up-to-date balance and outstanding holds when available, and state clearly when amounts cannot be verified. |
+| 1 | Verified | Always explain the effect on remaining purchased credits. Present an up-to-date balance and outstanding holds when available, and state clearly when amounts cannot be verified. |
 | 2 | Partial | Handle pending payments and stale balances without silently showing zero or making closure inaccessible. Preserve an explicit informed confirmation. |
 | 3 | Partial | Verify zero, positive, reserved, failed fetch, delayed settlement and offline states on both clients. |
 
@@ -554,24 +556,24 @@ Removed unconditional web sign-in reward. Check every estimate and public claim 
 
 `migrate_db.py`, `test_app_db.py`, `test_pgvector_store.py`
 
-Startup rejects old vector versions. Add an older volume fixture, non-mutating readiness check and reversible upgrade rehearsal.
+Readiness checks both catalog version and loaded iterative-search capability. The local PostgreSQL 16.10 drill rejected pgvector 0.6.2, exercised the upgrade to 0.8.7, queried vectors and verified the rollback copy. Rehearse the actual hosted volume separately.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Verified | Detect the required extension capabilities during startup or migration and return an explicit actionable incompatibility error before serving affected traffic. |
-| 2 | Partial | Include a non-destructive capability check in readiness. Document a tested extension upgrade and rollback procedure for restored volumes. |
-| 3 | Missing | Test a clean pinned database, an older initialized volume and the upgrade path. Avoid automatic destructive changes. |
+| 2 | Verified | Include a non-destructive capability check in readiness. Document a tested extension upgrade and rollback procedure for restored volumes. |
+| 3 | Verified | Test a clean pinned database, an older initialized volume and the upgrade path. Avoid automatic destructive changes. |
 
 ### [#78](https://github.com/Markkimotho/Tayarishe/issues/78) Stop idle browser tabs from polling the entire knowledge base every five seconds
 
 `KnowledgeBasePanel.test.tsx`, `KnowledgeBaseContext.tsx`
 
-One coalescing poller runs during active visible online work. Add fake-clock counts, stale-data indicator and other-device discovery.
+One coalesced refresh makes three HTTP requests. After initial load the visible active interval is five seconds, idle discovery takes two minutes and hidden or offline timers issue zero calls. Fake-clock tests cover transitions, retry and stale responses after a clear. Confirm propagation across physical devices.
 
 | # | State | Acceptance criterion |
 | --- | --- | --- |
 | 1 | Verified | Poll quickly only while work is active. Stop or back off on hidden, idle or offline tabs and refresh on focus or relevant changes. |
-| 2 | Partial | Coalesce concurrent refreshes and reject stale completions. Preserve useful data while indicating delayed updates. |
+| 2 | Verified | Coalesce concurrent refreshes and reject stale completions. Preserve useful data while indicating delayed updates. |
 | 3 | Partial | Add fake-clock tests and record idle and active request counts. Verify new notes from another device become discoverable. |
 
 ### [#79](https://github.com/Markkimotho/Tayarishe/issues/79) Execute built web application smoke tests in CI and test offline navigation
@@ -607,7 +609,26 @@ Built SPA, cold reopen, visible retry, reconnect and private API exclusion check
 | [#85](https://github.com/Markkimotho/Tayarishe/issues/85) | PostgreSQL 16 tools match the archive server. Local app and billing restores passed. | Restore and downstream Chromium passed in candidate CI. Repeat for the release revision. |
 | [#86](https://github.com/Markkimotho/Tayarishe/issues/86) | SDK 58 alignment passed Expo Doctor and clean bundle tests. | Candidate CI passed. Test native upgrade paths. |
 | [#87](https://github.com/Markkimotho/Tayarishe/issues/87) | Failing dependency review. Mobile reports 22 moderate findings. | Assess compatible dependency paths, update safely and verify native installs. |
-| [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. Three stale-request regressions passed in `accessEpoch.test.ts`. Discovery retries in `AccessGateOidc.test.tsx`. | Rotate real credentials during streaming and logout. |
+| [#88](https://github.com/Markkimotho/Tayarishe/issues/88) | Partial. Credential changes now abort in-flight body reads. Localhost streams exercised logout and token rotation. Discovery retries in `AccessGateOidc.test.tsx`. | Rotate real credentials during streaming and logout. |
 | [#89](https://github.com/Markkimotho/Tayarishe/issues/89) | Web audit clean after updating cross-spawn, DOMPurify and ws. | Recheck production assets and dependency audit in CI. |
 | [#90](https://github.com/Markkimotho/Tayarishe/issues/90) | Partial. An active registration did not guarantee control. The new smoke test requires actual interception before cold offline navigation. | Verify interruption during installation on installed browsers. |
 | [#91](https://github.com/Markkimotho/Tayarishe/issues/91) | Partial. Module requests missed precached URL keys. The worker now resolves the app and reconnects in Chromium. A temporary browser profile upgraded from v2 to v3 and reopened offline. | Test upgrade from the previous cache in installed browsers. |
+| [#92](https://github.com/Markkimotho/Tayarishe/issues/92) | Self-hosted profile files are ignored and the read-only image recreation check uses a separate volume. | Check existing operator worktrees and backups. |
+| [#93](https://github.com/Markkimotho/Tayarishe/issues/93) | Partial. Split prompt echoes and history contamination have regressions. A local model failed number recall. | Confirm actual recall and stream behavior on the release aliases. |
+| [#94](https://github.com/Markkimotho/Tayarishe/issues/94) | Partial. The quiz gate now counts distinct valid rows against the requested volume. Seven contract tests cover bad responses and the threshold. | Obtain usable generated sets from release aliases and independently grade the keys. |
+
+## Related open issues outside the two checklists
+
+These groups cover the earlier backlog without counting repeated provider work twice. They are outside the 145 checkbox total.
+
+| Issues | Evidence and remaining work |
+| --- | --- |
+| #1, #22, #27, #32 | Workspace tests and deletion barriers cover local access and late usage writes. Real Logto claims, redirects, revocation and re-registration need a disposable tenant. |
+| #2, #4, #8, #23, #28 | Local model selection, offline schemas and retrieval are exercised. Release aliases, GLM and DeepSeek evaluations and approved staging spend remain outstanding. |
+| #3, #6 | File validation, isolated extraction, durable admission and restores have tests. Verify private deployment configuration, rollback and sustained load. |
+| #5, #31 | Alert definitions and protected metrics exist. Acceptance needs delivered and resolved test incidents, including billing. |
+| #7, #9, #18 | Coach and mobile interaction tests cover the main learner workflow. Compare diagram reviewers, actual devices and assistive technology with a human reference set. |
+| #10 | Recheck public metadata and link previews against the chosen canonical origin. |
+| #21, #26 | Ledger simulation cannot confirm Paddle sandbox events and reconciliation. |
+| #24, #29 | The seller, domain and approved public disclosures require an owner decision. |
+| #25, #30 | Measure actual guard overhead, reservation sizes and small-balance admission on approved models before changing pricing. |

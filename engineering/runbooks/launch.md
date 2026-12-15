@@ -27,6 +27,12 @@ The checks validate configuration shape. Also open all three public links signed
 | #50 #53 #54 | Separate mobile drafts, drain partial replies on Stop, mark incomplete answers, preserve fresh decks on cache failure and serialize mastery writes | Verify interruptions, full storage, stale deck edits and offline cold starts. Validate mastery timing across devices. |
 | #56 #57 | Partial set messages and 5, 10 or 20 minute revision presets reserve a fifth for corrections | Measure first-question latency and real credit costs. Verify that a correction deck works offline after saving. Validate adaptive pacing and explicit material selection. |
 
+### Local regressions before staging
+
+- For #43 and #57, start a diagnostic with a selected source and each of the 5, 10 and 20 minute budgets. Check the correction allowance after reopening. Delay grading across the deadline. A learner can see pacing during the exam and gets topic priorities only after completion. Check confident mistakes, untouched objectives and local retries that leave the first quiz score unchanged.
+- For #52, run `python -m scripts.check_ocr` with Tesseract installed. Inspect the extracted formula and diagram labels on the upright and sideways fixtures. In Study, use **Check extracted text** on a recent scan. The first excerpt comes from the active workspace and disappears from the preview endpoint when its chunk is removed. Possible labels are extra OCR guesses for review and stay outside indexed text. The primary excerpt is still indexed automatically. Review full images and low-confidence text before trusting marks.
+- For #93 and #94, run `python -m pytest tests/test_code_assistant.py tests/test_quiz_eval_contract.py -q`. Repeat the separate live suite with a fresh working directory, synthetic notes, a disposable store and explicit model aliases. Keep failures in the denominator. The quiz gate requires at least three distinct valid items out of five requested. An HTTP failure during generation blocks the grading check.
+
 Use a disposable staging account with indexed notes on Newton's second law. Confirm the upload succeeded first. The gateway smoke test writes study sessions and consumes credits. Record deployed versions, selected models, timings, costs and sanitized results. Keep tokens out of logs. Check the release aliases using a configured model environment. An empty release alias list must fail.
 
 ```sh
@@ -86,7 +92,7 @@ RUN_NETWORK_READS=1 python -m pytest -s tests/test_network_reads.py
 5. Verify identity-to-workspace mapping, an unrelated account boundary and closure records. Reconcile ledger balances and reservations against the checkpoint. Replay synthetic payment notifications twice and verify one credit. Resume the queue and confirm exactly one indexed copy, one settlement and cleanup.
 6. Record elapsed time, unrecovered records, oldest pending job, discrepancies and corrective actions. Keep traffic paused if identity or payment state is inconsistent. Require an independent reviewer to sign off on the measured results.
 
-For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
+The quality workflow now requires its own PostgreSQL service and runs the authenticated TCP rehearsal with 1, 4, 8 and 16 clients. For the local concurrency regression run tests/test_mobile_read_load.py with APP_TEST_DATABASE_URL pointing to a **disposable test database**. The fixture truncates test tables. The test runs eight in-process clients for 128 reads. Never point it at a live or shared database. A separate staging rehearsal should increase traffic in steps and stop on cross-account results, duplicate charges, sustained errors, pool exhaustion or a growing backlog. Agree on latency and error limits before that rehearsal.
 
 ## Interrupted session creation
 
