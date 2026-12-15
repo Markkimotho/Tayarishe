@@ -131,3 +131,35 @@ def test_scan_preview_is_on_demand_and_unavailable_after_chunk_removal(tmp_path)
         collection.get.assert_called_once_with(ids=['chunk'], include=['documents', 'metadatas'])
         collection.get.return_value = dict(documents=[], metadatas=[])
         assert client.get(url).status_code == 404
+
+
+def test_simultaneous_legacy_upgrade_preserves_queue_and_accepts_new_work():
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+    import sqlite3
+    from threading import Barrier
+    from app.config import get_base_settings
+    from app.jobs_store import SqliteStore
+
+    root = Path(get_base_settings().jobs_dir)
+    root.mkdir(exist_ok=True)
+    conn = sqlite3.connect(root / 'jobs.sqlite3')
+    with conn:
+        conn.execute('''CREATE TABLE jobs (
+            id TEXT PRIMARY KEY, workspace TEXT, owner TEXT, kind TEXT, payload TEXT,
+            state TEXT, attempts INTEGER, lease REAL, updated REAL, result TEXT, error TEXT)''')
+        conn.execute("INSERT INTO jobs (id, workspace, state) VALUES ('old', 'local', 'pending')")
+    conn.close()
+    ready = Barrier(8)
+
+    def upgrade(index):
+        store = SqliteStore()
+        ready.wait(timeout=5)
+        if index % 2:
+            store.insert(str(index), 'local', 'test', 'upload', {})
+        with store.database() as connection:
+            assert connection.execute("SELECT run_token FROM jobs WHERE id = 'old'").fetchone()[0] == ''
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(upgrade, range(8)))
+    assert SqliteStore().count_open('local') == 5

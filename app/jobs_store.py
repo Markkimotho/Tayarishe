@@ -55,10 +55,16 @@ class SqliteStore:
             with conn:
                 conn.execute('''CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY, workspace TEXT, owner TEXT, kind TEXT, payload TEXT,
-                    state TEXT, attempts INTEGER, lease REAL, updated REAL, result TEXT, error TEXT)''')
+                    state TEXT, attempts INTEGER, lease REAL, updated REAL, result TEXT, error TEXT,
+                    run_token TEXT DEFAULT '')''')
                 conn.execute('CREATE TABLE IF NOT EXISTS workers (id TEXT PRIMARY KEY, heartbeat REAL)')
                 if 'run_token' not in {r['name'] for r in conn.execute('PRAGMA table_info(jobs)')}:
-                    conn.execute("ALTER TABLE jobs ADD COLUMN run_token TEXT DEFAULT ''")
+                    # DDL does not implicitly begin a transaction in sqlite3. Two
+                    # processes may both have seen the pre-upgrade schema.
+                    conn.execute('BEGIN IMMEDIATE')
+                    if 'run_token' not in {r['name'] for r in conn.execute('PRAGMA table_info(jobs)')}:
+                        conn.execute("ALTER TABLE jobs ADD COLUMN run_token TEXT DEFAULT ''")
+                    conn.commit()  # Admission and claims own separate transactions.
                 yield conn
         finally:
             conn.close()
