@@ -7,7 +7,7 @@ offline gate validates its schema and source references. It is deliberately labe
 `offline-contract`; passing it does not establish model accuracy.
 
 Run `python -m scripts.quality_gate --live --model <installed-tag> --report report.json`
-for an actual isolated Chroma/Ollama benchmark. It measures retrieval recall@2,
+for an isolated Chroma/Ollama benchmark. This check requires `INFERENCE_BACKEND=ollama` and the installed embedding tag specified by `OLLAMA_EMBEDDING_MODEL`. It rejects gateway configuration before making provider calls and uses the same guarded chat factory as the app. It measures retrieval recall@2,
 source citation correctness, required evidence/forbidden claims, MCQ validity, and
 flashcard structural validity. It uses a temporary vector collection and never
 writes to the learner's knowledge base. Reports record dataset version, model tag
