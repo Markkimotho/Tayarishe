@@ -4,6 +4,8 @@ The web app and both Expo apps read the same 24 transparent WebP assets. Each is
 
 The first screen opens the picker without submitting setup. The final step and the avatar on Account open the same controls. A saved monogram remains available until the learner chooses and saves a character.
 
+The standalone `tsconfig.json` lets Vite compile the shared catalogue in web-only installations without resolving Expo’s TypeScript configuration.
+
 ## Stable identity
 
 The eight characters of a portrait seed encode the prefix `tp3`, pose (`d`, `l` or `r`), two-digit character ID and two-letter accent code. The workspace prefix is ignored only for recognized portraits. Keep IDs, codes and filenames stable. Other values use the original seeded monogram. Older clients can display a monogram for a portrait seed.
