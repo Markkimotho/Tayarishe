@@ -1,3 +1,4 @@
+import { NoteSource } from '../../components/NoteSource';
 import { StudyArt } from "../../components/StudyArt";
 import { useState } from "react";
 import { api, ApiError } from "../../api/client";
@@ -12,7 +13,7 @@ interface Props {
   decks: DeckSummary[];
   loading: boolean;
   failed: boolean;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, notice?: string) => void;
   onChanged: () => void;
 }
 
@@ -22,7 +23,8 @@ const ART = ['sprout', 'code', 'tutor', 'notes'] as const;
 const COVERS = ['green', 'blue', 'amber', 'coral'] as const;
 export function DeckList({ decks, loading, failed, onOpen, onChanged }: Props) {
   const { selected } = useModelContext();
-  const { count } = useKnowledgeBase();
+  const { count, sources } = useKnowledgeBase();
+  const [source, setSource] = useState('');
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [n, setN] = useState(10);
@@ -51,13 +53,13 @@ export function DeckList({ decks, loading, failed, onOpen, onChanged }: Props) {
     setError(null);
     try {
       const deck = await api.generateDeck({
-        topic: topic.trim(),
+        source: source || undefined, topic: topic.trim(),
         n,
         model: selected || undefined,
       });
       setTopic("");
       onChanged();
-      onOpen(deck.id);
+      onOpen(deck.id, deck.cards.length < n ? `Created ${deck.cards.length} of ${n} requested cards. Review these before generating more.` : undefined);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Generation failed.");
     } finally {
@@ -91,6 +93,7 @@ export function DeckList({ decks, loading, failed, onOpen, onChanged }: Props) {
 
         <div className={styles.makeCard}>
           <h3 className={styles.makeTitle}>Generate from your documents</h3>
+          <NoteSource sources={sources} value={source} onChange={setSource} disabled={busy !== null} />
           <div className={styles.inlineForm}>
             <input
               className={styles.input}

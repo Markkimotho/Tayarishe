@@ -58,7 +58,18 @@ export interface Source {
 export type QuestionType = "mcq" | "true_false" | "short_answer" | "mixed";
 export type Difficulty = "easy" | "medium" | "hard" | "mixed";
 
+export interface StudyCitation {
+  source: string;
+  page: number | string;
+  quote: string;
+  chunk_id?: string;
+  start?: number;
+  end?: number;
+  content_sha256?: string;
+}
+
 export interface QuizQuestion {
+  citation?: StudyCitation;
   drawing_required?: boolean;
   drawing_prompt?: string;
   type: QuestionType;
@@ -90,6 +101,7 @@ export type StreamEvent =
   | { type: "done" };
 
 export interface Flashcard {
+  citation?: StudyCitation;
   id: string;
   front: string;
   back: string;

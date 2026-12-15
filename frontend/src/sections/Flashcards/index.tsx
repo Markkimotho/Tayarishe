@@ -17,6 +17,7 @@ export function Flashcards() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>({ kind: "list" });
 
+  const [notice, setNotice] = useState('');
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const refresh = useCallback(async () => {
@@ -47,10 +48,11 @@ export function Flashcards() {
               decks={decks}
               loading={loading}
               failed={failed}
-              onOpen={(deckId) => setView({ kind: "edit", deckId })}
+              onOpen={(deckId, message) => { setNotice(message ?? ""); setView({ kind: "edit", deckId }); }}
               onChanged={refresh}
             />
           )}
+          {view.kind === "edit" && notice && <p role="status">{notice}</p>}
           {view.kind === "edit" && (
             <DeckEditor key={view.deckId}
               deckId={view.deckId}

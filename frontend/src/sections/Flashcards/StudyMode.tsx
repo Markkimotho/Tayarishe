@@ -123,6 +123,7 @@ export function StudyMode({ deckName, cards, onExit }: Props) {
       <FlipCard key={current.id} controls={controls} card={current} waiting={order[idx + 1]}
         flipped={flipped} onFlip={() => setFlipped(f => !f)} onAnswer={next} />
 
+      {flipped && current.citation && <blockquote>{current.citation.quote} · {current.citation.source}, page {current.citation.page}</blockquote>}
       <div className={styles.studyControls}>
         <button
           type="button"

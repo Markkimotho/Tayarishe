@@ -18,6 +18,7 @@ import styles from "./QuizPrep.module.css";
 export function QuizPrep() {
   const { selected } = useModelContext();
   const [state, dispatch] = useReducer(quizReducer, initialState);
+  const [requested, setRequested] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function QuizPrep() {
     setError(null);
     try {
       const questions = await api.quizGenerate({
-        topic: v.topic,
+        source: v.source, topic: v.topic,
         question_type: v.questionType,
         n: v.n,
         difficulty: v.difficulty,
@@ -46,6 +47,7 @@ export function QuizPrep() {
         difficulty: v.difficulty,
         examType: v.examType,
       };
+      setRequested(v.n);
       dispatch({ type: "START", questions, config });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Generation failed.");
@@ -95,6 +97,9 @@ export function QuizPrep() {
     <div className={sectionStyles.section}>
       <div className={styles.scroll}>
         <div className={styles.container}>
+          {state.questions.length > 0 && state.questions.length < requested && <p role="status">
+            {state.questions.length} of {requested} questions were ready. Only these count toward your score.
+          </p>}
           {state.questions.length > 0 && <StudyExport title={state.config?.topic || 'Practice exam'} questions={state.questions} />}
           {state.phase === "setup" && (
             <SetupPanel

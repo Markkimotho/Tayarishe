@@ -29,6 +29,7 @@ export function FeedbackCard({ result, question, isLast, onNext }: Props) {
 
       {result.feedback && <p className={styles.feedback}>{result.feedback}</p>}
 
+      {question.citation && <blockquote>{question.citation.quote} · {question.citation.source}, page {question.citation.page}</blockquote>}
       {explanation && (
         <details className={styles.explain} open={!result.is_correct}>
           <summary>Explanation</summary>

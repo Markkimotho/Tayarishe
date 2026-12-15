@@ -1,3 +1,4 @@
+import { NoteSource } from '../../components/NoteSource';
 import { useState } from "react";
 import type { Difficulty, QuestionType } from "../../api/types";
 import { useKnowledgeBase } from "../../context/KnowledgeBaseContext";
@@ -7,6 +8,7 @@ import { Select } from "../../components/Select";
 import styles from "./QuizPrep.module.css";
 
 export interface SetupValues {
+  source?: string;
   topic: string;
   questionType: QuestionType;
   n: number;
@@ -36,7 +38,8 @@ const EXAM_TYPES = [
 ];
 
 export function SetupPanel({ generating, error, onGenerate }: Props) {
-  const { count } = useKnowledgeBase();
+  const { count, sources } = useKnowledgeBase();
+  const [source, setSource] = useState('');
   const { selected } = useModelContext();
   const [topic, setTopic] = useState("");
   const [questionType, setQuestionType] = useState<QuestionType>("mcq");
@@ -58,6 +61,7 @@ export function SetupPanel({ generating, error, onGenerate }: Props) {
 
   return (
     <div className={styles.setup}>
+      <NoteSource sources={sources} value={source} onChange={setSource} disabled={generating} />
       <div className={styles.field}>
         <label htmlFor="quiz-topic">Topic</label>
         <input
@@ -109,7 +113,7 @@ export function SetupPanel({ generating, error, onGenerate }: Props) {
         className={styles.primary}
         disabled={disabled}
         onClick={() =>
-          onGenerate({ topic: topic.trim(), questionType, n, difficulty, examType })
+          onGenerate({ source: source || undefined, topic: topic.trim(), questionType, n, difficulty, examType })
         }
       >
         {generating ? `Generating ${n} questions…` : "Generate quiz"}

@@ -162,3 +162,8 @@ export function useKnowledgeBase(): KBState {
   if (!ctx) throw new Error("useKnowledgeBase must be used within KnowledgeBaseProvider");
   return ctx;
 }
+
+/** General-knowledge practice can also run outside the knowledge-base provider. */
+export function useNoteSources() {
+  return useContext(KBContext)?.sources ?? [];
+}

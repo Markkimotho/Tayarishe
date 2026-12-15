@@ -6,6 +6,8 @@ import { Select } from '../components/Select';
 import { StudyExport } from '../components/StudyExport';
 import { DrawingWorkspace } from '../components/DrawingWorkspace';
 import styles from './Coach.module.css';
+import { NoteSource } from '../components/NoteSource';
+import { useNoteSources } from '../context/KnowledgeBaseContext';
 import { useProfile } from '../profile/ProfileContext';
 import { apiFetch, hasHostedSession } from '../api/access';
 
@@ -47,6 +49,8 @@ export function Coach() {
   const [learner] = useState(learnerId);
   const { workspace } = useProfile();
   const draftOwner = hasHostedSession() ? workspace : learner;
+  const sources = useNoteSources();
+  const [source, setSource] = useState('');
   const [topic, setTopic] = useState('');
   const [evidence, setEvidence] = useState('notes');
   const [mode, setMode] = useState('recap');
@@ -192,7 +196,7 @@ export function Coach() {
     <p className="sr-only" role="status">{busy ? 'Working with your local model. This may take a moment.' : 'Ready'}</p>
     {!session ? <>
       <form className={styles.card} onSubmit={e => { e.preventDefault(); run(async () => {
-        const body = { learner, topic, mode, evidence, difficulty, n, minutes: mode === 'exam' ? minutes : 0,
+        const body = { learner, topic, mode, evidence, ...(source && evidence === 'notes' ? { source } : {}), difficulty, n, minutes: mode === 'exam' ? minutes : 0,
           question_type: mode === 'interview' ? 'free_response' : questionType, model: selected || undefined };
         const signature = JSON.stringify(body);
         if (pendingStart.current?.signature !== signature) pendingStart.current = { signature, key: crypto.randomUUID() };
@@ -221,11 +225,12 @@ export function Coach() {
           {mode === 'exam' && <Select label="Time limit" value={String(minutes)} onChange={value => setMinutes(Number(value))} disabled={busy}
             options={[0, 10, 20, 30, 60].map(value => ({ value: String(value), label: value ? `${value} minutes` : 'Untimed' }))} />}
         </div>
-        {mode === 'review' && <p>Priority topics: {history.weak_topics.join(', ') || 'Complete a session to discover weak areas. Your chosen topic will be used for now.'}</p>}
+        {mode === 'review' && <p>Practice focuses on recent mistakes in your chosen topic and file. If there are none, you’ll get a fresh set on that topic.</p>}
         <label>Question source <select value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)}>
           <option value="notes">My indexed notes only</option>
           <option value="general">General model knowledge</option>
         </select></label>
+        {evidence === 'notes' && <NoteSource sources={sources} value={source} onChange={setSource} disabled={busy} />}
         <button className={styles.primary} disabled={busy || !topic.trim()}>{busy ? 'Preparing your session…' : 'Start preparation'}</button>
       </form>
       {historyFailed && <p role="alert">Could not load practice history.{' '}
@@ -280,7 +285,7 @@ export function Coach() {
           <Markdown>{item.reference}</Markdown>{item.explanation && <Markdown>{item.explanation}</Markdown>}
         </details>)}
         <h3>Your revision plan</h3><ul>{session.summary.next_actions.map(a => <li key={a}>{a}</li>)}</ul>
-        <div className={styles.row}><button onClick={() => { setTopic(session.subject || session.topic); setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setMode('review'); setSession(null); }}>Practise weak areas</button>
+        <div className={styles.row}><button onClick={() => { setSource(session.source ?? ''); setTopic(session.subject || session.topic); setEvidence(session.grounding === 'documents' ? 'notes' : 'general'); setMode('review'); setSession(null); }}>Practise weak areas</button>
           <Link to="/flashcards">Make revision flashcards →</Link><Link to="/agent">Explain with Study Agent →</Link></div>
       </> : session.question && <form key={session.question.key ?? session.index} className={styles.reveal} onSubmit={e => { e.preventDefault(); submit(); }}>
         {session.mode === 'interview' && session.planned ? <p>{session.question.probe ? 'Follow-up' : 'Interview'} · {session.base_answered ?? 0} of {session.planned} core questions complete · {session.question.topic}</p>

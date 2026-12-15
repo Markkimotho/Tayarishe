@@ -87,6 +87,7 @@ export const api = {
   kbRetryJob: (id: string) => request<IngestionJob>(`/api/kb/jobs/${id}/retry`, { method: 'POST' }),
 
   quizGenerate: (body: {
+    source?: string;
     profile?: PromptProfile;
     topic: string;
     question_type: QuestionType;
@@ -126,6 +127,7 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
   generateDeck: (body: {
+    source?: string;
     profile?: PromptProfile;
     topic: string;
     n: number;
