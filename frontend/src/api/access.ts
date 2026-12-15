@@ -30,7 +30,15 @@ export function setTokenProvider(provider: (() => Promise<string | null>) | null
 }
 export function setUnauthorizedHandler(handler: (() => void) | null) { onUnauthorized = handler; }
 export function hasHostedSession() { return tokenProvider !== null; }
+export function clearDrafts() {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('coach-draft:')) sessionStorage.removeItem(key);
+    }
+  } catch { /* Storage restrictions must never block logout. */ }
+}
 export function endSession() {
+  clearDrafts();
   setTokenProvider(null);
   onUnauthorized?.();
 }

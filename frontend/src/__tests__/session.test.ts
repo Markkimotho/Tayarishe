@@ -56,3 +56,13 @@ it('invalidates private responses before the provider finishes signing out', asy
     resetAccessForTests();
   }
 });
+
+it('shares one lookup across concurrent requests and lets an offline refresh retry', async () => {
+  configureSession(config);
+  calls.token.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const outcomes = await Promise.allSettled([session.token(), session.token(), session.token()]);
+  expect(outcomes.map(r => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+  expect(calls.token).toHaveBeenCalledOnce();
+  expect(await session.token()).toBe('jwt-1');
+  expect(calls.token).toHaveBeenCalledTimes(2);
+});

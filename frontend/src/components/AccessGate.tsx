@@ -1,6 +1,7 @@
 import { StudyArt } from "./StudyArt";
 import { useEffect, useState, type ReactNode } from 'react';
-import { apiFetch, setAccessKey, setTokenProvider, setUnauthorizedHandler } from '../api/access';
+import { bounded, observeLogin, sameLogin } from '../auth/lifetime';
+import { apiFetch, clearDrafts, endSession, setAccessKey, setTokenProvider, setUnauthorizedHandler } from '../api/access';
 import { configureSession, session, type WebAuthConfig } from '../auth/session';
 
 type State = 'loading' | 'unavailable' | 'locked' | 'signin' | 'open';
@@ -16,6 +17,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
     (async () => {
       const r = await fetch('/api/auth/status', { signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('Could not check workspace access. Reload to retry.');
@@ -28,29 +30,34 @@ export function AccessGate({ children }: { children: ReactNode }) {
         return setState('signin');
       }
       configureSession(status.web);
+      unsubscribe = observeLogin(() => { if (!cancelled) endSession(); });
       setUnauthorizedHandler(() => {
         setNotice('Your session ended. Sign in again to continue.');
         setState('signin');
       });
       if (window.location.pathname === '/auth/callback') {
         try {
-          await session.handleCallback(window.location.href);
+          clearDrafts();
+          await bounded(session.handleCallback(window.location.href));
         } catch {
+          if (cancelled) return;
           setError('Sign-in did not complete. Please try again.');
+          return setState('signin');
+        } finally {
+          if (!cancelled) window.history.replaceState(null, '', '/prepare');
         }
-        window.history.replaceState(null, '', '/prepare');       // drop the one-time code from the address bar
       }
       if (cancelled) return;
-      const signedIn = await session.isSignedIn();
+      const signedIn = await bounded(session.isSignedIn());
       if (cancelled) return;
-      if (signedIn) {
+      if (signedIn && sameLogin()) {
         setTokenProvider(session.token);
         setState('open');
       } else {
         setState('signin');
       }
     })().catch(() => { if (!cancelled) setState('unavailable'); });
-    return () => { cancelled = true; setUnauthorizedHandler(null); setTokenProvider(null); };
+    return () => { cancelled = true; unsubscribe?.(); setUnauthorizedHandler(null); setTokenProvider(null); };
   }, [attempt]);
 
   if (state === 'unavailable') return <main className="access-page"><section className="access-card">

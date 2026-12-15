@@ -90,3 +90,29 @@ it('retries discovery without asking for a workspace key or promising a fixed cr
   expect(await screen.findByRole('button', { name: 'Sign in or create an account' })).toBeEnabled();
   expect(screen.queryByText(/500 free credits/)).toBeNull();
 });
+
+it('never opens a previous account when a different login callback fails', async () => {
+  auth.signedIn = true;
+  auth.callback.mockImplementationOnce(() => { throw new Error('invalid state'); });
+  window.history.replaceState(null, '', '/auth/callback?code=abc&state=wrong');
+  server(() => json(status));
+  render(<AccessGate><div>Previous account</div></AccessGate>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in did not complete');
+  expect(screen.queryByText('Previous account')).toBeNull();
+  expect(window.location.search).toBe('');
+});
+
+it('locks open study and removes only private drafts when another tab changes login', async () => {
+  auth.signedIn = true;
+  server(() => json(status));
+  sessionStorage.setItem('coach-draft:first:q', 'private');
+  sessionStorage.setItem('theme', 'light');
+  render(<AccessGate><div>Private study</div></AccessGate>);
+  await screen.findByText('Private study');
+  localStorage.setItem('tayarishe.session-change', 'different');
+  window.dispatchEvent(new StorageEvent('storage', { key: 'tayarishe.session-change' }));
+  await screen.findByRole('button', { name: 'Sign in or create an account' });
+  expect(screen.queryByText('Private study')).toBeNull();
+  expect(sessionStorage.getItem('coach-draft:first:q')).toBeNull();
+  expect(sessionStorage.getItem('theme')).toBe('light');
+});
