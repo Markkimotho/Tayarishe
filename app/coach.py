@@ -23,7 +23,7 @@ from app.model_catalog import require_model
 from app.quiz import _build_context, _extract_json, _get_llm, validate_answer
 from app.retriever import get_retriever
 from app.prompt_library import PROMPT_VERSION, PromptProfile, render_prompt
-from app.generation import reject_instruction_echo, validation_feedback
+from app.generation import GenerationBudget, identity, reject_instruction_echo, validation_feedback
 from app.safety import SafetyError
 from app.drawing_requirements import normalize_requirement
 
@@ -102,6 +102,7 @@ class QuestionBatch(BaseModel):
 
 def generate_questions(req: Start, model: str, context: str, focus: str) -> list[dict]:
     """Keep each response within the configured output budget, never accept partial JSON."""
+    budget = GenerationBudget()
     questions = []
     schema = QuestionBatch.model_json_schema()
     schema['$defs']['Question']['required'] += ['drawing_required', 'drawing_prompt', 'explanation']
@@ -127,6 +128,7 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
         feedback = None
         for attempt in range(2):
             try:
+                budget.check()
                 prompt = render_prompt('coach_questions', profile=req.profile, topic=focus,
                     response_capabilities='text and diagrams' if req.supports_drawing else 'text only, no drawing tasks',
                     mode=req.mode, difficulty=req.difficulty, question_type=required_type,
@@ -143,13 +145,13 @@ def generate_questions(req: Start, model: str, context: str, focus: str) -> list
                 batch = QuestionBatch.model_validate({'questions': raw} if isinstance(raw, list) else raw)
                 if len(batch.questions) != count:
                     raise ValueError('Wrong question count')
-                existing = {q['question'].strip().casefold() for q in questions}
+                existing = {identity(q['question']) for q in questions}
                 for q in batch.questions:
                     if q.drawing_required and not req.supports_drawing:
                         raise ValueError('Use a text-only task. This learner cannot submit a drawing.')
-                    if q.question.strip().casefold() in existing:
+                    if identity(q.question) in existing:
                         raise ValueError('Repeated question')
-                    existing.add(q.question.strip().casefold())
+                    existing.add(identity(q.question))
                     if req.mode == 'interview' and q.type != 'free_response':
                         raise ValueError('Interview requires written questions')
                     if req.mode != 'interview' and req.question_type != 'mixed' and q.type != req.question_type:

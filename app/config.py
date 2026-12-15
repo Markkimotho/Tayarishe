@@ -105,6 +105,7 @@ class Settings(BaseSettings):
     auth_enabled: bool = False
     # SHA-256 bearer token digests -> {workspace, role}. Never store raw tokens.
     auth_tokens: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
+    generation_budget_seconds: float = Field(default=90, gt=0, le=900)
     llm_timeout: float = Field(default=180, gt=0, le=900)
     llm_context_tokens: int = Field(default=8192, ge=1024, le=65536)
     llm_output_tokens: int = Field(default=2048, ge=128, le=8192)

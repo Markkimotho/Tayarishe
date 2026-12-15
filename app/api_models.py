@@ -4,7 +4,7 @@ These define the HTTP contract consumed by the React frontend. Keep them in
 sync with frontend/src/api/types.ts.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 from app.prompt_library import PromptProfile
@@ -102,6 +102,7 @@ class AgentRequest(StudyRequest):
 
 
 class QuizGenerateRequest(StudyRequest):
+    exclude_questions: list[Annotated[str, Field(min_length=1, max_length=2000)]] = Field(default_factory=list, max_length=20)
     source: str | None = Field(default=None, min_length=1, max_length=512)
     topic: str = Field(min_length=1)
     question_type: Literal["mcq", "true_false", "short_answer", "mixed"] = "mcq"

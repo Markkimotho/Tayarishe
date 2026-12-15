@@ -135,6 +135,7 @@ def generate_questions(
     top_k: int = 8,
     profile: PromptProfile | None = None,
     strict: bool = False, source: str | None = None,
+    exclude_questions: list[str] | None = None,
 ) -> list[dict]:
     """Generate quiz questions from the knowledge base on a given topic.
 
@@ -187,10 +188,11 @@ def generate_questions(
             evidence_mode='documents', context=context, schema=batch_schema, repair=repair,
             source_labels=sorted(sources),
             validation_feedback=feedback,
-            already_covered=[q['question'] for q in existing])
+            already_covered=(exclude_questions or []) + [q['question'] for q in existing])
     llm = _get_llm(model, temperature=0.2, response_format=schema)
     try:
-        return validated_batches(llm, prompt, _extract_json, QuizBatch, n, 'questions', 'question', validate, schema=schema)
+        return validated_batches(llm, prompt, _extract_json, QuizBatch, n, 'questions', 'question', validate,
+                                 schema=schema, exclude=tuple(exclude_questions or ()))
     except SafetyError:
         raise
     except Exception as exc:

@@ -3,6 +3,10 @@ from collections.abc import Callable
 from copy import deepcopy
 import logging
 import re
+from time import monotonic
+
+import httpx
+from app.config import get_settings
 
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, ValidationError
@@ -48,11 +52,26 @@ def validation_feedback(exc: Exception):
     return {'message': str(exc)}
 
 
+def identity(text: str) -> str:
+    return ' '.join(text.casefold().split())
+
+
+class GenerationBudget:
+    """Bound sequential calls. A call in flight has its own transport timeout."""
+    def __init__(self):
+        self.deadline = monotonic() + get_settings().generation_budget_seconds
+
+    def check(self):
+        if monotonic() >= self.deadline:
+            raise TimeoutError('Generation budget exhausted')
+
+
 def validated_batches(llm, render: Callable, parse: Callable, batch_model: type[BaseModel],
                       n: int, key: str, unique_key: str, validate: Callable | None = None,
-                      schema: dict | None = None) -> list[dict]:
+                      schema: dict | None = None, exclude: tuple[str, ...] = ()) -> list[dict]:
     items = []
-    seen = set()
+    budget = GenerationBudget()
+    seen = {identity(value) for value in exclude}
     while len(items) < n:
         count = min(2, n - len(items))
         batch_schema = deepcopy(schema or batch_model.model_json_schema())
@@ -60,6 +79,7 @@ def validated_batches(llm, render: Callable, parse: Callable, batch_model: type[
         feedback = None
         for attempt in range(2):
             try:
+                budget.check()
                 response = llm.invoke([HumanMessage(content=render(count, items, bool(attempt), batch_schema, feedback))], format=batch_schema)
                 meta = getattr(response, 'response_metadata', {})
                 if 'length' in (meta.get('done_reason'), meta.get('finish_reason')):
@@ -73,16 +93,20 @@ def validated_batches(llm, render: Callable, parse: Callable, batch_model: type[
                 checked = []
                 for entry in entries:
                     item = entry.model_dump(exclude_none=True)
-                    identity = item[unique_key].strip().casefold()
-                    if identity in seen or identity in current:
+                    normalized = identity(item[unique_key])
+                    if normalized in seen or normalized in current:
                         raise ValueError('Repeated item')
                     if validate:
                         validate(item)
                     checked.append(item)
-                    current.add(identity)
+                    current.add(normalized)
                 items.extend(checked)
                 seen.update(current)
                 break
+            except (TimeoutError, httpx.TimeoutException):
+                if items:
+                    return items
+                raise
             except (ValueError, TypeError) as exc:
                 feedback = validation_feedback(exc)
                 if attempt:

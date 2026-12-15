@@ -595,7 +595,7 @@ def quiz_generate(req: QuizGenerateRequest) -> list[dict]:
     status = "success"
     try:
         questions = generate_questions(
-            strict=True, topic=req.topic.strip(), source=req.source,
+            strict=True, topic=req.topic.strip(), source=req.source, exclude_questions=req.exclude_questions,
             question_type=req.question_type,
             n=req.n,
             difficulty=req.difficulty,

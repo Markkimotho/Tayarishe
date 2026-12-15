@@ -79,3 +79,36 @@ def test_a_failed_later_batch_keeps_only_previously_valid_items():
         assert len(generate_cards('topic', n=3)) == 2
     repair = llm.invoke.call_args.args[0][0].content
     assert 'Repeated item' in repair
+
+
+def test_continuation_rejects_reformatted_duplicate_before_accepting_repair():
+    llm = Mock()
+    llm.invoke.side_effect = [response([question(1)], 'questions'), response([question(2)], 'questions')]
+    with patch('app.quiz._get_llm', return_value=llm), patch('app.quiz.get_retriever') as retriever:
+        retriever.return_value.invoke.return_value = [Document(page_content='Evidence', metadata={'source': 'notes.pdf'})]
+        items = generate_questions('topic', n=1, exclude_questions=['QUESTION   1?'])
+    assert [item['question'] for item in items] == ['Question 2?']
+    assert 'QUESTION   1?' in llm.invoke.call_args_list[0].args[0][0].content
+    assert llm.invoke.call_count == 2
+
+
+def test_elapsed_budget_preserves_completed_batch_and_stops_new_calls():
+    llm = Mock()
+    llm.invoke.return_value = response([question(1), question(2)], 'questions')
+    with patch('app.quiz._get_llm', return_value=llm), patch('app.quiz.get_retriever') as retriever, \
+            patch('app.generation.monotonic', side_effect=[0, 1, 1000]):
+        retriever.return_value.invoke.return_value = [Document(page_content='Evidence', metadata={'source': 'notes.pdf'})]
+        items = generate_questions('topic', n=5)
+    assert [item['question'] for item in items] == ['Question 1?', 'Question 2?']
+    assert llm.invoke.call_count == 1
+
+
+def test_timeout_preserves_cards_without_launching_a_repair():
+    import httpx
+    llm = Mock()
+    llm.invoke.side_effect = [response([dict(front='Q1', back='Answer')], 'cards'), httpx.ReadTimeout('timeout')]
+    with patch('app.flashcards.chat_model', return_value=llm), patch('app.flashcards.get_retriever') as retriever:
+        retriever.return_value.invoke.return_value = [Document(page_content='Evidence')]
+        items = generate_cards('topic', n=4)
+    assert [item['front'] for item in items] == ['Q1']
+    assert llm.invoke.call_count == 2

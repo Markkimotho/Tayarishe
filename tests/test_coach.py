@@ -753,3 +753,12 @@ def test_disputed_answers_excluded_from_marks_history_and_new_correction_cards(t
     restored = client.post(base + '/dispute', json=dict(flag, disputed=False)).json()
     assert restored['summary']['attempted'] == 1 and restored['summary']['missed'] == 1
     assert client.get('/api/coach/history?learner=alice').json()['weak_topics'] == ['Units']
+
+
+def test_elapsed_budget_prevents_repair_and_never_saves_an_incomplete_exam(local_runtime):
+    llm, _ = local_runtime
+    llm.return_value.invoke.return_value.content = 'invalid'
+    with patch('app.generation.monotonic', side_effect=[0, 1, 1000]):
+        response = client.post('/api/coach/sessions', json=dict(mode='exam', learner='alice', topic='Physics', model='test:7b', n=5))
+    assert response.status_code == 502 and llm.return_value.invoke.call_count == 1
+    assert client.get('/api/coach/history?learner=alice').json()['sessions'] == []
